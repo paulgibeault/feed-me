@@ -1212,7 +1212,7 @@ function scheduleAuto() {
 }
 document.addEventListener('visibilitychange', () => {
   const m = +S.settings.refreshMins;
-  if (!document.hidden && m && Date.now() - S.lastRefresh > Math.min(m, 15) * 60e3) refreshAll(S.feeds, { quiet: true });
+  if (!document.hidden && m && Date.now() - S.lastRefresh > Math.min(m, 5) * 60e3) refreshAll(S.feeds, { quiet: true });
 });
 
 /* ---------- events ---------- */
@@ -1421,7 +1421,8 @@ async function init() {
   if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) navigator.serviceWorker.register('sw.js').catch(() => {});
   S.lastRefresh = Math.max(0, ...S.feeds.map(f => f.lastFetched || 0));
   scheduleAuto();
-  if (S.feeds.some(f => !f.lastFetched) || Date.now() - S.lastRefresh > 5 * 60e3) refreshAll(S.feeds, { quiet: true });
+  // refresh on every launch unless we just did; failed or never-fetched feeds always get another try
+  if (S.feeds.some(f => !f.lastFetched || f.error) || Date.now() - S.lastRefresh > 60e3) refreshAll(S.feeds, { quiet: true });
 }
 init();
 </script>

@@ -14,7 +14,8 @@ self.addEventListener('activate', e => {
 // Home Assistant's /local/ answers 403 for a bare folder URL, so any page load goes to index.html.
 self.addEventListener('fetch', e => {
   const req = e.request;
-  if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return;
+  const url = new URL(req.url);
+  if (req.method !== 'GET' || url.origin !== location.origin || url.pathname.includes('/proxy/')) return; // feeds go straight to the network
   const page = new URL('./index.html', self.registration.scope).href;
   const nav = req.mode === 'navigate';
   const target = nav ? page : req;
