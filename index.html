@@ -1,0 +1,1424 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Feed Me</title>
+<meta name="description" content="A calm, fast, offline-friendly RSS reader.">
+<meta name="theme-color" content="#fbfaf7">
+<meta name="referrer" content="no-referrer">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Feed Me">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-180.png">
+<style>
+:root{
+  --bg:#fbfaf7;--bg2:#f4f2ed;--bg3:#ebe8e1;--text:#1c1b19;--muted:#6f6b63;--faint:#a29d93;
+  --border:#e6e2d9;--accent:#c4471c;--accent-soft:rgba(196,71,28,.1);--sel:#efe9df;
+  --shadow:0 12px 40px rgba(20,15,5,.16);
+  --ui:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,"Helvetica Neue",sans-serif;
+  --serif:"Iowan Old Style","Charter","Sitka Text",Cambria,Georgia,serif;
+  --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+  --rfont:var(--serif);--fs:19px;--measure:68ch;
+  --st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px);
+  color-scheme:light;
+}
+[data-theme=dark]{--bg:#141416;--bg2:#1a1a1d;--bg3:#25252a;--text:#e8e6e3;--muted:#a19d97;--faint:#6c6964;--border:#2b2b30;--accent:#f0875a;--accent-soft:rgba(240,135,90,.14);--sel:#24242a;--shadow:0 12px 40px rgba(0,0,0,.5);color-scheme:dark}
+[data-theme=sepia]{--bg:#f5edda;--bg2:#eee4cd;--bg3:#e5d9bd;--text:#3a2e1f;--muted:#7a6a52;--faint:#a8977b;--border:#dfd1b3;--accent:#a8481c;--accent-soft:rgba(168,72,28,.1);--sel:#e9ddc1}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--text);font:15px/1.45 var(--ui);-webkit-font-smoothing:antialiased;overflow:hidden;-webkit-tap-highlight-color:transparent}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;background:none;border:0;padding:0}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:6px}
+.ic{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.ic.fill{fill:currentColor}
+.spin .ic,.ic.spin{animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+#app{display:grid;grid-template-columns:252px 384px 1fr;height:100dvh}
+#sidebar{background:var(--bg2);border-right:1px solid var(--border);display:flex;flex-direction:column;min-height:0;padding-top:var(--st)}
+#listpane{border-right:1px solid var(--border);display:flex;flex-direction:column;min-height:0;min-width:0;position:relative}
+#reader{display:flex;flex-direction:column;min-height:0;min-width:0;position:relative;background:var(--bg)}
+#scrim{display:none;position:fixed;inset:0;background:rgba(0,0,0,.3);z-index:25}
+.only-narrow,.only-phone{display:none!important}
+
+/* sidebar */
+.brand{display:flex;align-items:center;gap:10px;padding:18px 18px 10px;font-weight:700;font-size:17px;letter-spacing:-.01em}
+.brand img{width:26px;height:26px;border-radius:7px}
+#nav{flex:1;overflow-y:auto;padding:4px 10px 16px;overscroll-behavior:contain}
+.nav-label{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--faint);font-weight:600;padding:16px 10px 6px}
+.nav-item{display:flex;align-items:center;gap:9px;width:100%;padding:6px 10px;border-radius:8px;text-align:left;color:var(--text);min-height:32px}
+.nav-item:hover{background:var(--bg3)}
+.nav-item.active{background:var(--accent-soft);color:var(--accent)}
+.nav-item.active .count{color:var(--accent)}
+.nav-item .name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nav-item .count{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.nav-item.feed{padding-left:30px}
+.nav-item.feed.top{padding-left:10px}
+.nav-item.folder{font-weight:600}
+.chev{display:inline-flex;margin-left:-6px;color:var(--faint);transition:transform .15s}
+.chev .ic{width:14px;height:14px}
+.folder.open .chev{transform:rotate(90deg)}
+.nav-item .err{color:#d97706;font-weight:700;font-size:12px}
+.fav{width:16px;height:16px;border-radius:4px;flex:none;object-fit:contain}
+.fav-l{display:inline-grid;place-items:center;width:16px;height:16px;border-radius:4px;flex:none;background:var(--bg3);color:var(--muted);font-size:10px;font-weight:700;text-transform:uppercase}
+.side-foot{display:flex;gap:4px;padding:10px 10px calc(10px + var(--sb));border-top:1px solid var(--border)}
+.side-foot button{display:flex;align-items:center;justify-content:center;gap:6px;padding:8px;border-radius:8px;color:var(--muted);font-size:13px;flex:1}
+.side-foot button:hover{background:var(--bg3);color:var(--text)}
+.side-foot .primary{flex:1.6;color:var(--accent);font-weight:600}
+
+/* bars */
+.bar{display:flex;align-items:center;gap:4px;padding:calc(10px + var(--st)) 12px 6px 16px;min-height:52px}
+.bar h1{font-size:18px;margin:0;font-weight:700;letter-spacing:-.015em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0}
+.iconbtn{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:9px;color:var(--muted);flex:none}
+.iconbtn:hover{background:var(--bg3);color:var(--text)}
+.iconbtn.on{color:var(--accent)}
+.iconbtn:disabled{opacity:.35;pointer-events:none}
+.subbar{display:flex;gap:8px;padding:2px 12px 10px 16px;align-items:center}
+.search{flex:1;position:relative}
+.search .ic{position:absolute;left:9px;top:50%;transform:translateY(-50%);width:15px;height:15px;color:var(--faint)}
+.search input{width:100%;padding:7px 10px 7px 30px;border-radius:9px;border:1px solid var(--border);background:var(--bg2);outline:none}
+.search input:focus{border-color:var(--accent);background:var(--bg)}
+.seg{display:inline-flex;background:var(--bg2);border:1px solid var(--border);border-radius:9px;padding:2px}
+.seg button{padding:4px 10px;border-radius:7px;font-size:13px;color:var(--muted)}
+.seg button.on{background:var(--bg);color:var(--text);box-shadow:0 1px 2px rgba(0,0,0,.1);font-weight:600}
+[data-theme=dark] .seg button.on{background:var(--bg3)}
+#progress{height:2px;background:transparent;position:relative;overflow:hidden}
+#progress i{position:absolute;inset:0 auto 0 0;width:0;background:var(--accent);transition:width .25s,opacity .4s}
+
+/* list */
+#list{list-style:none;margin:0;padding:0 0 calc(40px + var(--sb));overflow-y:auto;flex:1;overscroll-behavior:contain}
+.day{position:sticky;top:0;z-index:1;background:var(--bg);font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--faint);font-weight:600;padding:12px 16px 6px}
+.item{padding:12px 16px;border-bottom:1px solid var(--border);cursor:pointer;position:relative}
+.item:hover{background:var(--bg2)}
+.item.sel{background:var(--sel)}
+.item.sel::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--accent)}
+.item .meta{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);margin-bottom:4px}
+.item .meta .src{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:60%}
+.item .meta time{margin-left:auto;flex:none;font-variant-numeric:tabular-nums}
+.item .meta .star{color:#e0a100}
+.item .meta .star .ic{width:13px;height:13px}
+.item .row{display:flex;gap:12px}
+.item .txt{flex:1;min-width:0}
+.item h3{margin:0 0 3px;font-size:15px;line-height:1.3;font-weight:600;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.item p{margin:0;font-size:13px;line-height:1.4;color:var(--muted);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.item .thumb{width:72px;height:72px;object-fit:cover;border-radius:8px;flex:none;background:var(--bg3)}
+.item.read h3{font-weight:500;color:var(--muted)}
+.item.read .thumb{opacity:.65}
+.item.unread .src::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--accent);margin-right:6px;vertical-align:1px}
+.more{display:block;margin:16px auto;padding:8px 16px;border-radius:9px;border:1px solid var(--border);color:var(--muted)}
+.list-empty{padding:60px 30px;text-align:center;color:var(--muted)}
+.list-empty .big{font-size:40px;margin-bottom:8px}
+
+/* reader */
+.rbar{display:flex;align-items:center;gap:2px;padding:calc(8px + var(--st)) 12px 8px;border-bottom:1px solid transparent;transition:border-color .2s}
+.rbar.scrolled{border-bottom-color:var(--border)}
+.rbar .spacer{flex:1}
+#rprog{position:absolute;left:0;top:0;height:2px;background:var(--accent);width:0;z-index:2}
+#rscroll{flex:1;overflow-y:auto;overscroll-behavior:contain}
+.reader.empty .rbar .iconbtn:not(.keep){visibility:hidden}
+.post{max-width:var(--measure);margin:0 auto;padding:28px 28px calc(90px + var(--sb));font-family:var(--rfont);font-size:var(--fs);line-height:1.65}
+.kicker{display:flex;align-items:center;gap:8px;font-family:var(--ui);font-size:13px;font-weight:600;color:var(--accent);text-decoration:none}
+.kicker:hover{text-decoration:underline}
+.post h1{font-size:1.7em;line-height:1.18;margin:.45em 0 .45em;font-weight:700;letter-spacing:-.015em;text-wrap:balance}
+.post h1 a{color:inherit;text-decoration:none}
+.post h1 a:hover{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:4px}
+.byline{font-family:var(--ui);font-size:13px;color:var(--muted);margin-bottom:1.8em;display:flex;flex-wrap:wrap;gap:4px 10px}
+.byline span+span::before{content:"·";margin-right:10px;color:var(--faint)}
+.hero{margin:0 0 1.6em}
+.hero img{width:100%;border-radius:10px;display:block;max-height:60vh;object-fit:cover}
+.content{overflow-wrap:break-word}
+.content>:first-child{margin-top:0}
+.content p{margin:0 0 1.1em}
+.content img,.content video{max-width:100%;height:auto;border-radius:6px}
+.content iframe{width:100%;aspect-ratio:16/9;height:auto;border:0;border-radius:8px}
+.content a{color:var(--accent);text-decoration-thickness:1px;text-underline-offset:2px}
+.content h1,.content h2,.content h3,.content h4{line-height:1.3;margin:1.6em 0 .5em;letter-spacing:-.01em}
+.content h1{font-size:1.4em}.content h2{font-size:1.25em}.content h3{font-size:1.1em}
+.content blockquote{margin:1.3em 0;padding:.1em 0 .1em 1.1em;border-left:3px solid var(--accent);color:var(--muted);font-style:italic}
+.content pre{background:var(--bg2);padding:1em;overflow:auto;border-radius:8px;font-size:.78em;line-height:1.5;border:1px solid var(--border)}
+.content code{font-family:var(--mono);font-size:.86em;background:var(--bg2);padding:.1em .3em;border-radius:4px}
+.content pre code{background:none;padding:0}
+.content table{display:block;overflow-x:auto;border-collapse:collapse;font-size:.85em;font-family:var(--ui);margin:1.2em 0}
+.content td,.content th{border:1px solid var(--border);padding:.4em .7em;text-align:left}
+.content figure{margin:1.5em 0}
+.content figcaption{font-family:var(--ui);font-size:.72em;color:var(--muted);margin-top:.5em;line-height:1.4}
+.content hr{border:0;border-top:1px solid var(--border);margin:2em 0}
+.content ul,.content ol{padding-left:1.3em}
+.content li{margin:.3em 0}
+.notice{font-family:var(--ui);font-size:14px;background:var(--bg2);border:1px solid var(--border);border-radius:10px;padding:12px 14px;margin:1.5em 0;display:flex;align-items:center;gap:12px;color:var(--muted)}
+.notice button{margin-left:auto;flex:none}
+.btn{display:inline-flex;align-items:center;gap:7px;padding:8px 14px;border-radius:9px;border:1px solid var(--border);background:var(--bg);font-size:14px;font-weight:500;white-space:nowrap}
+.btn:hover{background:var(--bg2)}
+.btn.primary{background:var(--accent);color:#fff;border-color:transparent}
+.btn.primary:hover{filter:brightness(1.08)}
+.btn.danger{color:#c0392b}
+.btn:disabled{opacity:.5;pointer-events:none}
+.post-foot{font-family:var(--ui);margin-top:3em;padding-top:1.5em;border-top:1px solid var(--border);display:flex;flex-direction:column;gap:14px}
+.next{display:block;text-align:left;padding:14px 16px;border:1px solid var(--border);border-radius:12px;width:100%}
+.next:hover{background:var(--bg2)}
+.next small{display:block;font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--faint);font-weight:600;margin-bottom:4px}
+.next b{font-size:15px;line-height:1.35;display:block}
+.next span{font-size:12px;color:var(--muted)}
+.welcome{max-width:460px;margin:12vh auto 0;padding:24px;text-align:center;font-family:var(--ui);color:var(--muted)}
+.welcome h2{color:var(--text);font-size:22px;margin:16px 0 6px;letter-spacing:-.01em}
+.welcome img{width:64px;height:64px;border-radius:16px}
+.kbd-hint{margin-top:22px;font-size:13px;line-height:2}
+kbd{font-family:var(--mono);font-size:11.5px;background:var(--bg2);border:1px solid var(--border);border-bottom-width:2px;border-radius:5px;padding:1px 6px;color:var(--text)}
+
+/* dialogs */
+dialog{border:1px solid var(--border);border-radius:16px;background:var(--bg);color:var(--text);padding:0;width:min(560px,calc(100vw - 24px));max-height:calc(100dvh - 40px);box-shadow:var(--shadow)}
+dialog::backdrop{background:rgba(10,8,5,.35);backdrop-filter:blur(2px)}
+dialog.wide{width:min(820px,calc(100vw - 24px))}
+.dh{display:flex;align-items:center;padding:16px 16px 8px 22px;position:sticky;top:0;background:var(--bg);z-index:1}
+.dh h2{flex:1;margin:0;font-size:18px;letter-spacing:-.01em}
+.db{padding:6px 22px 22px}
+.field{display:flex;flex-direction:column;gap:6px;margin:14px 0}
+.field>label,.flabel{font-size:13px;font-weight:600}
+.hint{font-size:12.5px;color:var(--muted);line-height:1.45}
+.input{width:100%;padding:9px 11px;border:1px solid var(--border);border-radius:9px;background:var(--bg2);outline:none}
+.input:focus{border-color:var(--accent);background:var(--bg)}
+textarea.input{font-family:var(--mono);font-size:12.5px;min-height:90px;resize:vertical}
+.row2{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.setrow{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:11px 0;border-bottom:1px solid var(--border)}
+.setrow:last-child{border-bottom:0}
+.sect{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--faint);font-weight:600;margin:22px 0 2px}
+.err-msg{color:#c0392b;font-size:13px;min-height:1em}
+input[type=range]{accent-color:var(--accent);width:160px}
+input[type=checkbox]{accent-color:var(--accent);width:18px;height:18px}
+select.input{width:auto;padding:6px 10px}
+.mtable{width:100%;border-collapse:collapse;font-size:13.5px}
+.mtable td{padding:6px 4px;border-bottom:1px solid var(--border);vertical-align:middle}
+.mtable .input{padding:6px 8px;font-size:13.5px}
+.mtable .url{font-size:11.5px;color:var(--muted);word-break:break-all;margin-top:3px}
+.mtable .url.bad{color:#c2410c}
+.keys{display:grid;grid-template-columns:auto 1fr;gap:9px 18px;font-size:14px;align-items:center}
+
+#toast{position:fixed;left:50%;bottom:calc(22px + var(--sb));transform:translate(-50%,20px);opacity:0;pointer-events:none;background:var(--text);color:var(--bg);padding:10px 14px;border-radius:11px;font-size:14px;display:flex;gap:14px;align-items:center;box-shadow:var(--shadow);transition:.2s;z-index:100;max-width:calc(100vw - 30px)}
+#toast.show{opacity:1;transform:translate(-50%,0);pointer-events:auto}
+#toast button{color:var(--accent);font-weight:700;filter:brightness(1.3)}
+#drop{position:fixed;inset:12px;border:3px dashed var(--accent);border-radius:20px;background:var(--accent-soft);display:none;place-items:center;font-size:20px;font-weight:600;color:var(--accent);z-index:200;pointer-events:none}
+body.dragging #drop{display:grid}
+
+/* responsive */
+@media (max-width:1180px){
+  #app{grid-template-columns:360px 1fr}
+  #sidebar{position:fixed;inset:0 auto 0 0;width:min(300px,85vw);z-index:30;transform:translateX(-102%);transition:transform .25s ease}
+  .drawer-open #sidebar{transform:none;box-shadow:var(--shadow)}
+  .drawer-open #scrim{display:block}
+  .only-narrow{display:inline-flex!important}
+}
+@media (max-width:760px){
+  #app{grid-template-columns:1fr}
+  #listpane{border:0}
+  #reader{position:fixed;inset:0;z-index:20;transform:translateX(100%);transition:transform .28s cubic-bezier(.2,.8,.2,1)}
+  .reading #reader{transform:none;box-shadow:var(--shadow)}
+  .only-phone{display:inline-flex!important}
+  .post{padding:16px 20px calc(80px + var(--sb))}
+  .post h1{font-size:1.5em}
+  .hide-phone{display:none!important}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<div id="app">
+  <aside id="sidebar" aria-label="Feeds">
+    <div class="brand"><img src="icon.svg" alt=""> Feed Me</div>
+    <nav id="nav"></nav>
+    <div class="side-foot">
+      <button class="primary" id="btn-add" data-ic="plus">Add</button>
+      <button id="btn-manage" data-ic="list" title="Manage feeds">Feeds</button>
+      <button id="btn-settings" data-ic="sliders" title="Settings">Settings</button>
+    </div>
+  </aside>
+  <div id="scrim"></div>
+  <section id="listpane" aria-label="Articles">
+    <header class="bar">
+      <button class="iconbtn only-narrow" id="btn-menu" data-ic="menu" title="Feeds" aria-label="Show feeds"></button>
+      <h1 id="view-title">All articles</h1>
+      <button class="iconbtn" id="btn-refresh" data-ic="refresh" title="Refresh (r)" aria-label="Refresh"></button>
+      <button class="iconbtn" id="btn-markall" data-ic="checks" title="Mark all as read (Shift+A)" aria-label="Mark all as read"></button>
+    </header>
+    <div class="subbar">
+      <label class="search"><span data-ic="search"></span><input id="search" type="search" placeholder="Search" autocomplete="off" aria-label="Search articles"></label>
+      <div class="seg" role="group" aria-label="Filter">
+        <button data-filter="unread">Unread</button><button data-filter="all">All</button>
+      </div>
+    </div>
+    <div id="progress"><i></i></div>
+    <ul id="list" role="list"></ul>
+  </section>
+  <main id="reader" class="reader empty" aria-label="Reader">
+    <div id="rprog"></div>
+    <div class="rbar" id="rbar">
+      <button class="iconbtn only-phone keep" id="btn-back" data-ic="back" aria-label="Back"></button>
+      <button class="iconbtn hide-phone" id="btn-prev" data-ic="up" title="Previous (k)" aria-label="Previous"></button>
+      <button class="iconbtn hide-phone" id="btn-next" data-ic="down" title="Next (j)" aria-label="Next"></button>
+      <div class="spacer"></div>
+      <button class="iconbtn" id="btn-read" data-ic="dot" title="Mark unread (m)" aria-label="Toggle read"></button>
+      <button class="iconbtn" id="btn-star" data-ic="star" title="Star (s)" aria-label="Star"></button>
+      <button class="iconbtn" id="btn-full" data-ic="doc" title="Load full article (t)" aria-label="Full article"></button>
+      <button class="iconbtn" id="btn-share" data-ic="share" title="Share / copy link" aria-label="Share"></button>
+      <button class="iconbtn" id="btn-open" data-ic="external" title="Open original (o)" aria-label="Open original"></button>
+    </div>
+    <div id="rscroll"><div id="rbody"></div></div>
+  </main>
+</div>
+
+<dialog id="dlg-add">
+  <form method="dialog" id="add-form">
+    <div class="dh"><h2>Add a feed</h2><button class="iconbtn" value="cancel" data-ic="x" aria-label="Close"></button></div>
+    <div class="db">
+      <div class="field">
+        <label for="add-url">Website or feed address</label>
+        <input class="input" id="add-url" type="text" inputmode="url" placeholder="e.g. arstechnica.com or https://example.com/feed.xml" autocomplete="off" required>
+        <span class="hint">Paste a site URL and Feed Me will find its feed for you.</span>
+      </div>
+      <div class="field">
+        <label for="add-folder">Folder</label>
+        <input class="input" id="add-folder" list="folders" placeholder="Optional">
+      </div>
+      <div class="err-msg" id="add-err"></div>
+      <div class="row2" style="justify-content:space-between;margin-top:8px">
+        <button type="button" class="btn" id="add-import" data-ic="upload">Import OPML…</button>
+        <button class="btn primary" id="add-go" value="go">Subscribe</button>
+      </div>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlg-manage" class="wide">
+  <div class="dh"><h2>Manage feeds</h2><button class="iconbtn" data-close data-ic="x" aria-label="Close"></button></div>
+  <div class="db">
+    <p class="hint" style="margin-top:0">Edit names and folders inline — changes save automatically. Typing a new folder name creates it.</p>
+    <table class="mtable"><tbody id="manage-rows"></tbody></table>
+    <div class="row2" style="margin-top:16px">
+      <button class="btn" id="m-import" data-ic="upload">Import OPML…</button>
+      <button class="btn" id="m-export" data-ic="download">Export OPML</button>
+    </div>
+  </div>
+</dialog>
+
+<dialog id="dlg-settings">
+  <div class="dh"><h2>Settings</h2><button class="iconbtn" data-close data-ic="x" aria-label="Close"></button></div>
+  <div class="db" id="settings-body">
+    <div class="sect">Appearance</div>
+    <div class="setrow"><span>Theme</span><div class="seg" data-set="theme"><button data-v="auto">Auto</button><button data-v="light">Light</button><button data-v="sepia">Sepia</button><button data-v="dark">Dark</button></div></div>
+    <div class="setrow"><span>Reading typeface</span><div class="seg" data-set="readerFont"><button data-v="serif">Serif</button><button data-v="sans">Sans</button></div></div>
+    <div class="setrow"><span>Text size <span class="hint" id="fs-val"></span></span><input type="range" min="15" max="25" step="1" data-set="fontSize"></div>
+    <div class="setrow"><span>Line width</span><div class="seg" data-set="width"><button data-v="narrow">Narrow</button><button data-v="normal">Normal</button><button data-v="wide">Wide</button></div></div>
+    <div class="sect">Reading</div>
+    <div class="setrow"><label for="s-mark">Mark articles read when opened</label><input type="checkbox" id="s-mark" data-set="markOnOpen"></div>
+    <div class="setrow"><span>Sort</span><div class="seg" data-set="sort"><button data-v="newest">Newest first</button><button data-v="oldest">Oldest first</button></div></div>
+    <div class="setrow"><span>Refresh automatically</span><select class="input" data-set="refreshMins"><option value="0">Never</option><option value="15">Every 15 min</option><option value="30">Every 30 min</option><option value="60">Hourly</option><option value="180">Every 3 hours</option></select></div>
+    <div class="setrow"><span>Keep old articles for</span><select class="input" data-set="keepDays"><option value="7">1 week</option><option value="14">2 weeks</option><option value="30">1 month</option><option value="90">3 months</option><option value="365">1 year</option></select></div>
+    <div class="sect">Subscriptions</div>
+    <div class="row2" style="margin-top:10px">
+      <button class="btn" id="s-import" data-ic="upload">Import OPML…</button>
+      <button class="btn" id="s-export" data-ic="download">Export OPML</button>
+    </div>
+    <div class="sect">Network</div>
+    <div class="field">
+      <label for="s-proxies">CORS proxies</label>
+      <textarea class="input" id="s-proxies" spellcheck="false"></textarea>
+      <span class="hint">Most sites don't let browsers read their feeds directly, so Feed Me tries a direct request first, then each proxy in order (one per line; <code>{url}</code> is replaced with the feed address). <code>./proxy</code> works when you run <code>serve.py</code>. When hosting Feed Me online, deploy <code>proxy-worker.js</code> to Cloudflare Workers (free) and put its URL first. rss2json is a public fallback with limited items.</span>
+    </div>
+    <div class="sect">Data</div>
+    <div class="row2" style="margin-top:10px">
+      <button class="btn" id="s-clear">Clear cached articles</button>
+      <button class="btn danger" id="s-reset">Reset everything</button>
+    </div>
+    <p class="hint" style="margin-top:18px">Press <kbd>?</kbd> anytime for keyboard shortcuts. Everything is stored on this device only.</p>
+  </div>
+</dialog>
+
+<dialog id="dlg-help">
+  <div class="dh"><h2>Keyboard shortcuts</h2><button class="iconbtn" data-close data-ic="x" aria-label="Close"></button></div>
+  <div class="db"><div class="keys">
+    <span><kbd>j</kbd> <kbd>k</kbd></span><span>Next / previous article</span>
+    <span><kbd>space</kbd></span><span>Scroll article, then jump to next</span>
+    <span><kbd>n</kbd></span><span>Next unread article</span>
+    <span><kbd>o</kbd> <kbd>enter</kbd></span><span>Open original in new tab</span>
+    <span><kbd>m</kbd></span><span>Toggle read / unread</span>
+    <span><kbd>s</kbd></span><span>Toggle star</span>
+    <span><kbd>t</kbd></span><span>Load full article text</span>
+    <span><kbd>u</kbd></span><span>Toggle unread-only filter</span>
+    <span><kbd>r</kbd></span><span>Refresh all feeds</span>
+    <span><kbd>shift</kbd> <kbd>a</kbd></span><span>Mark everything in view as read</span>
+    <span><kbd>/</kbd></span><span>Search</span>
+    <span><kbd>a</kbd></span><span>Add a feed</span>
+    <span><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd></span><span>All · Last 24 hours · Starred</span>
+    <span><kbd>[</kbd> <kbd>]</kbd></span><span>Previous / next feed with unread</span>
+  </div></div>
+</dialog>
+
+<datalist id="folders"></datalist>
+<input type="file" id="file-opml" accept=".opml,.xml,text/xml,application/xml,text/x-opml" hidden>
+<div id="toast" role="status" aria-live="polite"></div>
+<div id="drop">Drop an OPML file to import</div>
+
+<script>
+'use strict';
+
+/* ---------- seed subscriptions (from your Feedly export) ---------- */
+const DEFAULT_OPML = `<?xml version="1.0" encoding="UTF-8"?>
+<opml version="1.0"><head><title>Paul subscriptions in feedly Cloud</title></head><body>
+<outline text="Gaming" title="Gaming">
+  <outline type="rss" text="GameSpot" title="GameSpot" xmlUrl="http://www.gamespot.com/rss/game_updates.php" htmlUrl="https://www.gamespot.com/feeds/mashup"/>
+  <outline type="rss" text="IGN" title="IGN" xmlUrl="http://feeds.ign.com/ign/games-all" htmlUrl="https://www.ign.com/articles"/>
+  <outline type="rss" text="PlayStation.Blog" title="PlayStation.Blog" xmlUrl="http://feeds.feedburner.com/PSBlog" htmlUrl="https://blog.playstation.com"/>
+</outline>
+<outline text="Science &amp; News" title="Science &amp; News">
+  <outline type="rss" text="NPR News" title="NPR News" xmlUrl="http://www.npr.org/rss/rss.php?id=1001" htmlUrl="https://www.npr.org"/>
+  <outline type="rss" text="Idaho Press · Eye on Boise" title="Idaho Press · Eye on Boise" xmlUrl="http://www.idahopress.com/search/?f=rss&amp;t=article&amp;c=eyeonboise&amp;l=50&amp;s=start_time&amp;sd=desc" htmlUrl="https://www.idahopress.com"/>
+  <outline type="rss" text="Wired" title="Wired" xmlUrl="http://feeds.wired.com/wired/index" htmlUrl="https://www.wired.com"/>
+</outline>
+<outline text="Tech" title="Tech">
+  <outline type="rss" text="Giant Robots Smashing Into Other Giant Robots" title="Giant Robots Smashing Into Other Giant Robots" xmlUrl="http://feeds.feedburner.com/GiantRobotsSmashingIntoOtherGiantRobots" htmlUrl="https://thoughtbot.com/blog"/>
+  <outline type="rss" text="The Verge" title="The Verge" xmlUrl="https://www.theverge.com/rss/partner/subscriber-only-full-feed/rss.xml" htmlUrl="https://www.theverge.com"/>
+  <outline type="rss" text="Hackaday" title="Hackaday" xmlUrl="http://www.hackaday.com/rss.xml" htmlUrl="https://hackaday.com"/>
+</outline>
+</body></opml>`;
+
+const DEFAULTS = {
+  theme: 'auto', readerFont: 'serif', fontSize: 19, width: 'normal',
+  filter: 'unread', sort: 'newest', markOnOpen: true, refreshMins: 30, keepDays: 30,
+  // ./proxy is served by serve.py (same origin, private). rss2json is a public last resort (feeds only, ~10 items).
+  proxies: [
+    './proxy?url={url}',
+    'https://api.rss2json.com/v1/api.json?rss_url={url}',
+  ],
+  collapsed: {}, view: { type: 'all' },
+};
+
+/* ---------- utilities ---------- */
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+function fnv(s, seed) { let h = seed; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193); } return (h >>> 0).toString(36); }
+const hash = s => fnv(s, 0x811c9dc5) + fnv(s, 0x2b8e3f1d);
+const host = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
+const absUrl = (u, base) => { try { return new URL(u, base).href; } catch { return ''; } };
+const isNarrow = () => matchMedia('(max-width:1180px)').matches;
+const isPhone = () => matchMedia('(max-width:760px)').matches;
+const typing = () => { const e = document.activeElement; return e && (e.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(e.tagName)); };
+
+const ICONS = {
+  menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
+  refresh: '<path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/>',
+  checks: '<path d="M18 6 7 17l-5-5"/><path d="m22 10-7.5 7.5L13 16"/>',
+  star: '<path d="M12 2.5l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.4l-5.9 3.1 1.2-6.5L2.5 9.4l6.6-.9z"/>',
+  external: '<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
+  back: '<path d="m15 18-6-6 6-6"/>',
+  up: '<path d="m18 15-6-6-6 6"/>',
+  down: '<path d="m6 9 6 6 6-6"/>',
+  chev: '<path d="m9 18 6-6-6-6"/>',
+  share: '<path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><path d="m16 6-4-4-4 4"/><path d="M12 2v13"/>',
+  dot: '<circle cx="12" cy="12" r="5"/>',
+  sliders: '<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  list: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
+  inbox: '<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>',
+  doc: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M16 13H8M16 17H8M10 9H8"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>',
+  x: '<path d="M18 6 6 18M6 6l12 12"/>',
+  upload: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m17 8-5-5-5 5M12 3v12"/>',
+  download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5M12 15V3"/>',
+  trash: '<path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>',
+};
+const ic = (n, c = '') => `<svg class="ic ${c}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n] || ''}</svg>`;
+
+function favicon(feed, cls = 'fav') {
+  const h = host(feed?.siteUrl || feed?.url || '');
+  const letter = esc((feed?.title || h || '?').trim()[0] || '?');
+  if (!h) return `<span class="fav-l">${letter}</span>`;
+  return `<img class="${cls}" data-l="${letter}" src="https://www.google.com/s2/favicons?sz=64&domain=${encodeURIComponent(h)}" alt="" loading="lazy">`;
+}
+function ago(t) {
+  const s = (Date.now() - t) / 1000;
+  if (s < 60) return 'now';
+  if (s < 3600) return Math.floor(s / 60) + 'm';
+  if (s < 86400) return Math.floor(s / 3600) + 'h';
+  if (s < 604800) return Math.floor(s / 86400) + 'd';
+  return new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+}
+function dayLabel(t) {
+  const d = new Date(t); d.setHours(0, 0, 0, 0);
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const diff = Math.round((today - d) / 864e5);
+  if (diff <= 0) return 'Today';
+  if (diff === 1) return 'Yesterday';
+  if (diff < 7) return d.toLocaleDateString(undefined, { weekday: 'long' });
+  return d.toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: d.getFullYear() !== today.getFullYear() ? 'numeric' : undefined });
+}
+const fullDate = t => new Date(t).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+
+let toastTimer;
+function toast(msg, action, fn) {
+  const t = $('#toast');
+  t.innerHTML = `<span>${esc(msg)}</span>` + (action ? `<button>${esc(action)}</button>` : '');
+  if (action) t.querySelector('button').onclick = () => { t.classList.remove('show'); fn(); };
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), action ? 6000 : 3200);
+}
+
+/* ---------- storage ---------- */
+const DB = {
+  db: null, mem: new Map(),
+  open() {
+    return new Promise(res => {
+      try {
+        const r = indexedDB.open('feedme', 1);
+        r.onupgradeneeded = () => r.result.createObjectStore('articles', { keyPath: 'id' });
+        r.onsuccess = () => { this.db = r.result; res(); };
+        r.onerror = () => res();
+      } catch { res(); }
+    });
+  },
+  all() {
+    if (!this.db) return Promise.resolve([]);
+    return new Promise(res => {
+      const q = this.db.transaction('articles').objectStore('articles').getAll();
+      q.onsuccess = () => res(q.result || []); q.onerror = () => res([]);
+    });
+  },
+  write(puts, dels) {
+    if (!this.db || (!puts.length && !dels.length)) return;
+    const tx = this.db.transaction('articles', 'readwrite'), st = tx.objectStore('articles');
+    puts.forEach(a => st.put(a)); dels.forEach(id => st.delete(id));
+  },
+  clear() { if (this.db) this.db.transaction('articles', 'readwrite').objectStore('articles').clear(); },
+};
+
+const S = {
+  feeds: [], feedMap: new Map(), articles: new Map(), settings: {},
+  view: { type: 'all' }, selectedId: null, list: [], listLimit: 200, query: '',
+  sticky: new Set(), dirty: new Set(), refreshing: false, lastRefresh: 0,
+};
+
+function loadSettings() {
+  try { S.settings = { ...DEFAULTS, ...JSON.parse(localStorage.getItem('feedme.settings') || '{}') }; }
+  catch { S.settings = { ...DEFAULTS }; }
+  if (!S.settings.customProxies) S.settings.proxies = DEFAULTS.proxies; // pick up improved defaults unless user edited them
+  S.view = S.settings.view || { type: 'all' };
+}
+function saveSettings() { S.settings.view = S.view; localStorage.setItem('feedme.settings', JSON.stringify(S.settings)); }
+function saveFeeds() {
+  localStorage.setItem('feedme.feeds', JSON.stringify(S.feeds));
+  S.feedMap = new Map(S.feeds.map(f => [f.id, f]));
+}
+let flushTimer;
+function markDirty(a) { S.dirty.add(a.id); clearTimeout(flushTimer); flushTimer = setTimeout(flush, 400); }
+function flush() {
+  const puts = [...S.dirty].map(id => S.articles.get(id)).filter(Boolean);
+  S.dirty.clear(); DB.write(puts, []);
+}
+addEventListener('pagehide', flush);
+document.addEventListener('visibilitychange', () => { if (document.hidden) flush(); });
+
+/* ---------- networking ---------- */
+function proxyUrl(tpl, url) { return tpl.includes('{url}') ? tpl.replace('{url}', encodeURIComponent(url)) : tpl + encodeURIComponent(url); }
+
+// Tries direct, then each proxy. `accept` validates/transforms the body (throw to try the next route).
+async function fetchVia(url, prefer, accept = t => t) {
+  const direct = location.protocol === 'https:' ? url.replace(/^http:/i, 'https:') : url;
+  let routes = [{ via: 'direct', u: direct }, ...S.settings.proxies.filter(Boolean).map(p => ({ via: p, u: proxyUrl(p, url) }))];
+  if (prefer) routes.sort((a, b) => (b.via === prefer) - (a.via === prefer));
+  let lastErr; const errs = [];
+  for (const r of routes) {
+    try {
+      const res = await fetch(r.u, { signal: AbortSignal.timeout(r.via === 'direct' ? 8000 : 15000), cache: 'no-cache', credentials: 'omit' });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      // a relative proxy only counts if it's really serve.py (static hosts may answer with index.html)
+      if (!/^https?:/i.test(r.via) && r.via !== 'direct' && !res.headers.get('X-FeedMe-Proxy')) throw new Error('No local proxy');
+      const text = await res.text();
+      if (!text.trim()) throw new Error('Empty response');
+      return { result: accept(text), via: r.via };
+    } catch (e) { lastErr = e; errs.push(e); }
+  }
+  // report the most informative failure (e.g. "HTTP 403" from the real fetcher, not a CORS rejection)
+  lastErr = errs.find(e => /^HTTP 4/.test(e.message)) || errs.find(e => !/fetch|Load failed|No local proxy/i.test(e.message)) || lastErr;
+  const m = lastErr?.name === 'TimeoutError' ? 'Timed out' : (lastErr?.message || 'Network error');
+  throw new Error(m === 'Failed to fetch' || m === 'Load failed' ? 'Network error' : m);
+}
+
+/* ---------- parsing ---------- */
+function repairXml(text) {
+  const t = document.createElement('textarea');
+  return text
+    .replace(/&(?!(?:amp|lt|gt|quot|apos);|#\d+;|#x[0-9a-f]+;)([a-z][a-z0-9]*);/gi, (m, n) => { t.innerHTML = m; return t.value !== m ? `&#${t.value.codePointAt(0)};` : `&amp;${n};`; })
+    .replace(/&(?![a-z][a-z0-9]*;|#\d+;|#x[0-9a-f]+;)/gi, '&amp;');
+}
+const kids = (el, ...names) => el ? [...el.children].filter(c => names.includes(c.nodeName.toLowerCase())) : [];
+const kid = (el, ...names) => { for (const n of names) { const k = kids(el, n)[0]; if (k) return k; } return null; };
+const txt = (el, ...names) => (kid(el, ...names)?.textContent || '').trim();
+function parseDate(s) {
+  if (!s) return 0;
+  let t = Date.parse(s);
+  if (isNaN(t)) t = Date.parse(s.replace(/\s+[A-Z]{2,4}$/, ''));
+  return isNaN(t) ? 0 : t;
+}
+function decodeText(s) { const t = document.createElement('textarea'); t.innerHTML = s; return t.value.replace(/\s+/g, ' ').trim(); }
+
+function parseFeed(text, baseUrl) {
+  text = text.replace(/^﻿/, '').trim();
+  if (text[0] === '{') {
+    const j = JSON.parse(text);
+    return j.status && j.feed && Array.isArray(j.items) ? parseRss2Json(j, baseUrl) : parseJsonFeed(j, baseUrl);
+  }
+  let doc = new DOMParser().parseFromString(text, 'application/xml');
+  if (doc.querySelector('parsererror')) doc = new DOMParser().parseFromString(repairXml(text), 'application/xml');
+  if (doc.querySelector('parsererror')) throw new Error('Not a valid feed');
+  const root = doc.documentElement, rn = root.localName.toLowerCase();
+  const out = { title: '', link: '', items: [] };
+  if (rn === 'feed') {
+    out.title = decodeText(txt(root, 'title'));
+    out.link = atomLink(root, baseUrl);
+    for (const e of kids(root, 'entry')) {
+      const c = kid(e, 'content'), s = kid(e, 'summary');
+      out.items.push({
+        guid: txt(e, 'id'), title: decodeText(txt(e, 'title')), link: atomLink(e, baseUrl),
+        date: parseDate(txt(e, 'published', 'updated', 'issued', 'modified')),
+        author: kids(e, 'author').map(a => txt(a, 'name')).filter(Boolean).join(', '),
+        html: atomHtml(c) || atomHtml(s), image: mediaImage(e, baseUrl),
+      });
+    }
+  } else if (rn === 'rss' || rn === 'rdf') {
+    const ch = kid(root, 'channel') || root;
+    out.title = decodeText(txt(ch, 'title'));
+    out.link = absUrl(txt(ch, 'link'), baseUrl);
+    const items = rn === 'rss' ? kids(ch, 'item') : kids(root, 'item');
+    for (const it of items) {
+      const guid = txt(it, 'guid');
+      let link = txt(it, 'link') || (/^https?:/.test(guid) ? guid : '') || atomLink(it, baseUrl);
+      let author = txt(it, 'dc:creator', 'author');
+      author = author.replace(/^\S+@\S+\s*\((.*)\)$/, '$1');
+      out.items.push({
+        guid, title: decodeText(txt(it, 'title')), link: absUrl(link, baseUrl),
+        date: parseDate(txt(it, 'pubdate', 'dc:date', 'a10:updated', 'published')),
+        author, html: txt(it, 'content:encoded') || txt(it, 'description'), image: mediaImage(it, baseUrl),
+      });
+    }
+  } else throw new Error('Not a valid feed');
+  return out;
+}
+function atomLink(el, base) {
+  const ls = kids(el, 'link', 'atom:link');
+  const l = ls.find(l => (!l.getAttribute('rel') || l.getAttribute('rel') === 'alternate') && (!l.getAttribute('type') || /html/.test(l.getAttribute('type')))) || ls.find(l => !l.getAttribute('rel'));
+  return l ? absUrl(l.getAttribute('href') || l.textContent.trim(), base) : '';
+}
+function atomHtml(el) {
+  if (!el) return '';
+  const type = el.getAttribute('type') || 'text';
+  if (type === 'xhtml') return [...el.childNodes].map(n => n.nodeType === 1 ? new XMLSerializer().serializeToString(n) : esc(n.textContent)).join('');
+  if (type === 'text') return esc(el.textContent.trim()).replace(/\n\n+/g, '</p><p>');
+  return el.textContent;
+}
+function mediaImage(el, base) {
+  const cands = [];
+  const scan = e => {
+    for (const c of e.children) {
+      const n = c.nodeName.toLowerCase();
+      if (n === 'media:group') scan(c);
+      else if (n === 'media:thumbnail' && c.getAttribute('url')) cands.push(c.getAttribute('url'));
+      else if (n === 'media:content' && c.getAttribute('url') && (/image/.test(c.getAttribute('medium') || c.getAttribute('type') || '') || /\.(jpe?g|png|webp|gif|avif)(\?|$)/i.test(c.getAttribute('url')))) cands.push(c.getAttribute('url'));
+      else if (n === 'enclosure' && /^image/.test(c.getAttribute('type') || '') && c.getAttribute('url')) cands.push(c.getAttribute('url'));
+      else if (n === 'itunes:image' && c.getAttribute('href')) cands.push(c.getAttribute('href'));
+    }
+  };
+  scan(el);
+  return cands[0] ? absUrl(cands[0], base) : '';
+}
+function parseRss2Json(j, base) {
+  if (j.status !== 'ok') throw new Error(j.message || 'Feed service error');
+  return {
+    title: j.feed.title || '', link: j.feed.link || '',
+    items: j.items.map(i => ({
+      guid: i.guid || i.link || '', title: i.title || '', link: absUrl(i.link || '', base), author: i.author || '',
+      date: parseDate(i.pubDate && /^\d{4}-\d\d-\d\d \d/.test(i.pubDate) ? i.pubDate.replace(' ', 'T') + 'Z' : i.pubDate),
+      html: i.content || i.description || '', image: i.thumbnail || (/^image/.test(i.enclosure?.type || '') ? i.enclosure.link : ''),
+    })),
+  };
+}
+function parseJsonFeed(j, base) {
+  if (!j || !Array.isArray(j.items)) throw new Error('Not a valid feed');
+  return {
+    title: j.title || '', link: j.home_page_url || '',
+    items: j.items.map(i => ({
+      guid: String(i.id ?? i.url ?? ''), title: i.title || '', link: absUrl(i.url || i.external_url || '', base),
+      date: parseDate(i.date_published || i.date_modified), author: (i.authors || [i.author]).filter(Boolean).map(a => a.name).join(', '),
+      html: i.content_html || (i.content_text ? '<p>' + esc(i.content_text) + '</p>' : i.summary ? esc(i.summary) : ''), image: i.image || i.banner_image || '',
+    })),
+  };
+}
+
+/* ---------- sanitizing ---------- */
+const KEEP = new Set('a abbr b blockquote br caption cite code dd del details dfn div dl dt em figcaption figure h1 h2 h3 h4 h5 h6 hr i img ins kbd li mark ol p picture pre q s samp small source span strong sub summary sup table tbody td tfoot th thead time tr u ul video audio iframe'.split(' '));
+const DROP = new Set('script style noscript form input button select textarea object embed link meta base svg math template canvas head title nav'.split(' '));
+const ATTRS = { a: ['href', 'title'], img: ['src', 'srcset', 'alt', 'title', 'width', 'height'], source: ['src', 'srcset', 'type', 'media'], video: ['src', 'poster', 'width', 'height'], audio: ['src'], iframe: ['src'], td: ['colspan', 'rowspan'], th: ['colspan', 'rowspan'], time: ['datetime'], ol: ['start'] };
+const TRACKER = /feedburner\.com\/~|feeds\.feedblitz|feedsportal|pixel\.|\/pixel|stats\.wordpress|doubleclick|\/~r\/|\/~ff\/|share-buttons|gravatar\.com\/avatar/i;
+const EMBED = /^https:\/\/(www\.)?(youtube\.com|youtube-nocookie\.com|player\.vimeo\.com|w\.soundcloud\.com|open\.spotify\.com|player\.twitch\.tv)\//;
+
+function sanitize(html, base) {
+  const doc = new DOMParser().parseFromString(`<body>${html || ''}</body>`, 'text/html');
+  const walk = node => {
+    for (const el of [...node.children]) {
+      const tag = el.localName;
+      if (DROP.has(tag)) { el.remove(); continue; }
+      walk(el);
+      if (!KEEP.has(tag)) { el.replaceWith(...el.childNodes); continue; }
+      if (tag === 'img') {
+        const lazy = el.getAttribute('data-src') || el.getAttribute('data-lazy-src') || el.getAttribute('data-original');
+        if (lazy) el.setAttribute('src', lazy);
+        const ls = el.getAttribute('data-srcset') || el.getAttribute('data-lazy-srcset');
+        if (ls) el.setAttribute('srcset', ls);
+      }
+      const allowed = ATTRS[tag] || [];
+      for (const at of [...el.attributes]) if (!allowed.includes(at.name)) el.removeAttribute(at.name);
+      for (const at of ['href', 'src', 'poster']) {
+        if (!el.hasAttribute(at)) continue;
+        const v = absUrl(el.getAttribute(at), base);
+        if (!/^(https?:|mailto:)/i.test(v)) el.removeAttribute(at); else el.setAttribute(at, v);
+      }
+      if (el.hasAttribute('srcset')) {
+        el.setAttribute('srcset', el.getAttribute('srcset').split(',').map(p => { const [u, d] = p.trim().split(/\s+/); return absUrl(u, base) + (d ? ' ' + d : ''); }).join(', '));
+      }
+      if (tag === 'a') { el.target = '_blank'; el.rel = 'noopener noreferrer'; }
+      if (tag === 'img') {
+        const w = +el.getAttribute('width'), h = +el.getAttribute('height'), src = el.getAttribute('src') || '';
+        if (!src || (w && w <= 3) || (h && h <= 3) || TRACKER.test(src)) { el.remove(); continue; }
+        el.setAttribute('loading', 'lazy'); el.setAttribute('decoding', 'async'); el.setAttribute('referrerpolicy', 'no-referrer');
+      }
+      if (tag === 'video' || tag === 'audio') { el.setAttribute('controls', ''); el.setAttribute('preload', 'none'); }
+      if (tag === 'iframe') {
+        const src = el.getAttribute('src') || '';
+        if (!EMBED.test(src)) {
+          if (src) { const a = doc.createElement('a'); a.href = src; a.textContent = 'Embedded content: ' + host(src); a.target = '_blank'; a.rel = 'noopener'; el.replaceWith(a); } else el.remove();
+          continue;
+        }
+        el.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-presentation allow-popups');
+        el.setAttribute('allowfullscreen', ''); el.setAttribute('loading', 'lazy');
+      }
+    }
+  };
+  walk(doc.body);
+  // drop empty wrappers & "The post X appeared first on Y" boilerplate
+  doc.body.querySelectorAll('p,div,span').forEach(e => { if (!e.textContent.trim() && !e.querySelector('img,video,iframe,audio,picture,br')) e.remove(); });
+  doc.body.querySelectorAll('p').forEach(p => { if (/^The post .+ appeared first on .+\.?$/i.test(p.textContent.trim())) p.remove(); });
+  const text = doc.body.textContent.replace(/\s+/g, ' ').trim();
+  const img = doc.body.querySelector('img');
+  return { html: doc.body.innerHTML.trim(), text, words: text ? text.split(' ').length : 0, image: img ? img.getAttribute('src') : '' };
+}
+
+/* ---------- feeds & articles ---------- */
+function mergeItems(feed, items) {
+  const now = Date.now(); let added = 0;
+  for (const it of items) {
+    const key = it.guid || it.link || it.title + it.date;
+    if (!key) continue;
+    const id = feed.id + ':' + hash(key);
+    const ex = S.articles.get(id);
+    if (ex) {
+      ex.lastSeen = now;
+      if (it.title && it.title !== ex.title) ex.title = it.title;
+      if (it.html && it.html !== ex.raw) { const s = sanitize(it.html, it.link || feed.url); ex.raw = it.html; ex.html = s.html; ex.text = s.text.slice(0, 400); ex.words = s.words; }
+      markDirty(ex); continue;
+    }
+    const s = sanitize(it.html, it.link || feed.url);
+    const a = {
+      id, feedId: feed.id, title: it.title || s.text.slice(0, 90) || '(untitled)', link: it.link, author: it.author || '',
+      date: Math.min(it.date || now, now), raw: it.html || '', html: s.html, text: s.text.slice(0, 400), words: s.words,
+      image: it.image || s.image || '', read: false, starred: false, added: now, lastSeen: now,
+    };
+    S.articles.set(id, a); markDirty(a); added++;
+  }
+  return added;
+}
+
+async function refreshFeed(feed) {
+  const { result, via } = await fetchVia(feed.url, feed.via, t => parseFeed(t, feed.url));
+  feed.via = via; feed.error = ''; feed.lastFetched = Date.now();
+  if (!feed.title && result.title) feed.title = result.title;
+  if (!feed.siteUrl && result.link) feed.siteUrl = result.link;
+  return mergeItems(feed, result.items);
+}
+
+async function refreshAll(feeds = S.feeds, { quiet = false } = {}) {
+  if (S.refreshing || !feeds.length) return;
+  if (navigator.onLine === false) { if (!quiet) toast("You're offline — showing saved articles"); return; }
+  S.refreshing = true;
+  $('#btn-refresh').classList.add('spin');
+  const bar = $('#progress i'); bar.style.opacity = 1; bar.style.width = '4%';
+  let done = 0, added = 0, failed = 0;
+  const queue = [...feeds];
+  const worker = async () => {
+    while (queue.length) {
+      const f = queue.shift();
+      try { added += await refreshFeed(f); } catch (e) { f.error = e.message; failed++; }
+      done++; bar.style.width = (4 + 96 * done / feeds.length) + '%';
+      if (done % 3 === 0) scheduleRender();
+    }
+  };
+  await Promise.all(Array.from({ length: 5 }, worker));
+  prune(); saveFeeds(); flush();
+  S.refreshing = false; S.lastRefresh = Date.now();
+  $('#btn-refresh').classList.remove('spin');
+  setTimeout(() => { bar.style.opacity = 0; setTimeout(() => (bar.style.width = 0), 400); }, 300);
+  renderNav(); renderList();
+  if (!S.selectedId) renderReader();
+  if (!quiet || added) toast((added ? `${added} new article${added === 1 ? '' : 's'}` : 'All caught up') + (failed ? ` · ${failed} feed${failed === 1 ? '' : 's'} failed` : ''));
+}
+
+function prune() {
+  const cutoff = Date.now() - S.settings.keepDays * 864e5, dels = [];
+  for (const a of S.articles.values()) {
+    if (a.starred || a.id === S.selectedId) continue;
+    if (!S.feedMap.has(a.feedId) || (a.lastSeen < cutoff && a.date < cutoff)) dels.push(a.id);
+  }
+  dels.forEach(id => S.articles.delete(id));
+  DB.write([], dels);
+}
+
+async function discoverAndAdd(input, folder) {
+  let url = input.trim();
+  if (!/^https?:\/\//i.test(url)) url = 'https://' + url.replace(/^\/+/, '');
+  if (S.feeds.some(f => f.url === url)) throw new Error("You're already subscribed to that feed");
+  let { result: text, via } = await fetchVia(url, null);
+  let parsed = null;
+  try { parsed = parseFeed(text, url); } catch {}
+  if (!parsed) {
+    const doc = new DOMParser().parseFromString(text, 'text/html');
+    let cands = $$('link[rel~="alternate"]', doc).filter(l => /rss|atom|feed\+json|xml/i.test(l.getAttribute('type') || '') && l.getAttribute('href')).map(l => absUrl(l.getAttribute('href'), url));
+    if (!cands.length) cands = ['/feed', '/rss', '/feed.xml', '/rss.xml', '/atom.xml', '/index.xml', '/feed/'].map(p => absUrl(p, url));
+    for (const c of [...new Set(cands)]) {
+      try { const r = await fetchVia(c, via, t => parseFeed(t, c)); url = c; parsed = r.result; via = r.via; break; } catch {}
+    }
+  }
+  if (!parsed) throw new Error("Couldn't find a feed at that address");
+  if (S.feeds.some(f => f.url === url)) throw new Error("You're already subscribed to that feed");
+  const feed = { id: hash(url), url, title: parsed.title || host(url), siteUrl: parsed.link || new URL(url).origin, folder: folder.trim(), via, lastFetched: Date.now(), error: '' };
+  S.feeds.push(feed); saveFeeds();
+  const n = mergeItems(feed, parsed.items); flush();
+  return { feed, n };
+}
+
+function removeFeed(id) {
+  const f = S.feedMap.get(id); if (!f) return;
+  S.feeds = S.feeds.filter(x => x.id !== id); saveFeeds();
+  const dels = [];
+  for (const a of S.articles.values()) if (a.feedId === id && !a.starred) dels.push(a.id);
+  dels.forEach(d => S.articles.delete(d)); DB.write([], dels);
+  if (S.view.type === 'feed' && S.view.id === id) setView({ type: 'all' });
+  if (S.selectedId && !S.articles.has(S.selectedId)) S.selectedId = null;
+  render();
+}
+
+/* ---------- OPML ---------- */
+function importOPML(text) {
+  const doc = new DOMParser().parseFromString(text, 'application/xml');
+  if (doc.querySelector('parsererror') || !doc.querySelector('body')) throw new Error("That doesn't look like an OPML file");
+  let added = 0;
+  const walk = (el, folder) => {
+    for (const o of el.children) {
+      if (o.localName !== 'outline') continue;
+      const xml = o.getAttribute('xmlUrl') || o.getAttribute('xmlurl');
+      const name = (o.getAttribute('title') || o.getAttribute('text') || '').trim();
+      if (xml) {
+        if (S.feeds.some(f => f.url === xml)) continue;
+        S.feeds.push({ id: hash(xml), url: xml, title: name || host(xml), siteUrl: o.getAttribute('htmlUrl') || '', folder: folder || '', error: '' });
+        added++;
+      } else walk(o, name || folder);
+    }
+  };
+  walk(doc.querySelector('body'), '');
+  saveFeeds();
+  return added;
+}
+function exportOPML() {
+  const line = (f, ind) => `${ind}<outline type="rss" text="${esc(f.title)}" title="${esc(f.title)}" xmlUrl="${esc(f.url)}" htmlUrl="${esc(f.siteUrl || '')}"/>`;
+  let x = `<?xml version="1.0" encoding="UTF-8"?>\n<opml version="2.0">\n  <head>\n    <title>Feed Me subscriptions</title>\n    <dateCreated>${new Date().toUTCString()}</dateCreated>\n  </head>\n  <body>\n`;
+  for (const [folder, feeds] of groupFeeds()) {
+    if (!folder) { feeds.forEach(f => (x += line(f, '    ') + '\n')); continue; }
+    x += `    <outline text="${esc(folder)}" title="${esc(folder)}">\n` + feeds.map(f => line(f, '      ')).join('\n') + '\n    </outline>\n';
+  }
+  x += '  </body>\n</opml>\n';
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([x], { type: 'text/x-opml' }));
+  a.download = `feed-me-${new Date().toISOString().slice(0, 10)}.opml`;
+  a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+function handleOpmlText(text) {
+  try {
+    const n = importOPML(text);
+    render();
+    toast(n ? `Imported ${n} feed${n === 1 ? '' : 's'}` : 'No new feeds in that file');
+    if (n) refreshAll(S.feeds.filter(f => !f.lastFetched), { quiet: true });
+  } catch (e) { toast(e.message); }
+}
+function pickOpml() { $('#file-opml').value = ''; $('#file-opml').click(); }
+
+/* ---------- views ---------- */
+function groupFeeds() {
+  const m = new Map();
+  for (const f of S.feeds) { const k = f.folder || ''; if (!m.has(k)) m.set(k, []); m.get(k).push(f); }
+  // folders first (in subscription order), loose feeds last
+  const loose = m.get(''); m.delete('');
+  if (loose) m.set('', loose);
+  return m;
+}
+function viewTitle(v = S.view) {
+  if (v.type === 'all') return 'All articles';
+  if (v.type === 'today') return 'Last 24 hours';
+  if (v.type === 'starred') return 'Starred';
+  if (v.type === 'folder') return v.name;
+  if (v.type === 'feed') return S.feedMap.get(v.id)?.title || 'Feed';
+  return '';
+}
+function inView(a, v = S.view) {
+  const f = S.feedMap.get(a.feedId);
+  if (!f && !(v.type === 'starred' && a.starred)) return false;
+  switch (v.type) {
+    case 'feed': return a.feedId === v.id;
+    case 'folder': return (f.folder || '') === v.name;
+    case 'starred': return a.starred;
+    case 'today': return a.date >= Date.now() - 864e5;
+    default: return true;
+  }
+}
+function visibleArticles() {
+  const q = S.query.toLowerCase().trim();
+  const unreadOnly = S.settings.filter === 'unread' && S.view.type !== 'starred';
+  const arr = [];
+  for (const a of S.articles.values()) {
+    if (!inView(a)) continue;
+    if (unreadOnly && a.read && !S.sticky.has(a.id)) continue;
+    if (q && !(a.title + ' ' + a.text + ' ' + a.author + ' ' + (S.feedMap.get(a.feedId)?.title || '')).toLowerCase().includes(q)) continue;
+    arr.push(a);
+  }
+  const dir = S.settings.sort === 'oldest' ? 1 : -1;
+  arr.sort((a, b) => dir * (a.date - b.date) || (a.id < b.id ? -1 : 1));
+  return arr;
+}
+function setView(v) {
+  S.view = v; S.sticky.clear(); S.listLimit = 200; S.selectedId = null;
+  saveSettings(); closeDrawer();
+  $('#list').scrollTop = 0;
+  render();
+}
+
+/* ---------- rendering ---------- */
+let renderQueued = false;
+function scheduleRender() { if (renderQueued) return; renderQueued = true; requestAnimationFrame(() => { renderQueued = false; renderNav(); renderList(); }); }
+function render() { renderNav(); renderList(); renderReader(); }
+
+function counts() {
+  const byFeed = new Map(); let total = 0, today = 0, starred = 0;
+  const dayAgo = Date.now() - 864e5;
+  for (const a of S.articles.values()) {
+    if (a.starred) starred++;
+    if (a.read || !S.feedMap.has(a.feedId)) continue;
+    total++; if (a.date >= dayAgo) today++;
+    byFeed.set(a.feedId, (byFeed.get(a.feedId) || 0) + 1);
+  }
+  return { byFeed, total, today, starred };
+}
+
+function renderNav() {
+  const c = counts(), v = S.view;
+  const num = n => n ? `<span class="count">${n > 999 ? '999+' : n}</span>` : '';
+  const act = (t, k) => v.type === t && (k === undefined || v.id === k || v.name === k) ? ' active' : '';
+  let h = `
+    <button class="nav-item${act('all')}" data-view="all">${ic('inbox')}<span class="name">All articles</span>${num(c.total)}</button>
+    <button class="nav-item${act('today')}" data-view="today">${ic('sun')}<span class="name">Last 24 hours</span>${num(c.today)}</button>
+    <button class="nav-item${act('starred')}" data-view="starred">${ic('star')}<span class="name">Starred</span>${c.starred ? `<span class="count">${c.starred}</span>` : ''}</button>
+    <div class="nav-label">Subscriptions</div>`;
+  if (!S.feeds.length) h += `<p class="hint" style="padding:0 10px">No feeds yet. Add one below or drop in an OPML file.</p>`;
+  const feedRow = (f, top) => {
+    const n = c.byFeed.get(f.id) || 0;
+    return `<button class="nav-item feed${top ? ' top' : ''}${act('feed', f.id)}" data-view="feed" data-id="${f.id}" title="${esc(f.title)}${f.error ? ' — ' + esc(f.error) : ''}">${favicon(f)}<span class="name">${esc(f.title)}</span>${f.error ? '<span class="err" title="' + esc(f.error) + '">!</span>' : ''}${num(n)}</button>`;
+  };
+  for (const [folder, feeds] of groupFeeds()) {
+    if (!folder) { h += feeds.map(f => feedRow(f, true)).join(''); continue; }
+    const open = !S.settings.collapsed[folder];
+    const n = feeds.reduce((s, f) => s + (c.byFeed.get(f.id) || 0), 0);
+    h += `<button class="nav-item folder${open ? ' open' : ''}${act('folder', folder)}" data-view="folder" data-name="${esc(folder)}"><span class="chev" data-toggle="${esc(folder)}">${ic('chev')}</span><span class="name">${esc(folder)}</span>${num(n)}</button>`;
+    if (open) h += feeds.map(f => feedRow(f)).join('');
+  }
+  $('#nav').innerHTML = h;
+  $('#view-title').textContent = viewTitle();
+  document.title = c.total ? `(${c.total}) Feed Me` : 'Feed Me';
+  if (navigator.setAppBadge) (c.total ? navigator.setAppBadge(c.total) : navigator.clearAppBadge()).catch(() => {});
+  $$('.seg[aria-label=Filter] button').forEach(b => b.classList.toggle('on', b.dataset.filter === S.settings.filter));
+  $('#folders').innerHTML = [...new Set(S.feeds.map(f => f.folder).filter(Boolean))].map(f => `<option value="${esc(f)}">`).join('');
+}
+
+function itemHtml(a) {
+  const f = S.feedMap.get(a.feedId);
+  const showSrc = S.view.type !== 'feed';
+  return `<li class="item ${a.read ? 'read' : 'unread'}${a.id === S.selectedId ? ' sel' : ''}" data-id="${a.id}">
+    <div class="meta">${showSrc ? favicon(f) : ''}<span class="src">${esc(showSrc ? f?.title || '' : a.author || f?.title || '')}</span>${a.starred ? `<span class="star">${ic('star', 'fill')}</span>` : ''}<time datetime="${new Date(a.date).toISOString()}">${ago(a.date)}</time></div>
+    <div class="row"><div class="txt"><h3>${esc(a.title)}</h3>${a.text ? `<p>${esc(a.text.slice(0, 220))}</p>` : ''}</div>${a.image ? `<img class="thumb" src="${esc(a.image)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}</div>
+  </li>`;
+}
+
+function renderList() {
+  const arr = visibleArticles();
+  S.list = arr.map(a => a.id);
+  const ul = $('#list');
+  if (!arr.length) {
+    const q = S.query.trim();
+    let msg;
+    if (!S.feeds.length) msg = `<div class="big">🍽️</div><b>Nothing on the menu yet</b><p>Add a feed to get started.</p><button class="btn primary" data-act="add">${ic('plus')} Add a feed</button>`;
+    else if (q) msg = `<div class="big">🔎</div><b>No matches for “${esc(q)}”</b>`;
+    else if (S.view.type === 'starred') msg = `<div class="big">⭐</div><b>No starred articles</b><p>Press <kbd>s</kbd> on anything worth keeping.</p>`;
+    else if (S.refreshing) msg = `<div class="big">⏳</div><b>Fetching your feeds…</b>`;
+    else if (S.settings.filter === 'unread') msg = `<div class="big">✨</div><b>You're all caught up</b><p>Nothing unread here.</p><button class="btn" data-act="showall">Show read articles</button>`;
+    else msg = `<div class="big">📭</div><b>No articles</b><p>Try refreshing.</p>`;
+    ul.innerHTML = `<li class="list-empty">${msg}</li>`;
+    return;
+  }
+  let h = '', lastDay = '';
+  for (const a of arr.slice(0, S.listLimit)) {
+    const d = dayLabel(a.date);
+    if (d !== lastDay) { h += `<li class="day" aria-hidden="true">${d}</li>`; lastDay = d; }
+    h += itemHtml(a);
+  }
+  if (arr.length > S.listLimit) h += `<li><button class="more" data-act="more">Show ${Math.min(200, arr.length - S.listLimit)} more of ${arr.length - S.listLimit}</button></li>`;
+  ul.innerHTML = h;
+}
+
+function updateItem(a) {
+  const li = $(`#list .item[data-id="${a.id}"]`);
+  if (li) li.outerHTML = itemHtml(a);
+}
+
+function nextIn(dir = 1, fromId = S.selectedId, unreadOnly = false) {
+  const i = S.list.indexOf(fromId);
+  for (let j = i + dir; j >= 0 && j < S.list.length; j += dir) {
+    const a = S.articles.get(S.list[j]);
+    if (!unreadOnly || (a && !a.read)) return a;
+  }
+  return null;
+}
+
+function renderReader() {
+  const a = S.articles.get(S.selectedId);
+  const reader = $('#reader'), body = $('#rbody');
+  reader.classList.toggle('empty', !a);
+  $('#rprog').style.width = 0;
+  if (!a) {
+    const c = counts();
+    body.innerHTML = `<div class="welcome"><img src="icon.svg" alt="">
+      <h2>${S.feeds.length ? (c.total ? `${c.total} unread article${c.total === 1 ? '' : 's'}` : "You're all caught up") : 'Welcome to Feed Me'}</h2>
+      <p>${S.feeds.length ? `from ${S.feeds.length} feed${S.feeds.length === 1 ? '' : 's'}. Pick something to read, or press <kbd>j</kbd> to start at the top.` : 'Add a website or import an OPML file to begin.'}</p>
+      <div class="kbd-hint hide-phone"><kbd>j</kbd>/<kbd>k</kbd> move · <kbd>space</kbd> read on · <kbd>s</kbd> star · <kbd>o</kbd> open · <kbd>?</kbd> all shortcuts</div></div>`;
+    return;
+  }
+  const f = S.feedMap.get(a.feedId);
+  const showFull = a.showFull && a.full;
+  const content = showFull ? a.full : a.html;
+  const words = showFull ? a.fullWords : a.words;
+  const mins = Math.max(1, Math.round((words || 0) / 230));
+  const heroNeeded = a.image && !content.includes(a.image.split('?')[0].split('/').pop());
+  const thin = !showFull && a.link && (a.words || 0) < 150;
+  const nx = nextIn(1, a.id, true) || nextIn(1, a.id);
+  body.innerHTML = `<article class="post">
+    <a class="kicker" href="${esc(f?.siteUrl || a.link)}" target="_blank" rel="noopener">${favicon(f)} ${esc(f?.title || '')}</a>
+    <h1><a href="${esc(a.link)}" target="_blank" rel="noopener">${esc(a.title)}</a></h1>
+    <div class="byline">${a.author ? `<span>${esc(a.author)}</span>` : ''}<span title="${esc(fullDate(a.date))}">${esc(fullDate(a.date))}</span>${words ? `<span>${mins} min read</span>` : ''}</div>
+    ${heroNeeded ? `<figure class="hero"><img src="${esc(a.image)}" alt="" referrerpolicy="no-referrer"></figure>` : ''}
+    ${thin ? `<div class="notice">${ic('doc')}<span>This feed only includes a preview.</span><button class="btn" data-act="full">Load full article</button></div>` : ''}
+    ${showFull ? `<div class="notice">${ic('doc')}<span>Showing text extracted from the original page.</span><button class="btn" data-act="full">Show feed version</button></div>` : ''}
+    <div class="content">${content || `<p>${esc(a.text)}</p>`}</div>
+    <div class="post-foot">
+      <div class="row2"><a class="btn" href="${esc(a.link)}" target="_blank" rel="noopener">${ic('external')} Read on ${esc(host(a.link) || 'site')}</a></div>
+      ${nx ? `<button class="next" data-act="next" data-id="${nx.id}"><small>Up next</small><b>${esc(nx.title)}</b><span>${esc(S.feedMap.get(nx.feedId)?.title || '')} · ${ago(nx.date)}</span></button>` : `<p class="hint">That's the end of this list. ✨</p>`}
+    </div>
+  </article>`;
+  updateReaderBar();
+}
+
+function updateReaderBar() {
+  const a = S.articles.get(S.selectedId); if (!a) return;
+  const rb = $('#btn-read'), sb = $('#btn-star'), fb = $('#btn-full');
+  rb.innerHTML = ic('dot', a.read ? '' : 'fill'); rb.title = a.read ? 'Mark unread (m)' : 'Mark read (m)'; rb.classList.toggle('on', !a.read);
+  sb.innerHTML = ic('star', a.starred ? 'fill' : ''); sb.classList.toggle('on', a.starred); sb.title = a.starred ? 'Unstar (s)' : 'Star (s)';
+  fb.classList.toggle('on', !!a.showFull); fb.disabled = !a.link;
+  $('#btn-prev').disabled = !nextIn(-1); $('#btn-next').disabled = !nextIn(1);
+}
+
+/* ---------- actions ---------- */
+function selectArticle(id, { fromList = false } = {}) {
+  const a = S.articles.get(id); if (!a) return;
+  S.selectedId = id;
+  if (S.settings.markOnOpen && !a.read) { a.read = true; S.sticky.add(id); markDirty(a); scheduleNavOnly(); }
+  $$('#list .item.sel').forEach(el => el.classList.remove('sel'));
+  const li = $(`#list .item[data-id="${id}"]`);
+  if (li) { li.classList.add('sel'); li.classList.replace('unread', 'read'); if (!fromList) li.scrollIntoView({ block: 'nearest' }); }
+  renderReader();
+  $('#rscroll').scrollTop = 0;
+  if (isPhone() && !document.body.classList.contains('reading')) {
+    document.body.classList.add('reading');
+    history.pushState({ reader: 1 }, '');
+  }
+}
+let navQueued = false;
+function scheduleNavOnly() { if (navQueued) return; navQueued = true; requestAnimationFrame(() => { navQueued = false; renderNav(); }); }
+
+function closeReader() { document.body.classList.remove('reading'); }
+addEventListener('popstate', () => { if (document.body.classList.contains('reading')) closeReader(); });
+
+function move(dir, unreadOnly = false) {
+  let a = nextIn(dir, S.selectedId, unreadOnly);
+  if (!a && !S.selectedId && S.list.length) a = S.articles.get(S.list[dir > 0 ? 0 : S.list.length - 1]);
+  if (!a) { if (unreadOnly) toast('No more unread articles here'); return; }
+  const idx = S.list.indexOf(a.id);
+  if (idx >= S.listLimit) { S.listLimit = idx + 50; renderList(); }
+  selectArticle(a.id);
+}
+function toggleRead(a = S.articles.get(S.selectedId)) {
+  if (!a) return;
+  a.read = !a.read; S.sticky.add(a.id); markDirty(a); updateItem(a); updateReaderBar(); renderNav();
+}
+function toggleStar(a = S.articles.get(S.selectedId)) {
+  if (!a) return;
+  a.starred = !a.starred; markDirty(a); updateItem(a); updateReaderBar(); renderNav();
+  toast(a.starred ? 'Starred' : 'Removed from starred');
+}
+function markAllRead() {
+  const items = visibleArticles().filter(a => !a.read);
+  if (!items.length) return toast('Nothing unread here');
+  items.forEach(a => { a.read = true; markDirty(a); });
+  S.sticky.clear(); render();
+  toast(`Marked ${items.length} as read`, 'Undo', () => { items.forEach(a => { a.read = false; markDirty(a); }); render(); });
+}
+function openOriginal(a = S.articles.get(S.selectedId)) { if (a?.link) window.open(a.link, '_blank', 'noopener'); }
+async function share(a = S.articles.get(S.selectedId)) {
+  if (!a?.link) return;
+  if (navigator.share) { try { await navigator.share({ title: a.title, url: a.link }); } catch {} return; }
+  try { await navigator.clipboard.writeText(a.link); toast('Link copied'); } catch { toast(a.link); }
+}
+
+async function toggleFull(a = S.articles.get(S.selectedId)) {
+  if (!a?.link) return;
+  if (a.full) { a.showFull = !a.showFull; renderReader(); updateReaderBar(); return; }
+  const fb = $('#btn-full'); fb.classList.add('spin');
+  $$('[data-act=full]').forEach(b => { b.disabled = true; b.textContent = 'Loading…'; });
+  try {
+    const f = S.feedMap.get(a.feedId);
+    const { result } = await fetchVia(a.link, f?.via === 'direct' ? null : f?.via, t => t);
+    const ex = extractArticle(result, a.link);
+    if (!ex || ex.words < 60) throw new Error("Couldn't find the article text on that page");
+    a.full = ex.html; a.fullWords = ex.words; a.showFull = true; markDirty(a);
+    if (a.id === S.selectedId) renderReader();
+  } catch (e) {
+    toast(e.message || 'Could not load the article');
+    if (a.id === S.selectedId) renderReader();
+  } finally { fb.classList.remove('spin'); }
+}
+
+function extractArticle(html, url) {
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  doc.querySelectorAll('script,style,noscript,nav,header,footer,aside,form,button,svg,[role=navigation],[role=complementary],[aria-hidden=true],.share,.social,.related,.comments,#comments,.newsletter,.ad,.ads,.advert,.advertisement,.sidebar,.subscribe,.paywall,.promo').forEach(e => e.remove());
+  const sels = ['[itemprop=articleBody]', '.article-body', '.article__body', '.article-content', '.entry-content', '.post-content', '.post-body', '.story-body', '.c-entry-content', '.body-text', '.content-body', '#storytext', 'article', 'main', '[role=main]'];
+  let best = null;
+  for (const s of sels) {
+    const el = [...doc.querySelectorAll(s)].sort((x, y) => y.textContent.length - x.textContent.length)[0];
+    if (el && el.querySelectorAll('p').length >= 3 && el.textContent.trim().length > 600) { best = el; break; }
+  }
+  if (!best) {
+    const score = new Map();
+    doc.querySelectorAll('p').forEach(p => { const l = p.textContent.trim().length; if (l > 60 && p.parentElement) score.set(p.parentElement, (score.get(p.parentElement) || 0) + l); });
+    best = [...score].sort((x, y) => y[1] - x[1])[0]?.[0];
+  }
+  if (!best) return null;
+  const h1 = best.querySelector('h1'); if (h1) h1.remove();
+  return sanitize(best.innerHTML, url);
+}
+
+/* ---------- theme ---------- */
+const darkMQ = matchMedia('(prefers-color-scheme: dark)');
+function applyTheme() {
+  const s = S.settings;
+  const t = s.theme === 'auto' ? (darkMQ.matches ? 'dark' : 'light') : s.theme;
+  document.documentElement.dataset.theme = t;
+  const st = document.documentElement.style;
+  st.setProperty('--fs', s.fontSize + 'px');
+  st.setProperty('--rfont', s.readerFont === 'sans' ? 'var(--ui)' : 'var(--serif)');
+  st.setProperty('--measure', { narrow: '58ch', normal: '68ch', wide: '84ch' }[s.width] || '68ch');
+  $('meta[name=theme-color]').content = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
+}
+darkMQ.addEventListener?.('change', applyTheme);
+
+/* ---------- dialogs ---------- */
+function openDrawer() { document.body.classList.add('drawer-open'); }
+function closeDrawer() { document.body.classList.remove('drawer-open'); }
+
+function openAdd(prefill = '') {
+  $('#add-err').textContent = '';
+  $('#add-url').value = prefill;
+  $('#add-folder').value = S.view.type === 'folder' ? S.view.name : '';
+  $('#dlg-add').showModal(); $('#add-url').focus();
+}
+
+function renderManage() {
+  const rows = S.feeds.map(f => `<tr data-id="${f.id}">
+    <td style="width:24px">${favicon(f)}</td>
+    <td><input class="input" data-k="title" value="${esc(f.title)}" aria-label="Name"><div class="url ${f.error ? 'bad' : ''}">${esc(f.url)}${f.error ? ' — ' + esc(f.error) : f.lastFetched ? ' — updated ' + ago(f.lastFetched) + (f.via && f.via !== 'direct' ? ' via ' + esc(host(f.via)) : '') : ''}</div></td>
+    <td style="width:170px"><input class="input" data-k="folder" list="folders" value="${esc(f.folder || '')}" placeholder="No folder" aria-label="Folder"></td>
+    <td style="width:80px;white-space:nowrap"><button class="iconbtn" data-act="mrefresh" title="Refresh this feed">${ic('refresh')}</button><button class="iconbtn" data-act="mdel" title="Unsubscribe">${ic('trash')}</button></td>
+  </tr>`).join('');
+  $('#manage-rows').innerHTML = rows || '<tr><td class="hint">No subscriptions yet.</td></tr>';
+}
+
+function syncSettingsUI() {
+  const s = S.settings;
+  $$('#settings-body [data-set]').forEach(el => {
+    const k = el.dataset.set;
+    if (el.classList.contains('seg')) $$('button', el).forEach(b => b.classList.toggle('on', b.dataset.v === String(s[k])));
+    else if (el.type === 'checkbox') el.checked = !!s[k];
+    else el.value = s[k];
+  });
+  $('#fs-val').textContent = s.fontSize + 'px';
+  $('#s-proxies').value = s.proxies.join('\n');
+}
+function setSetting(k, v) {
+  S.settings[k] = v; saveSettings(); applyTheme(); syncSettingsUI();
+  if (k === 'sort') renderList();
+  if (k === 'keepDays') { prune(); render(); }
+  if (k === 'refreshMins') scheduleAuto();
+}
+
+/* ---------- auto refresh ---------- */
+let autoTimer;
+function scheduleAuto() {
+  clearInterval(autoTimer);
+  autoTimer = setInterval(() => {
+    const m = +S.settings.refreshMins;
+    if (m && !document.hidden && Date.now() - S.lastRefresh > m * 60e3) refreshAll(S.feeds, { quiet: true });
+  }, 60e3);
+}
+document.addEventListener('visibilitychange', () => {
+  const m = +S.settings.refreshMins;
+  if (!document.hidden && m && Date.now() - S.lastRefresh > Math.min(m, 15) * 60e3) refreshAll(S.feeds, { quiet: true });
+});
+
+/* ---------- events ---------- */
+function bind() {
+  $$('[data-ic]').forEach(el => el.insertAdjacentHTML('afterbegin', ic(el.dataset.ic)));
+
+  $('#nav').addEventListener('click', e => {
+    const t = e.target.closest('[data-toggle]');
+    if (t) { e.stopPropagation(); const k = t.dataset.toggle; S.settings.collapsed[k] = !S.settings.collapsed[k]; saveSettings(); renderNav(); return; }
+    const b = e.target.closest('[data-view]'); if (!b) return;
+    const type = b.dataset.view;
+    setView(type === 'feed' ? { type, id: b.dataset.id } : type === 'folder' ? { type, name: b.dataset.name } : { type });
+  });
+
+  $('#list').addEventListener('click', e => {
+    const act = e.target.closest('[data-act]')?.dataset.act;
+    if (act === 'more') { S.listLimit += 200; renderList(); return; }
+    if (act === 'add') return openAdd();
+    if (act === 'showall') { S.settings.filter = 'all'; saveSettings(); render(); return; }
+    const li = e.target.closest('.item'); if (li) selectArticle(li.dataset.id, { fromList: true });
+  });
+  $('#list').addEventListener('dblclick', e => { const li = e.target.closest('.item'); if (li) openOriginal(S.articles.get(li.dataset.id)); });
+
+  // broken images: favicons → letter, thumbnails/heroes → hide
+  document.addEventListener('error', e => {
+    const el = e.target; if (el.tagName !== 'IMG') return;
+    if (el.classList.contains('fav')) el.outerHTML = `<span class="fav-l">${esc(el.dataset.l || '?')}</span>`;
+    else if (el.classList.contains('thumb') || el.closest('.hero')) (el.closest('.hero') || el).remove();
+  }, true);
+
+  $('#rbody').addEventListener('click', e => {
+    const b = e.target.closest('[data-act]'); if (!b) return;
+    if (b.dataset.act === 'full') toggleFull();
+    if (b.dataset.act === 'next') selectArticle(b.dataset.id);
+  });
+  const rs = $('#rscroll');
+  rs.addEventListener('scroll', () => {
+    const max = rs.scrollHeight - rs.clientHeight;
+    $('#rprog').style.width = (max > 0 ? Math.min(100, rs.scrollTop / max * 100) : 0) + '%';
+    $('#rbar').classList.toggle('scrolled', rs.scrollTop > 4);
+  }, { passive: true });
+
+  $('#btn-menu').onclick = openDrawer;
+  $('#scrim').onclick = closeDrawer;
+  $('#btn-refresh').onclick = () => refreshAll();
+  $('#btn-markall').onclick = markAllRead;
+  $('#btn-back').onclick = () => history.state?.reader ? history.back() : closeReader();
+  $('#btn-prev').onclick = () => move(-1);
+  $('#btn-next').onclick = () => move(1);
+  $('#btn-read').onclick = () => toggleRead();
+  $('#btn-star').onclick = () => toggleStar();
+  $('#btn-full').onclick = () => toggleFull();
+  $('#btn-share').onclick = () => share();
+  $('#btn-open').onclick = () => openOriginal();
+  $$('.seg[aria-label=Filter] button').forEach(b => b.onclick = () => { S.settings.filter = b.dataset.filter; S.sticky.clear(); saveSettings(); renderNav(); renderList(); });
+  let st; $('#search').addEventListener('input', e => { clearTimeout(st); st = setTimeout(() => { S.query = e.target.value; S.listLimit = 200; renderList(); }, 120); });
+
+  // add
+  $('#btn-add').onclick = () => openAdd();
+  $('#add-import').onclick = () => { $('#dlg-add').close(); pickOpml(); };
+  $('#add-form').addEventListener('submit', async e => {
+    if (e.submitter?.value !== 'go') return;
+    e.preventDefault();
+    const btn = $('#add-go'); btn.disabled = true; btn.textContent = 'Finding feed…'; $('#add-err').textContent = '';
+    try {
+      const { feed, n } = await discoverAndAdd($('#add-url').value, $('#add-folder').value);
+      $('#dlg-add').close();
+      setView({ type: 'feed', id: feed.id });
+      toast(`Subscribed to ${feed.title} · ${n} article${n === 1 ? '' : 's'}`);
+    } catch (err) { $('#add-err').textContent = err.message; }
+    finally { btn.disabled = false; btn.textContent = 'Subscribe'; }
+  });
+
+  // manage
+  $('#btn-manage').onclick = () => { renderManage(); $('#dlg-manage').showModal(); };
+  $('#manage-rows').addEventListener('change', e => {
+    const tr = e.target.closest('tr'), f = S.feedMap.get(tr?.dataset.id); if (!f) return;
+    f[e.target.dataset.k] = e.target.value.trim() || (e.target.dataset.k === 'title' ? host(f.url) : '');
+    saveFeeds(); renderNav(); renderList();
+  });
+  $('#manage-rows').addEventListener('click', async e => {
+    const b = e.target.closest('[data-act]'); if (!b) return;
+    const tr = b.closest('tr'), f = S.feedMap.get(tr.dataset.id); if (!f) return;
+    if (b.dataset.act === 'mdel') {
+      if (!confirm(`Unsubscribe from “${f.title}”? Starred articles are kept.`)) return;
+      removeFeed(f.id); renderManage();
+    } else {
+      b.classList.add('spin');
+      try { const n = await refreshFeed(f); toast(`${f.title}: ${n} new`); } catch (err) { f.error = err.message; toast(`${f.title}: ${err.message}`); }
+      saveFeeds(); flush(); renderManage(); render();
+    }
+  });
+  $('#m-import').onclick = pickOpml;
+  $('#m-export').onclick = exportOPML;
+
+  // settings
+  $('#btn-settings').onclick = () => { syncSettingsUI(); $('#dlg-settings').showModal(); };
+  $('#settings-body').addEventListener('click', e => {
+    const b = e.target.closest('.seg[data-set] button'); if (!b) return;
+    setSetting(b.parentElement.dataset.set, b.dataset.v);
+  });
+  $$('#settings-body input[data-set], #settings-body select[data-set]').forEach(el => el.addEventListener('input', () => {
+    const k = el.dataset.set;
+    setSetting(k, el.type === 'checkbox' ? el.checked : el.type === 'range' || el.tagName === 'SELECT' ? +el.value : el.value);
+  }));
+  $('#s-proxies').addEventListener('change', e => { S.settings.proxies = e.target.value.split('\n').map(s => s.trim()).filter(Boolean); S.settings.customProxies = true; S.feeds.forEach(f => delete f.via); saveSettings(); saveFeeds(); toast('Proxies saved'); });
+  $('#s-import').onclick = pickOpml;
+  $('#s-export').onclick = exportOPML;
+  $('#s-clear').onclick = () => {
+    if (!confirm('Remove all cached articles (except starred)? They’ll be re-fetched on next refresh as unread.')) return;
+    const dels = [...S.articles.values()].filter(a => !a.starred).map(a => a.id);
+    dels.forEach(id => S.articles.delete(id)); DB.write([], dels);
+    S.feeds.forEach(f => delete f.lastFetched); saveFeeds(); S.selectedId = null; render(); toast('Cleared');
+  };
+  $('#s-reset').onclick = () => {
+    if (!confirm('Delete all subscriptions, articles and settings on this device?')) return;
+    localStorage.removeItem('feedme.feeds'); localStorage.removeItem('feedme.settings'); DB.clear(); location.reload();
+  };
+
+  $$('dialog [data-close]').forEach(b => b.onclick = () => b.closest('dialog').close());
+  $$('dialog').forEach(d => d.addEventListener('click', e => { if (e.target === d) d.close(); }));
+
+  // OPML file input / drag-drop / launch from OS
+  $('#file-opml').addEventListener('change', async e => { const f = e.target.files[0]; if (f) handleOpmlText(await f.text()); });
+  let dragDepth = 0;
+  addEventListener('dragenter', e => { if (e.dataTransfer?.types.includes('Files')) { dragDepth++; document.body.classList.add('dragging'); } });
+  addEventListener('dragleave', () => { if (--dragDepth <= 0) { dragDepth = 0; document.body.classList.remove('dragging'); } });
+  addEventListener('dragover', e => e.preventDefault());
+  addEventListener('drop', async e => {
+    e.preventDefault(); dragDepth = 0; document.body.classList.remove('dragging');
+    const f = e.dataTransfer?.files?.[0]; if (f) handleOpmlText(await f.text());
+  });
+  if ('launchQueue' in window) launchQueue.setConsumer(async p => { for (const h of p.files || []) handleOpmlText(await (await h.getFile()).text()); });
+
+  // paste a URL anywhere → add feed
+  addEventListener('paste', e => {
+    if (typing() || $('dialog[open]')) return;
+    const t = e.clipboardData?.getData('text')?.trim();
+    if (t && /^https?:\/\/\S+$/.test(t)) openAdd(t);
+  });
+
+  addEventListener('online', () => refreshAll(S.feeds, { quiet: true }));
+  addEventListener('keydown', onKey);
+}
+
+function onKey(e) {
+  if ($('dialog[open]')) return;
+  if (e.key === 'Escape') {
+    if (typing()) { document.activeElement.blur(); return; }
+    if (document.body.classList.contains('drawer-open')) return closeDrawer();
+    if (document.body.classList.contains('reading')) return history.state?.reader ? history.back() : closeReader();
+    return;
+  }
+  if (typing() || e.metaKey || e.ctrlKey || e.altKey) return;
+  const rs = $('#rscroll');
+  const k = e.key;
+  const go = fn => { e.preventDefault(); fn(); };
+  switch (k) {
+    case 'j': case 'ArrowRight': return go(() => move(1));
+    case 'k': case 'ArrowLeft': return go(() => move(-1));
+    case 'n': return go(() => move(1, true));
+    case ' ': return go(() => {
+      if (!S.selectedId) return move(1);
+      const atEnd = e.shiftKey ? rs.scrollTop <= 0 : rs.scrollTop + rs.clientHeight >= rs.scrollHeight - 4;
+      if (atEnd) move(e.shiftKey ? -1 : 1);
+      else rs.scrollBy({ top: (e.shiftKey ? -1 : 1) * rs.clientHeight * 0.85, behavior: 'smooth' });
+    });
+    case 'o': case 'Enter': case 'v': return go(() => openOriginal());
+    case 'm': return go(() => toggleRead());
+    case 's': case 'f': return go(() => toggleStar());
+    case 't': return go(() => toggleFull());
+    case 'r': return go(() => refreshAll());
+    case 'u': return go(() => { S.settings.filter = S.settings.filter === 'unread' ? 'all' : 'unread'; S.sticky.clear(); saveSettings(); renderNav(); renderList(); });
+    case 'A': return go(markAllRead);
+    case 'a': return go(() => openAdd());
+    case '/': return go(() => $('#search').focus());
+    case '?': return go(() => $('#dlg-help').showModal());
+    case '1': return go(() => setView({ type: 'all' }));
+    case '2': return go(() => setView({ type: 'today' }));
+    case '3': return go(() => setView({ type: 'starred' }));
+    case '[': case ']': return go(() => {
+      const c = counts().byFeed;
+      const ids = S.feeds.map(f => f.id);
+      const cur = S.view.type === 'feed' ? ids.indexOf(S.view.id) : -1;
+      const d = k === ']' ? 1 : -1;
+      for (let i = 1; i <= ids.length; i++) {
+        const id = ids[(cur + d * i + ids.length * 2) % ids.length];
+        if (c.get(id)) return setView({ type: 'feed', id });
+      }
+      toast('No unread feeds');
+    });
+  }
+}
+
+/* ---------- boot ---------- */
+async function init() {
+  loadSettings(); applyTheme();
+  await DB.open();
+  for (const a of await DB.all()) { delete a.showFull; S.articles.set(a.id, a); }
+  try { S.feeds = JSON.parse(localStorage.getItem('feedme.feeds') || 'null'); } catch { S.feeds = null; }
+  if (!Array.isArray(S.feeds)) { S.feeds = []; importOPML(DEFAULT_OPML); }
+  saveFeeds();
+  if (S.view.type === 'feed' && !S.feedMap.has(S.view.id)) S.view = { type: 'all' };
+  if (S.view.type === 'folder' && !S.feeds.some(f => f.folder === S.view.name)) S.view = { type: 'all' };
+  bind(); render();
+  if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) navigator.serviceWorker.register('sw.js').catch(() => {});
+  S.lastRefresh = Math.max(0, ...S.feeds.map(f => f.lastFetched || 0));
+  scheduleAuto();
+  if (S.feeds.some(f => !f.lastFetched) || Date.now() - S.lastRefresh > 5 * 60e3) refreshAll(S.feeds, { quiet: true });
+}
+init();
+</script>
+</body>
+</html>
