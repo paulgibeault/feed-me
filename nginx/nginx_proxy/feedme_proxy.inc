@@ -6,6 +6,10 @@ proxy_ssl_server_name on;
 proxy_connect_timeout 10s;
 proxy_read_timeout 25s;
 proxy_buffering on;
+# YouTube pages answer with ~10 KB of Set-Cookie headers; the 4–8 KB default makes nginx return 502.
+proxy_buffer_size 32k;
+proxy_buffers 16 32k;
+proxy_busy_buffers_size 64k;
 
 # Send nothing of ours upstream: no HA cookies or tokens, no LAN addresses.
 proxy_set_header Host $proxy_host;
