@@ -40,13 +40,15 @@ The NGINX SSL proxy add-on gets two extras from `nginx/`. They take effect only 
 ## Features## Features
 
 - Three panes on desktop, a drawer on tablet, and a slide-over reader on phone (the back gesture works)
-- Folders, unread counts, Last 24 hours, Starred, search, unread/all filter, and articles grouped by day
+- Folders, unread counts, Last 24 hours, Starred, search, unread/all filter
+- Group articles by day, feed or folder, each group with its own Mark read (with Undo) and collapse
+- Phone: rich image cards (hero card leads each group), feed/folder shelves you swipe sideways, view chips, swipe a card right to mark read or left to star, pull to refresh, bottom reader toolbar, swipe from the left edge to go back. Layout (Auto/Cards/Compact) lives in the View sheet
 - Reading view: serif or sans, adjustable size and line width, Auto/Light/Sepia/Dark themes, reading progress bar, an "Up next" card
 - **Full article**: for feeds that only send a teaser, press `t` to pull the text from the original page
 - Works offline: articles live in IndexedDB and the app shell is cached by a service worker
 - Add a feed by pasting any site URL; it finds the feed automatically. Pasting a URL anywhere in the app opens Add.
 - OPML import (file picker, drag-and-drop, or opening `.opml` files with the installed app) and export
 - Auto-refresh, unread badge on the app icon, cleanup of old read articles (starred ones are kept forever)
-- Keyboard: `j/k` move, `space` page through, `n` next unread, `o` open, `s` star, `m` read/unread, `t` full text, `r` refresh, `Shift+A` mark all read, `/` search, `?` shows all shortcuts
+- Keyboard: `j/k` move, `space` page through, `n` next unread, `o` open, `s` star, `m` read/unread, `t` full text, `r` refresh, `Shift+A` mark all read, `g` cycle grouping, `/` search, `?` shows all shortcuts
 
 All data stays on the device.
