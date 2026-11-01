@@ -52,6 +52,7 @@ The NGINX SSL proxy add-on gets two extras from `nginx/`. They take effect only 
 - **Podcasts**: paste a podcast feed or an Apple Podcasts link (Spotify has no public feeds). Episodes play in a mini player that stays put while you browse: 15s back / 30s forward, 0.8–2× speed, lock-screen and headphone controls, and timestamps in show notes jump to that point. Each episode remembers where you stopped and is marked read when it finishes. New subscriptions bring in the last month of episodes (at least the latest three), not the whole back catalogue. `p` plays/pauses
 - Videos and Podcasts views appear in the sidebar (and as phone chips) once you follow any
 - OPML import (file picker, drag-and-drop, or opening `.opml` files with the installed app) and export
+- YouTube subscriptions import: in Google Takeout pick only *YouTube and YouTube Music → subscriptions*, then import the `subscriptions.csv` it contains (channels go in a YouTube folder)
 - Auto-refresh, unread badge on the app icon, cleanup of old read articles (starred ones are kept forever)
 - Keyboard: `j/k` move, `space` page through, `n` next unread, `o` open, `s` star, `m` read/unread, `t` full text, `r` refresh, `Shift+A` mark all read, `g` cycle grouping, `/` search, `?` shows all shortcuts
 
