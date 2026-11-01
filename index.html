@@ -139,7 +139,10 @@ button{cursor:pointer;background:none;border:0;padding:0}
 @media (hover:hover){.cards .item:hover .inner{background:var(--card);box-shadow:var(--cshadow),0 0 0 1px var(--border)}}
 .cards .item.sel::before{display:none}
 .cards .item.sel .inner{background:var(--card);box-shadow:0 0 0 2px var(--accent)}
-.media{aspect-ratio:16/9;background:var(--bg3);overflow:hidden}
+.media{aspect-ratio:16/9;background:var(--bg3);overflow:hidden;position:relative}
+.media .badge{position:absolute;left:10px;top:10px;display:flex;align-items:center;gap:4px;padding:4px 8px 4px 6px;border-radius:99px;background:rgba(0,0,0,.66);color:#fff;font:600 12px/1 var(--ui);backdrop-filter:blur(6px)}
+.media .badge .ic{width:14px;height:14px}
+.meta .kind{display:inline-flex;color:var(--muted)}.meta .kind .ic{width:13px;height:13px}
 .media img{width:100%;height:100%;object-fit:cover;display:block}
 .cards .body{padding:12px 15px 15px}
 .cards .item h3{font-family:var(--serif);font-size:19.5px;line-height:1.24;font-weight:700;margin:3px 0 5px;text-wrap:pretty}
@@ -204,6 +207,9 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .byline{font-family:var(--ui);font-size:13px;color:var(--muted);margin-bottom:1.8em;display:flex;flex-wrap:wrap;gap:4px 10px}
 .byline span+span::before{content:"·";margin-right:10px;color:var(--faint)}
 .post .hero{margin:0 0 1.6em}
+.post .player{margin:0 0 1.6em;aspect-ratio:16/9;background:#000;border-radius:10px;overflow:hidden}
+.post .player.short{aspect-ratio:9/16;max-height:78vh;margin-left:auto;margin-right:auto}
+.post .player iframe{width:100%;height:100%;border:0;display:block}
 .post .hero img{width:100%;border-radius:10px;display:block;max-height:60vh;object-fit:cover}
 .content{overflow-wrap:break-word}
 .content>:first-child{margin-top:0}
@@ -376,8 +382,8 @@ body.dragging #drop{display:grid}
     <div class="db">
       <div class="field">
         <label for="add-url">Website or feed address</label>
-        <input class="input" id="add-url" type="text" inputmode="url" placeholder="e.g. arstechnica.com or https://example.com/feed.xml" autocomplete="off" required>
-        <span class="hint">Paste a site URL and Feed Me will find its feed for you.</span>
+        <input class="input" id="add-url" type="text" inputmode="url" placeholder="e.g. arstechnica.com, youtube.com/@channel, name.substack.com" autocomplete="off" required>
+        <span class="hint">Paste a website, YouTube channel or playlist, or Substack and Feed Me will find its feed for you.</span>
       </div>
       <div class="field">
         <label for="add-folder">Folder</label>
@@ -547,6 +553,7 @@ const ICONS = {
   grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
   folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
   check: '<path d="M20 6 9 17l-5-5"/>',
+  play: '<path d="M7 4.5v15l12.5-7.5z"/>',
   trash: '<path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>',
 };
 const ic = (n, c = '') => `<svg class="ic ${c}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n] || ''}</svg>`;
@@ -704,12 +711,13 @@ function parseFeed(text, baseUrl) {
     out.title = decodeText(txt(root, 'title'));
     out.link = atomLink(root, baseUrl);
     for (const e of kids(root, 'entry')) {
-      const c = kid(e, 'content'), s = kid(e, 'summary');
+      const c = kid(e, 'content'), s = kid(e, 'summary'), link = atomLink(e, baseUrl);
       out.items.push({
-        guid: txt(e, 'id'), title: decodeText(txt(e, 'title')), link: atomLink(e, baseUrl),
+        guid: txt(e, 'id'), title: decodeText(txt(e, 'title')), link,
         date: parseDate(txt(e, 'published', 'updated', 'issued', 'modified')),
         author: kids(e, 'author').map(a => txt(a, 'name')).filter(Boolean).join(', '),
-        html: atomHtml(c) || atomHtml(s), image: mediaImage(e, baseUrl),
+        html: atomHtml(c) || atomHtml(s) || textHtml(txt(kid(e, 'media:group') || e, 'media:description')), image: mediaImage(e, baseUrl),
+        video: txt(e, 'yt:videoid') || ytId(link), short: /youtube\.com\/shorts\//.test(link),
       });
     }
   } else if (rn === 'rss' || rn === 'rdf') {
@@ -725,11 +733,23 @@ function parseFeed(text, baseUrl) {
       out.items.push({
         guid, title: decodeText(txt(it, 'title')), link: absUrl(link, baseUrl),
         date: parseDate(txt(it, 'pubdate', 'dc:date', 'a10:updated', 'published')),
-        author, html: txt(it, 'content:encoded') || txt(it, 'description'), image: mediaImage(it, baseUrl),
+        author, html: txt(it, 'content:encoded') || txt(it, 'description') || textHtml(txt(kid(it, 'media:group') || it, 'media:description')), image: mediaImage(it, baseUrl),
+        video: ytId(link),
       });
     }
   } else throw new Error('Not a valid feed');
   return out;
+}
+// YouTube video id from a watch/shorts/embed/youtu.be URL
+function ytId(u) {
+  const m = /^https?:\/\/(?:(?:www|m)\.)?(?:youtube(?:-nocookie)?\.com\/(?:watch\?(?:.*&)?v=|shorts\/|embed\/|live\/|v\/)|youtu\.be\/)([\w-]{11})/.exec(u || '');
+  return m ? m[1] : '';
+}
+// plain text (YouTube/podcast descriptions) → paragraphs with clickable links
+function textHtml(t) {
+  t = (t || '').trim();
+  if (!t) return '';
+  return '<p>' + esc(t).replace(/https?:\/\/[^\s<]*[^\s<.,;:!?)\]]/g, u => `<a href="${u}">${u}</a>`).replace(/\n\s*\n+/g, '</p><p>').replace(/\n/g, '<br>\n') + '</p>';
 }
 function atomLink(el, base) {
   const ls = kids(el, 'link', 'atom:link');
@@ -766,6 +786,7 @@ function parseRss2Json(j, base) {
       guid: i.guid || i.link || '', title: i.title || '', link: absUrl(i.link || '', base), author: i.author || '',
       date: parseDate(i.pubDate && /^\d{4}-\d\d-\d\d \d/.test(i.pubDate) ? i.pubDate.replace(' ', 'T') + 'Z' : i.pubDate),
       html: i.content || i.description || '', image: i.thumbnail || (/^image/.test(i.enclosure?.type || '') ? i.enclosure.link : ''),
+      video: ytId(i.link),
     })),
   };
 }
@@ -777,6 +798,7 @@ function parseJsonFeed(j, base) {
       guid: String(i.id ?? i.url ?? ''), title: i.title || '', link: absUrl(i.url || i.external_url || '', base),
       date: parseDate(i.date_published || i.date_modified), author: (i.authors || [i.author]).filter(Boolean).map(a => a.name).join(', '),
       html: i.content_html || (i.content_text ? '<p>' + esc(i.content_text) + '</p>' : i.summary ? esc(i.summary) : ''), image: i.image || i.banner_image || '',
+      video: ytId(i.url || i.external_url),
     })),
   };
 }
@@ -827,6 +849,7 @@ function sanitize(html, base) {
         }
         el.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-presentation allow-popups');
         el.setAttribute('allowfullscreen', ''); el.setAttribute('loading', 'lazy');
+        if (/youtube/.test(src)) el.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin'); // YouTube refuses to play without one
       }
     }
   };
@@ -850,6 +873,7 @@ function mergeItems(feed, items) {
     if (ex) {
       ex.lastSeen = now;
       if (it.title && it.title !== ex.title) ex.title = it.title;
+      if (it.video && !ex.video) { ex.video = it.video; ex.short = !!it.short; }
       if (it.html && it.html !== ex.raw) { const s = sanitize(it.html, it.link || feed.url); ex.raw = it.html; ex.html = s.html; ex.text = s.text.slice(0, 400); ex.words = s.words; }
       markDirty(ex); continue;
     }
@@ -858,6 +882,7 @@ function mergeItems(feed, items) {
       id, feedId: feed.id, title: it.title || s.text.slice(0, 90) || '(untitled)', link: it.link, author: it.author || '',
       date: Math.min(it.date || now, now), raw: it.html || '', html: s.html, text: s.text.slice(0, 400), words: s.words,
       image: it.image || s.image || '', read: false, starred: false, added: now, lastSeen: now,
+      video: it.video || '', short: !!it.short,
     };
     S.articles.set(id, a); markDirty(a); added++;
   }
@@ -908,9 +933,47 @@ function prune() {
   DB.write([], dels);
 }
 
+// Turns YouTube channel/handle/playlist/video and Substack profile/post URLs into their feed URL (null = not special).
+async function resolveSpecial(url) {
+  let u; try { u = new URL(url); } catch { return null; }
+  const h = u.hostname.replace(/^(www|m|music)\./, ''), path = u.pathname;
+  const yt = q => 'https://www.youtube.com/feeds/videos.xml?' + q;
+  if (h === 'youtube.com' || h === 'youtu.be') {
+    if (path.startsWith('/feeds/')) return null;
+    const list = u.searchParams.get('list');
+    if (path === '/playlist' && list) return yt('playlist_id=' + encodeURIComponent(list));
+    let m = path.match(/^\/channel\/(UC[\w-]{22})/);
+    if (m) return yt('channel_id=' + m[1]);
+    // @handles, /c/ and /user/ names, and videos: read the page for the channel id
+    const vid = ytId(url) || (h === 'youtu.be' ? path.slice(1, 12) : '');
+    const page = vid ? 'https://www.youtube.com/watch?v=' + vid : url;
+    const { result } = await fetchVia(page, null);
+    m = result.match(/<link rel="canonical" href="https?:\/\/www\.youtube\.com\/channel\/(UC[\w-]{22})"/)
+      || result.match(/itemprop="channelId" content="(UC[\w-]{22})"/)
+      || result.match(/"externalId":"(UC[\w-]{22})"/)
+      || result.match(/"channelId":"(UC[\w-]{22})"/);
+    if (m) return yt('channel_id=' + m[1]);
+    throw new Error("Couldn't find that YouTube channel");
+  }
+  if (h === 'substack.com' || h === 'open.substack.com') {
+    let m = path.match(/^\/pub\/([\w-]+)/);
+    if (m) return `https://${m[1]}.substack.com/feed`;
+    m = path.match(/^\/@([\w.-]+)/);
+    if (!m) return null;
+    const { result: j } = await fetchVia(`https://substack.com/api/v1/user/${encodeURIComponent(m[1])}/public_profile`, null, t => JSON.parse(t));
+    const p = j.primaryPublication || j.publicationUsers?.[0]?.publication;
+    if (!p?.subdomain && !p?.custom_domain) throw new Error("That Substack profile doesn't have a publication");
+    return p.custom_domain ? `https://${p.custom_domain}/feed` : `https://${p.subdomain}.substack.com/feed`;
+  }
+  const m = h.match(/^([\w-]+)\.substack\.com$/);
+  if (m && path !== '/feed') return `https://${m[1]}.substack.com/feed`;
+  return null;
+}
+
 async function discoverAndAdd(input, folder) {
   let url = input.trim();
   if (!/^https?:\/\//i.test(url)) url = 'https://' + url.replace(/^\/+/, '');
+  url = (await resolveSpecial(url)) || url;
   if (S.feeds.some(f => f.url === url)) throw new Error("You're already subscribed to that feed");
   let { result: text, via } = await fetchVia(url, null);
   let parsed = null;
@@ -1122,13 +1185,14 @@ function itemHtml(a, v = 'row') {
   const f = S.feedMap.get(a.feedId);
   const showSrc = S.view.type !== 'feed';
   const cls = `item ${v === 'hero' ? 'card hero' : v} ${a.read ? 'read' : 'unread'}${a.image ? '' : ' noimg'}${a.id === S.selectedId ? ' sel' : ''}`;
-  const meta = `<div class="meta">${showSrc ? favicon(f) : ''}<span class="src">${esc(showSrc ? f?.title || '' : a.author || f?.title || '')}</span>${a.starred ? `<span class="star">${ic('star', 'fill')}</span>` : ''}<time datetime="${new Date(a.date).toISOString()}">${ago(a.date)}</time></div>`;
+  const kind = a.video ? `<span class="kind" title="${a.short ? 'YouTube Short' : 'Video'}">${ic('play', 'fill')}</span>` : '';
+  const meta = `<div class="meta">${showSrc ? favicon(f) : ''}<span class="src">${esc(showSrc ? f?.title || '' : a.author || f?.title || '')}</span>${kind}${a.starred ? `<span class="star">${ic('star', 'fill')}</span>` : ''}<time datetime="${new Date(a.date).toISOString()}">${ago(a.date)}</time></div>`;
   const title = `<h3>${esc(a.title)}</h3>`;
   const snip = a.text ? `<p>${esc(a.text.slice(0, 260))}</p>` : '';
   const img = c => a.image ? `<img class="${c}" src="${esc(a.image)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">` : '';
   if (v === 'row') return `<li class="${cls}" data-id="${a.id}" data-v="row"><div class="inner">${meta}<div class="row"><div class="txt">${title}${snip}</div>${img('thumb')}</div></div></li>`;
   const tag = v === 'tile' ? 'div' : 'li';
-  return `<${tag} class="${cls}" data-id="${a.id}" data-v="${v}"><div class="inner">${a.image ? `<div class="media">${img('cimg')}</div>` : ''}<div class="body">${meta}${title}${snip}</div></div></${tag}>`;
+  return `<${tag} class="${cls}" data-id="${a.id}" data-v="${v}"><div class="inner">${a.image ? `<div class="media">${img('cimg')}${a.video ? `<span class="badge">${ic('play', 'fill')}${a.short ? 'Short' : 'Video'}</span>` : ''}</div>` : ''}<div class="body">${meta}${title}${snip}</div></div></${tag}>`;
 }
 
 function groupHead(g, collapsed) {
@@ -1220,19 +1284,21 @@ function renderReader() {
   const content = showFull ? a.full : a.html;
   const words = showFull ? a.fullWords : a.words;
   const mins = Math.max(1, Math.round((words || 0) / 230));
-  const heroNeeded = a.image && !content.includes(a.image.split('?')[0].split('/').pop());
-  const thin = !showFull && a.link && (a.words || 0) < 150;
+  const vid = a.video;
+  const heroNeeded = !vid && a.image && !content.includes(a.image.split('?')[0].split('/').pop());
+  const thin = !vid && !showFull && a.link && (a.words || 0) < 150;
+  const player = vid ? `<div class="player${a.short ? ' short' : ''}"><iframe src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(vid)}?rel=0&amp;playsinline=1" title="${esc(a.title)}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>` : '';
   const nx = nextIn(1, a.id, true) || nextIn(1, a.id);
   body.innerHTML = `<article class="post">
     <a class="kicker" href="${esc(f?.siteUrl || a.link)}" target="_blank" rel="noopener">${favicon(f)} ${esc(f?.title || '')}</a>
     <h1><a href="${esc(a.link)}" target="_blank" rel="noopener">${esc(a.title)}</a></h1>
-    <div class="byline">${a.author ? `<span>${esc(a.author)}</span>` : ''}<span title="${esc(fullDate(a.date))}">${esc(shortDate(a.date))}</span>${words ? `<span>${mins} min read</span>` : ''}</div>
-    ${heroNeeded ? `<figure class="hero"><img src="${esc(a.image)}" alt="" referrerpolicy="no-referrer"></figure>` : ''}
+    <div class="byline">${a.author ? `<span>${esc(a.author)}</span>` : ''}<span title="${esc(fullDate(a.date))}">${esc(shortDate(a.date))}</span>${words && !vid ? `<span>${mins} min read</span>` : ''}</div>
+    ${player}${heroNeeded ? `<figure class="hero"><img src="${esc(a.image)}" alt="" referrerpolicy="no-referrer"></figure>` : ''}
     ${thin ? `<div class="notice">${ic('doc')}<span>This feed only includes a preview.</span><button class="btn" data-act="full">Load full article</button></div>` : ''}
     ${showFull ? `<div class="notice">${ic('doc')}<span>Showing text extracted from the original page.</span><button class="btn" data-act="full">Show feed version</button></div>` : ''}
     <div class="content">${content || `<p>${esc(a.text)}</p>`}</div>
     <div class="post-foot">
-      <div class="row2"><a class="btn" href="${esc(a.link)}" target="_blank" rel="noopener">${ic('external')} Read on ${esc(host(a.link) || 'site')}</a></div>
+      <div class="row2"><a class="btn" href="${esc(a.link)}" target="_blank" rel="noopener">${ic('external')} ${vid ? 'Watch' : 'Read'} on ${esc(vid ? 'YouTube' : host(a.link) || 'site')}</a></div>
       ${nx ? `<button class="next" data-act="next" data-id="${nx.id}"><small>Up next</small><b>${esc(nx.title)}</b><span>${esc(S.feedMap.get(nx.feedId)?.title || '')} · ${ago(nx.date)}</span></button>` : `<p class="hint">That's the end of this list. ✨</p>`}
     </div>
   </article>`;
