@@ -47,6 +47,10 @@ The NGINX SSL proxy add-on gets two extras from `nginx/`. They take effect only 
 - **Full article**: for feeds that only send a teaser, press `t` to pull the text from the original page
 - Works offline: articles live in IndexedDB and the app shell is cached by a service worker
 - Add a feed by pasting any site URL; it finds the feed automatically. Pasting a URL anywhere in the app opens Add.
+- **YouTube**: paste a channel (`youtube.com/@name`), playlist or video link to follow that channel or playlist. Videos play in the reader (privacy-enhanced embed), Shorts get a vertical player and a "Short" badge
+- **Substack**: paste a publication, a post, or a `substack.com/@writer` profile
+- **Podcasts**: paste a podcast feed or an Apple Podcasts link (Spotify has no public feeds). Episodes play in a mini player that stays put while you browse: 15s back / 30s forward, 0.8–2× speed, lock-screen and headphone controls, and timestamps in show notes jump to that point. Each episode remembers where you stopped and is marked read when it finishes. New subscriptions bring in the last month of episodes (at least the latest three), not the whole back catalogue. `p` plays/pauses
+- Videos and Podcasts views appear in the sidebar (and as phone chips) once you follow any
 - OPML import (file picker, drag-and-drop, or opening `.opml` files with the installed app) and export
 - Auto-refresh, unread badge on the app icon, cleanup of old read articles (starred ones are kept forever)
 - Keyboard: `j/k` move, `space` page through, `n` next unread, `o` open, `s` star, `m` read/unread, `t` full text, `r` refresh, `Shift+A` mark all read, `g` cycle grouping, `/` search, `?` shows all shortcuts
