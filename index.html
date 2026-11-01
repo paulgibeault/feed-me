@@ -210,6 +210,40 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .post .player{margin:0 0 1.6em;aspect-ratio:16/9;background:#000;border-radius:10px;overflow:hidden}
 .post .player.short{aspect-ratio:9/16;max-height:78vh;margin-left:auto;margin-right:auto}
 .post .player iframe{width:100%;height:100%;border:0;display:block}
+/* podcast episode header */
+.episode{display:flex;gap:18px;align-items:center;margin:0 0 1.8em;font-family:var(--ui)}
+.episode .ep-art{width:132px;height:132px;border-radius:12px;object-fit:cover;flex:none;background:var(--bg3);box-shadow:var(--cshadow)}
+.ep-ctl{display:flex;flex-direction:column;gap:10px;min-width:0;flex:1}
+.ep-ctl .btn{align-self:flex-start;padding:10px 18px;border-radius:99px;font-size:15px}
+.ep-time{font-size:13px;color:var(--muted)}
+.ep-bar{height:4px;border-radius:2px;background:var(--bg3);overflow:hidden;max-width:320px}
+.ep-bar i{display:block;height:100%;background:var(--accent);width:0}
+.content .ts{font:inherit;color:var(--accent);text-decoration:underline dotted;text-underline-offset:3px;padding:0;cursor:pointer}
+/* mini player */
+#mini{position:fixed;left:0;right:0;bottom:0;z-index:24;height:var(--mini);padding:0 8px var(--sb);background:var(--bg2);border-top:1px solid var(--border);display:none}
+body.has-mini{--mini:calc(62px + var(--sb))}
+body.has-mini #mini{display:block}
+body.has-mini #app{height:calc(100dvh - var(--mini))}
+body.has-mini #toast{bottom:calc(var(--mini) + 14px)}
+#mini .mrow{display:flex;align-items:center;gap:2px;height:62px;max-width:900px;margin:0 auto}
+#mini .mopen{display:flex;align-items:center;gap:10px;flex:1;min-width:0;text-align:left;padding:4px;border-radius:9px}
+#mini .mopen img{width:44px;height:44px;border-radius:7px;object-fit:cover;flex:none;background:var(--bg3)}
+#mini .mopen img[src=""]{visibility:hidden}
+#mini .mopen span{display:flex;flex-direction:column;min-width:0}
+#mini .mopen b{font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#mini .mopen small{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+#mini .iconbtn{position:relative;color:var(--text)}
+#mini .iconbtn.big .ic{width:26px;height:26px}
+#mini .iconbtn small{position:absolute;font-size:8px;font-weight:700;top:50%;left:50%;transform:translate(-50%,-38%)}
+#mini .iconbtn.skip .ic{width:24px;height:24px}
+#mini .speed{font-size:13px;font-weight:600;min-width:44px;height:36px;border-radius:9px;font-variant-numeric:tabular-nums;color:var(--muted)}
+#mini-seek{-webkit-appearance:none;appearance:none;position:absolute;left:0;right:0;top:-6px;width:100%;height:12px;margin:0;background:transparent;cursor:pointer;--p:0%}
+#mini-seek::-webkit-slider-runnable-track{height:3px;background:linear-gradient(var(--accent),var(--accent)) 0/var(--p) 100% no-repeat,var(--border)}
+#mini-seek::-moz-range-track{height:3px;background:linear-gradient(var(--accent),var(--accent)) 0/var(--p) 100% no-repeat,var(--border)}
+#mini-seek::-webkit-slider-thumb{-webkit-appearance:none;width:13px;height:13px;margin-top:-5px;border-radius:50%;background:var(--accent);border:0;opacity:0;transition:opacity .15s}
+#mini-seek::-moz-range-thumb{width:13px;height:13px;border-radius:50%;background:var(--accent);border:0;opacity:0}
+#mini:hover #mini-seek::-webkit-slider-thumb,#mini-seek:focus-visible::-webkit-slider-thumb{opacity:1}
+#mini:hover #mini-seek::-moz-range-thumb{opacity:1}
 .post .hero img{width:100%;border-radius:10px;display:block;max-height:60vh;object-fit:cover}
 .content{overflow-wrap:break-word}
 .content>:first-child{margin-top:0}
@@ -318,6 +352,11 @@ body.dragging #drop{display:grid}
   .notice{flex-wrap:wrap}
   .notice .btn{margin-left:0;width:100%;justify-content:center}
   body.reading #toast{bottom:calc(64px + var(--sb))}
+  body.has-mini #reader{bottom:var(--mini)}
+  body.has-mini .rbar{padding-bottom:4px}
+  body.has-mini.reading #toast{bottom:calc(var(--mini) + 60px)}
+  #mini .speed{min-width:38px}
+  .episode .ep-art{width:96px;height:96px}
   dialog.sheet{margin:auto 0 0;width:100%;max-width:100%;max-height:88dvh;border-radius:20px 20px 0 0;border-width:1px 0 0;padding-bottom:var(--sb)}
   dialog.sheet[open]{animation:sheet-up .3s cubic-bezier(.2,.8,.2,1)}
   .sheet .db{padding-bottom:28px}
@@ -376,14 +415,26 @@ body.dragging #drop{display:grid}
   </main>
 </div>
 
+<div id="mini" aria-label="Now playing">
+  <input type="range" id="mini-seek" min="0" max="1000" value="0" step="1" aria-label="Seek">
+  <div class="mrow">
+    <button class="mopen" id="mini-open" title="Show episode"><img id="mini-art" src="" alt=""><span><b id="mini-title"></b><small id="mini-sub"></small></span></button>
+    <button class="iconbtn skip" id="mini-back" title="Back 15 seconds" aria-label="Back 15 seconds"></button>
+    <button class="iconbtn big" id="mini-play" aria-label="Play"></button>
+    <button class="iconbtn skip" id="mini-fwd" title="Forward 30 seconds" aria-label="Forward 30 seconds"></button>
+    <button class="speed" id="mini-speed" title="Playback speed">1×</button>
+    <button class="iconbtn" id="mini-close" data-ic="x" title="Close player" aria-label="Close player"></button>
+  </div>
+</div>
+
 <dialog id="dlg-add">
   <form method="dialog" id="add-form">
     <div class="dh"><h2>Add a feed</h2><button class="iconbtn" value="cancel" data-ic="x" aria-label="Close"></button></div>
     <div class="db">
       <div class="field">
         <label for="add-url">Website or feed address</label>
-        <input class="input" id="add-url" type="text" inputmode="url" placeholder="e.g. arstechnica.com, youtube.com/@channel, name.substack.com" autocomplete="off" required>
-        <span class="hint">Paste a website, YouTube channel or playlist, or Substack and Feed Me will find its feed for you.</span>
+        <input class="input" id="add-url" type="text" inputmode="url" placeholder="e.g. arstechnica.com, youtube.com/@channel, a podcast link" autocomplete="off" required>
+        <span class="hint">Paste a website, YouTube channel or playlist, Substack, podcast feed or Apple Podcasts link and Feed Me will find its feed for you.</span>
       </div>
       <div class="field">
         <label for="add-folder">Folder</label>
@@ -465,6 +516,7 @@ body.dragging #drop{display:grid}
     <span><kbd>m</kbd></span><span>Toggle read / unread</span>
     <span><kbd>s</kbd></span><span>Toggle star</span>
     <span><kbd>t</kbd></span><span>Load full article text</span>
+    <span><kbd>p</kbd></span><span>Play / pause podcast episode</span>
     <span><kbd>u</kbd></span><span>Toggle unread-only filter</span>
     <span><kbd>g</kbd></span><span>Group by day · feed · folder · none</span>
     <span><kbd>r</kbd></span><span>Refresh all feeds</span>
@@ -554,6 +606,10 @@ const ICONS = {
   folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
   check: '<path d="M20 6 9 17l-5-5"/>',
   play: '<path d="M7 4.5v15l12.5-7.5z"/>',
+  pause: '<rect x="6" y="4.5" width="4" height="15" rx="1"/><rect x="14" y="4.5" width="4" height="15" rx="1"/>',
+  headphones: '<path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/>',
+  rew: '<path d="M3 12a9 9 0 1 0 2.64-6.36L3 8"/><path d="M3 3v5h5"/>',
+  fwd: '<path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/>',
   trash: '<path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>',
 };
 const ic = (n, c = '') => `<svg class="ic ${c}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n] || ''}</svg>`;
@@ -731,12 +787,16 @@ function parseFeed(text, baseUrl) {
       let author = txt(it, 'dc:creator', 'author');
       author = author.replace(/^\S+@\S+\s*\((.*)\)$/, '$1');
       out.items.push({
+        ...mediaAudio(it, baseUrl),
         guid, title: decodeText(txt(it, 'title')), link: absUrl(link, baseUrl),
         date: parseDate(txt(it, 'pubdate', 'dc:date', 'a10:updated', 'published')),
-        author, html: txt(it, 'content:encoded') || txt(it, 'description') || textHtml(txt(kid(it, 'media:group') || it, 'media:description')), image: mediaImage(it, baseUrl),
+        author, html: txt(it, 'content:encoded') || txt(it, 'description') || textHtml(txt(it, 'itunes:summary')) || textHtml(txt(kid(it, 'media:group') || it, 'media:description')), image: mediaImage(it, baseUrl),
         video: ytId(link),
       });
     }
+    // show artwork stands in for episodes without their own
+    const art = kid(ch, 'itunes:image')?.getAttribute('href') || txt(kid(ch, 'image'), 'url');
+    if (art) for (const i of out.items) if (i.audio && !i.image) i.image = absUrl(art, baseUrl);
   } else throw new Error('Not a valid feed');
   return out;
 }
@@ -744,6 +804,24 @@ function parseFeed(text, baseUrl) {
 function ytId(u) {
   const m = /^https?:\/\/(?:(?:www|m)\.)?(?:youtube(?:-nocookie)?\.com\/(?:watch\?(?:.*&)?v=|shorts\/|embed\/|live\/|v\/)|youtu\.be\/)([\w-]{11})/.exec(u || '');
   return m ? m[1] : '';
+}
+// "1:02:03", "62:03" or "3723" → seconds
+function parseDur(v) {
+  v = String(v ?? '').trim();
+  if (/^\d+(\.\d+)?$/.test(v)) return Math.round(+v);
+  const p = v.split(':').map(Number);
+  return p.length > 1 && p.length < 4 && !p.some(isNaN) ? p.reduce((t, n) => t * 60 + n, 0) : 0;
+}
+const AUDIO_EXT = /\.(mp3|m4a|aac|ogg|oga|opus|wav|flac)(\?|$)/i;
+// podcast episode: the audio enclosure (or media:content) and its length
+function mediaAudio(el, base) {
+  const cands = [...kids(el, 'enclosure'), ...kids(el, 'media:content'), ...kids(kid(el, 'media:group'), 'media:content')];
+  for (const c of cands) {
+    const u = c.getAttribute('url') || c.getAttribute('href'), t = (c.getAttribute('type') || c.getAttribute('medium') || '').toLowerCase();
+    if (u && (/^audio/.test(t) || (!/^(image|video)/.test(t) && AUDIO_EXT.test(u))))
+      return { audio: absUrl(u, base), dur: parseDur(txt(el, 'itunes:duration')) || parseDur(c.getAttribute('duration')) };
+  }
+  return {};
 }
 // plain text (YouTube/podcast descriptions) → paragraphs with clickable links
 function textHtml(t) {
@@ -787,6 +865,7 @@ function parseRss2Json(j, base) {
       date: parseDate(i.pubDate && /^\d{4}-\d\d-\d\d \d/.test(i.pubDate) ? i.pubDate.replace(' ', 'T') + 'Z' : i.pubDate),
       html: i.content || i.description || '', image: i.thumbnail || (/^image/.test(i.enclosure?.type || '') ? i.enclosure.link : ''),
       video: ytId(i.link),
+      ...(/^audio/.test(i.enclosure?.type || '') && i.enclosure.link ? { audio: i.enclosure.link, dur: parseDur(i.enclosure.duration) } : {}),
     })),
   };
 }
@@ -799,6 +878,7 @@ function parseJsonFeed(j, base) {
       date: parseDate(i.date_published || i.date_modified), author: (i.authors || [i.author]).filter(Boolean).map(a => a.name).join(', '),
       html: i.content_html || (i.content_text ? '<p>' + esc(i.content_text) + '</p>' : i.summary ? esc(i.summary) : ''), image: i.image || i.banner_image || '',
       video: ytId(i.url || i.external_url),
+      ...((a => a ? { audio: absUrl(a.url, base), dur: Math.round(a.duration_in_seconds || 0) } : {})((i.attachments || []).find(x => /^audio/.test(x.mime_type || '') && x.url))),
     })),
   };
 }
@@ -862,9 +942,171 @@ function sanitize(html, base) {
   return { html: doc.body.innerHTML.trim(), text, words: text ? text.split(' ').length : 0, image: img ? img.getAttribute('src') : '' };
 }
 
+/* ---------- podcast player ---------- */
+const P = { el: null, id: null, pending: 0, lastSave: 0 };
+const SPEEDS = [1, 1.25, 1.5, 1.75, 2, 0.8];
+const fmtTime = s => { s = Math.max(0, Math.floor(s || 0)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = String(s % 60).padStart(2, '0'); return h ? `${h}:${String(m).padStart(2, '0')}:${x}` : `${m}:${x}`; };
+const fmtDur = s => s >= 3600 ? `${Math.floor(s / 3600)} hr ${Math.round(s % 3600 / 60)} min` : `${Math.max(1, Math.round(s / 60))} min`;
+const shortDur = s => s >= 3600 ? `${Math.floor(s / 3600)}h ${Math.round(s % 3600 / 60)}m` : `${Math.max(1, Math.round(s / 60))}m`;
+// "12m left" for a started episode, the length otherwise
+function epLeft(a) {
+  if (a.done) return 'Played';
+  if (a.pos && a.dur) return shortDur(a.dur - a.pos) + ' left';
+  return a.dur ? shortDur(a.dur) : '';
+}
+const playing = () => P.el && !P.el.paused;
+
+function playerInit() {
+  const au = P.el = new Audio();
+  au.preload = 'metadata';
+  $('#mini-back').innerHTML = ic('rew') + '<small>15</small>';
+  $('#mini-fwd').innerHTML = ic('fwd') + '<small>30</small>';
+  au.addEventListener('loadedmetadata', () => {
+    if (P.pending) { au.currentTime = P.pending; P.pending = 0; }
+    const a = S.articles.get(P.id);
+    if (a && isFinite(au.duration) && Math.abs((a.dur || 0) - au.duration) > 5) { a.dur = Math.round(au.duration); markDirty(a); }
+    tick();
+  });
+  au.addEventListener('timeupdate', () => { tick(); if (Date.now() - P.lastSave > 5000) savePos(); });
+  for (const ev of ['play', 'pause']) au.addEventListener(ev, () => { if (ev === 'pause') { savePos(); flush(); } updateMini(); updateEpisodeUI(); });
+  au.addEventListener('ended', finishEpisode);
+  au.addEventListener('error', () => { if (au.src && P.id) toast("Couldn't play this episode"); updateMini(); });
+  const persist = () => { savePos(); flush(); };
+  addEventListener('pagehide', persist);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) persist(); });
+
+  $('#mini-play').onclick = () => togglePlay(P.id);
+  $('#mini-back').onclick = () => skip(-15);
+  $('#mini-fwd').onclick = () => skip(30);
+  $('#mini-speed').onclick = () => {
+    const sp = SPEEDS[(SPEEDS.indexOf(S.settings.speed || 1) + 1) % SPEEDS.length];
+    S.settings.speed = sp; saveSettings(); au.playbackRate = au.defaultPlaybackRate = sp; updateMini();
+  };
+  $('#mini-close').onclick = () => { au.pause(); savePos(); P.id = null; au.removeAttribute('src'); au.load(); S.settings.playing = null; saveSettings(); updateMini(); updateEpisodeUI(); };
+  $('#mini-open').onclick = () => {
+    const a = S.articles.get(P.id); if (!a) return;
+    if (!S.list.includes(a.id)) setView(a.feedId && S.feedMap.has(a.feedId) ? { type: 'feed', id: a.feedId } : { type: 'audio' });
+    selectArticle(a.id);
+  };
+  const seek = $('#mini-seek');
+  seek.addEventListener('input', () => { if (isFinite(au.duration)) { au.currentTime = seek.value / 1000 * au.duration; tick(); } });
+
+  if ('mediaSession' in navigator) {
+    const set = (k, fn) => { try { navigator.mediaSession.setActionHandler(k, fn); } catch {} };
+    set('play', () => au.play());
+    set('pause', () => au.pause());
+    set('seekbackward', d => skip(-(d.seekOffset || 15)));
+    set('seekforward', d => skip(d.seekOffset || 30));
+    set('seekto', d => { au.currentTime = d.seekTime; tick(); });
+  }
+  // come back to the episode you were listening to, paused where you left it
+  if (S.settings.playing && S.articles.get(S.settings.playing)?.audio) playEpisode(S.settings.playing, { autoplay: false });
+}
+
+function playEpisode(id, { at = null, autoplay = true } = {}) {
+  const a = S.articles.get(id); if (!a?.audio) return;
+  const au = P.el;
+  if (P.id !== id) {
+    savePos();
+    P.id = id; S.settings.playing = id; saveSettings();
+    if (a.done && at == null) { a.done = false; a.pos = 0; }
+    P.pending = at ?? (a.pos || 0);
+    au.src = a.audio;
+    au.playbackRate = au.defaultPlaybackRate = S.settings.speed || 1;
+    if ('mediaSession' in navigator) {
+      const f = S.feedMap.get(a.feedId);
+      try { navigator.mediaSession.metadata = new MediaMetadata({ title: a.title, artist: f?.title || '', album: f?.title || '', artwork: a.image ? [{ src: a.image, sizes: '512x512' }] : [] }); } catch {}
+    }
+  } else if (at != null) { if (au.readyState) au.currentTime = at; else P.pending = at; }
+  if (autoplay) au.play().catch(e => { if (e.name !== 'AbortError') toast("Couldn't play this episode"); });
+  updateMini(); updateEpisodeUI();
+}
+function togglePlay(id) {
+  if (!id) return;
+  if (id === P.id && playing()) P.el.pause(); else playEpisode(id);
+}
+function skip(d) {
+  const au = P.el; if (!P.id) return;
+  au.currentTime = Math.max(0, Math.min((au.duration || Infinity) - 1, au.currentTime + d)); tick();
+}
+function savePos() {
+  const a = S.articles.get(P.id); if (!a || !P.el || P.pending) return;
+  P.lastSave = Date.now();
+  const t = Math.floor(P.el.currentTime || 0);
+  if (t && t !== a.pos) { a.pos = t; markDirty(a); }
+}
+function finishEpisode() {
+  const a = S.articles.get(P.id); if (!a) return;
+  a.done = true; a.pos = 0;
+  if (!a.read) { a.read = true; scheduleNavOnly(); }
+  markDirty(a); updateItem(a); updateMini(); updateEpisodeUI();
+}
+// progress readouts: mini player, reader episode header, lock screen
+function tick() {
+  const au = P.el, d = au.duration, t = au.currentTime;
+  const known = isFinite(d) && d > 0;
+  const seek = $('#mini-seek');
+  if (known && document.activeElement !== seek) seek.value = Math.round(t / d * 1000);
+  seek.style.setProperty('--p', known ? (t / d * 100) + '%' : '0%');
+  const f = S.feedMap.get(S.articles.get(P.id)?.feedId);
+  $('#mini-sub').textContent = `${fmtTime(t)}${known ? ' / ' + fmtTime(d) : ''}${f ? ' · ' + f.title : ''}`;
+  if (S.selectedId === P.id) updateEpisodeUI();
+  if (known && 'mediaSession' in navigator && navigator.mediaSession.setPositionState) {
+    try { navigator.mediaSession.setPositionState({ duration: d, position: Math.min(t, d), playbackRate: au.playbackRate }); } catch {}
+  }
+}
+function updateMini() {
+  const a = S.articles.get(P.id);
+  document.body.classList.toggle('has-mini', !!a);
+  if (!a) return;
+  $('#mini-art').src = a.image || '';
+  $('#mini-title').textContent = a.title;
+  const on = playing();
+  $('#mini-play').innerHTML = ic(on ? 'pause' : 'play', 'fill');
+  $('#mini-play').setAttribute('aria-label', on ? 'Pause' : 'Play'); $('#mini-play').title = on ? 'Pause (p)' : 'Play (p)';
+  $('#mini-speed').textContent = (S.settings.speed || 1) + '×';
+  if ('mediaSession' in navigator) navigator.mediaSession.playbackState = on ? 'playing' : 'paused';
+  tick();
+}
+function updateEpisodeUI() {
+  const a = S.articles.get(S.selectedId), b = $('#rbody .episode [data-act=play]');
+  if (!a?.audio || !b) return;
+  const cur = a.id === P.id, on = cur && playing();
+  const t = cur && !P.pending ? P.el.currentTime : (a.pos || 0);
+  const d = (cur && isFinite(P.el.duration) && P.el.duration) || a.dur || 0;
+  b.innerHTML = ic(on ? 'pause' : 'play', 'fill') + (on ? 'Pause' : t > 1 ? 'Resume' : a.done ? 'Play again' : 'Play episode');
+  $('#rbody .ep-time').textContent = a.done && !cur ? 'Played' : t > 1 && d ? `${fmtTime(t)} of ${fmtTime(d)} · ${fmtDur(d - t)} left` : d ? fmtDur(d) : '';
+  $('#rbody .ep-bar i').style.width = d ? Math.min(100, t / d * 100) + '%' : '0';
+}
+// "12:34" / "1:02:03" in show notes → tap to jump there
+function linkTimestamps(root, dur) {
+  if (!root) return;
+  const re = /(^|[^\d:])((?:\d{1,2}:)?\d{1,2}:\d{2})(?![\d:])/g;
+  const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), nodes = [];
+  while (w.nextNode()) if (/\d:\d\d/.test(w.currentNode.nodeValue) && !w.currentNode.parentElement.closest('a,button,code,pre')) nodes.push(w.currentNode);
+  for (const n of nodes) {
+    const v = n.nodeValue; let last = 0, m, frag = null;
+    re.lastIndex = 0;
+    while ((m = re.exec(v))) {
+      const secs = parseDur(m[2]);
+      if (dur && secs > dur + 60) continue;
+      frag ||= document.createDocumentFragment();
+      const start = m.index + m[1].length;
+      frag.append(v.slice(last, start));
+      const btn = document.createElement('button');
+      btn.className = 'ts'; btn.dataset.act = 'seek'; btn.dataset.t = secs; btn.textContent = m[2]; btn.title = 'Play from ' + m[2];
+      frag.append(btn); last = start + m[2].length;
+    }
+    if (frag) { frag.append(v.slice(last)); n.replaceWith(frag); }
+  }
+}
+
 /* ---------- feeds & articles ---------- */
 function mergeItems(feed, items) {
   const now = Date.now(); let added = 0;
+  // podcasts can carry years of episodes: only bring in recent ones (and always the latest three)
+  const recent = now - S.settings.keepDays * 864e5;
+  const newest = new Set(items.filter(i => i.audio).sort((a, b) => (b.date || 0) - (a.date || 0)).slice(0, 3));
   for (const it of items) {
     const key = it.guid || it.link || it.title + it.date;
     if (!key) continue;
@@ -874,15 +1116,18 @@ function mergeItems(feed, items) {
       ex.lastSeen = now;
       if (it.title && it.title !== ex.title) ex.title = it.title;
       if (it.video && !ex.video) { ex.video = it.video; ex.short = !!it.short; }
+      if (it.audio && it.audio !== ex.audio) ex.audio = it.audio;
+      if (it.dur && !ex.dur) ex.dur = it.dur;
       if (it.html && it.html !== ex.raw) { const s = sanitize(it.html, it.link || feed.url); ex.raw = it.html; ex.html = s.html; ex.text = s.text.slice(0, 400); ex.words = s.words; }
       markDirty(ex); continue;
     }
+    if (it.audio && (it.date || now) < recent && !newest.has(it)) continue;
     const s = sanitize(it.html, it.link || feed.url);
     const a = {
       id, feedId: feed.id, title: it.title || s.text.slice(0, 90) || '(untitled)', link: it.link, author: it.author || '',
       date: Math.min(it.date || now, now), raw: it.html || '', html: s.html, text: s.text.slice(0, 400), words: s.words,
       image: it.image || s.image || '', read: false, starred: false, added: now, lastSeen: now,
-      video: it.video || '', short: !!it.short,
+      video: it.video || '', short: !!it.short, audio: it.audio || '', dur: it.dur || 0,
     };
     S.articles.set(id, a); markDirty(a); added++;
   }
@@ -926,7 +1171,7 @@ async function refreshAll(feeds = S.feeds, { quiet = false } = {}) {
 function prune() {
   const cutoff = Date.now() - S.settings.keepDays * 864e5, dels = [];
   for (const a of S.articles.values()) {
-    if (a.starred || a.id === S.selectedId) continue;
+    if (a.starred || a.id === S.selectedId || a.id === P.id || (a.pos && !a.done)) continue;
     if (!S.feedMap.has(a.feedId) || (a.lastSeen < cutoff && a.date < cutoff)) dels.push(a.id);
   }
   dels.forEach(id => S.articles.delete(id));
@@ -965,6 +1210,15 @@ async function resolveSpecial(url) {
     if (!p?.subdomain && !p?.custom_domain) throw new Error("That Substack profile doesn't have a publication");
     return p.custom_domain ? `https://${p.custom_domain}/feed` : `https://${p.subdomain}.substack.com/feed`;
   }
+  if (h === 'podcasts.apple.com' || h === 'itunes.apple.com') {
+    const id = path.match(/\/id(\d+)/)?.[1];
+    if (!id) return null;
+    const { result: j } = await fetchVia(`https://itunes.apple.com/lookup?id=${id}&entity=podcast`, null, t => JSON.parse(t));
+    const feedUrl = j.results?.find(r => r.feedUrl)?.feedUrl;
+    if (!feedUrl) throw new Error("Apple doesn't list a public feed for that podcast");
+    return feedUrl;
+  }
+  if (h === 'open.spotify.com') throw new Error("Spotify doesn't publish podcast feeds. Find the show on Apple Podcasts and paste that link instead.");
   const m = h.match(/^([\w-]+)\.substack\.com$/);
   if (m && path !== '/feed') return `https://${m[1]}.substack.com/feed`;
   return null;
@@ -1062,6 +1316,8 @@ function viewTitle(v = S.view) {
   if (v.type === 'all') return 'All articles';
   if (v.type === 'today') return 'Last 24 hours';
   if (v.type === 'starred') return 'Starred';
+  if (v.type === 'video') return 'Videos';
+  if (v.type === 'audio') return 'Podcasts';
   if (v.type === 'folder') return v.name;
   if (v.type === 'feed') return S.feedMap.get(v.id)?.title || 'Feed';
   return '';
@@ -1074,6 +1330,8 @@ function inView(a, v = S.view) {
     case 'folder': return (f.folder || '') === v.name;
     case 'starred': return a.starred;
     case 'today': return a.date >= Date.now() - 864e5;
+    case 'video': return !!a.video;
+    case 'audio': return !!a.audio;
     default: return true;
   }
 }
@@ -1129,15 +1387,18 @@ function scheduleRender() { if (renderQueued) return; renderQueued = true; reque
 function render() { renderNav(); renderList(); renderReader(); }
 
 function counts() {
-  const byFeed = new Map(); let total = 0, today = 0, starred = 0;
+  const byFeed = new Map(); let total = 0, today = 0, starred = 0, video = 0, audio = 0, hasVideo = false, hasAudio = false;
   const dayAgo = Date.now() - 864e5;
   for (const a of S.articles.values()) {
     if (a.starred) starred++;
-    if (a.read || !S.feedMap.has(a.feedId)) continue;
+    if (!S.feedMap.has(a.feedId)) continue;
+    hasVideo ||= !!a.video; hasAudio ||= !!a.audio;
+    if (a.read) continue;
     total++; if (a.date >= dayAgo) today++;
+    if (a.video) video++; if (a.audio) audio++;
     byFeed.set(a.feedId, (byFeed.get(a.feedId) || 0) + 1);
   }
-  return { byFeed, total, today, starred };
+  return { byFeed, total, today, starred, video, audio, hasVideo, hasAudio };
 }
 
 function renderNav() {
@@ -1148,6 +1409,8 @@ function renderNav() {
     <button class="nav-item${act('all')}" data-view="all">${ic('inbox')}<span class="name">All articles</span>${num(c.total)}</button>
     <button class="nav-item${act('today')}" data-view="today">${ic('sun')}<span class="name">Last 24 hours</span>${num(c.today)}</button>
     <button class="nav-item${act('starred')}" data-view="starred">${ic('star')}<span class="name">Starred</span>${c.starred ? `<span class="count">${c.starred}</span>` : ''}</button>
+    ${c.hasVideo ? `<button class="nav-item${act('video')}" data-view="video">${ic('play')}<span class="name">Videos</span>${num(c.video)}</button>` : ''}
+    ${c.hasAudio ? `<button class="nav-item${act('audio')}" data-view="audio">${ic('headphones')}<span class="name">Podcasts</span>${num(c.audio)}</button>` : ''}
     <div class="nav-label">Subscriptions</div>`;
   if (!S.feeds.length) h += `<p class="hint" style="padding:0 10px">No feeds yet. Add one below or drop in an OPML file.</p>`;
   const feedRow = (f, top) => {
@@ -1168,7 +1431,9 @@ function renderNav() {
   let ch = `<button class="chip ftog only-phone${uo ? ' on' : ''}" data-filter="${uo ? 'all' : 'unread'}" aria-pressed="${uo}">${ic(uo ? 'check' : 'dot')}Unread only</button><span class="sep only-phone"></span>`
     + chip('All', 'data-view="all"', c.total, v.type === 'all')
     + chip('Today', 'data-view="today"', c.today, v.type === 'today')
-    + chip(ic('star') + 'Starred', 'data-view="starred"', c.starred, v.type === 'starred');
+    + chip(ic('star') + 'Starred', 'data-view="starred"', c.starred, v.type === 'starred')
+    + (c.hasVideo ? chip(ic('play') + 'Videos', 'data-view="video"', c.video, v.type === 'video') : '')
+    + (c.hasAudio ? chip(ic('headphones') + 'Podcasts', 'data-view="audio"', c.audio, v.type === 'audio') : '');
   for (const [folder, feeds] of groupFeeds()) if (folder) ch += chip(esc(folder), `data-view="folder" data-name="${esc(folder)}"`, feeds.reduce((s, f) => s + (c.byFeed.get(f.id) || 0), 0), v.type === 'folder' && v.name === folder);
   if (v.type === 'feed') { const f = S.feedMap.get(v.id); ch += chip(favicon(f) + esc(f?.title || 'Feed'), `data-view="feed" data-id="${v.id}"`, c.byFeed.get(v.id), true); }
   const chips = $('#chips'), sl = chips.scrollLeft;
@@ -1185,14 +1450,17 @@ function itemHtml(a, v = 'row') {
   const f = S.feedMap.get(a.feedId);
   const showSrc = S.view.type !== 'feed';
   const cls = `item ${v === 'hero' ? 'card hero' : v} ${a.read ? 'read' : 'unread'}${a.image ? '' : ' noimg'}${a.id === S.selectedId ? ' sel' : ''}`;
-  const kind = a.video ? `<span class="kind" title="${a.short ? 'YouTube Short' : 'Video'}">${ic('play', 'fill')}</span>` : '';
+  const left = a.audio ? epLeft(a) : '';
+  const metaLeft = left && (v === 'row' || !a.image) ? '&nbsp;' + left : ''; // cards show it on the artwork badge
+  const kind = a.video ? `<span class="kind" title="${a.short ? 'YouTube Short' : 'Video'}">${ic('play', 'fill')}</span>`
+    : a.audio ? `<span class="kind" title="Podcast episode">${ic('headphones')}${metaLeft}</span>` : '';
   const meta = `<div class="meta">${showSrc ? favicon(f) : ''}<span class="src">${esc(showSrc ? f?.title || '' : a.author || f?.title || '')}</span>${kind}${a.starred ? `<span class="star">${ic('star', 'fill')}</span>` : ''}<time datetime="${new Date(a.date).toISOString()}">${ago(a.date)}</time></div>`;
   const title = `<h3>${esc(a.title)}</h3>`;
   const snip = a.text ? `<p>${esc(a.text.slice(0, 260))}</p>` : '';
   const img = c => a.image ? `<img class="${c}" src="${esc(a.image)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">` : '';
   if (v === 'row') return `<li class="${cls}" data-id="${a.id}" data-v="row"><div class="inner">${meta}<div class="row"><div class="txt">${title}${snip}</div>${img('thumb')}</div></div></li>`;
   const tag = v === 'tile' ? 'div' : 'li';
-  return `<${tag} class="${cls}" data-id="${a.id}" data-v="${v}"><div class="inner">${a.image ? `<div class="media">${img('cimg')}${a.video ? `<span class="badge">${ic('play', 'fill')}${a.short ? 'Short' : 'Video'}</span>` : ''}</div>` : ''}<div class="body">${meta}${title}${snip}</div></div></${tag}>`;
+  return `<${tag} class="${cls}" data-id="${a.id}" data-v="${v}"><div class="inner">${a.image ? `<div class="media">${img('cimg')}${a.video ? `<span class="badge">${ic('play', 'fill')}${a.short ? 'Short' : 'Video'}</span>` : a.audio ? `<span class="badge">${ic('headphones')}${left || 'Episode'}</span>` : ''}</div>` : ''}<div class="body">${meta}${title}${snip}</div></div></${tag}>`;
 }
 
 function groupHead(g, collapsed) {
@@ -1285,23 +1553,25 @@ function renderReader() {
   const words = showFull ? a.fullWords : a.words;
   const mins = Math.max(1, Math.round((words || 0) / 230));
   const vid = a.video;
-  const heroNeeded = !vid && a.image && !content.includes(a.image.split('?')[0].split('/').pop());
-  const thin = !vid && !showFull && a.link && (a.words || 0) < 150;
+  const heroNeeded = !vid && !a.audio && a.image && !content.includes(a.image.split('?')[0].split('/').pop());
+  const aud = !vid && a.audio;
+  const thin = !vid && !aud && !showFull && a.link && (a.words || 0) < 150;
   const player = vid ? `<div class="player${a.short ? ' short' : ''}"><iframe src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(vid)}?rel=0&amp;playsinline=1" title="${esc(a.title)}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>` : '';
   const nx = nextIn(1, a.id, true) || nextIn(1, a.id);
   body.innerHTML = `<article class="post">
     <a class="kicker" href="${esc(f?.siteUrl || a.link)}" target="_blank" rel="noopener">${favicon(f)} ${esc(f?.title || '')}</a>
     <h1><a href="${esc(a.link)}" target="_blank" rel="noopener">${esc(a.title)}</a></h1>
-    <div class="byline">${a.author ? `<span>${esc(a.author)}</span>` : ''}<span title="${esc(fullDate(a.date))}">${esc(shortDate(a.date))}</span>${words && !vid ? `<span>${mins} min read</span>` : ''}</div>
-    ${player}${heroNeeded ? `<figure class="hero"><img src="${esc(a.image)}" alt="" referrerpolicy="no-referrer"></figure>` : ''}
+    <div class="byline">${a.author ? `<span>${esc(a.author)}</span>` : ''}<span title="${esc(fullDate(a.date))}">${esc(shortDate(a.date))}</span>${aud ? (a.dur ? `<span>${fmtDur(a.dur)}</span>` : '') : words && !vid ? `<span>${mins} min read</span>` : ''}</div>
+    ${player}${aud ? `<div class="episode">${a.image ? `<img class="ep-art" src="${esc(a.image)}" alt="" referrerpolicy="no-referrer">` : ''}<div class="ep-ctl"><button class="btn primary" data-act="play"></button><span class="ep-time"></span><div class="ep-bar"><i></i></div></div></div>` : ''}${heroNeeded ? `<figure class="hero"><img src="${esc(a.image)}" alt="" referrerpolicy="no-referrer"></figure>` : ''}
     ${thin ? `<div class="notice">${ic('doc')}<span>This feed only includes a preview.</span><button class="btn" data-act="full">Load full article</button></div>` : ''}
     ${showFull ? `<div class="notice">${ic('doc')}<span>Showing text extracted from the original page.</span><button class="btn" data-act="full">Show feed version</button></div>` : ''}
     <div class="content">${content || `<p>${esc(a.text)}</p>`}</div>
     <div class="post-foot">
-      <div class="row2"><a class="btn" href="${esc(a.link)}" target="_blank" rel="noopener">${ic('external')} ${vid ? 'Watch' : 'Read'} on ${esc(vid ? 'YouTube' : host(a.link) || 'site')}</a></div>
+      <div class="row2"><a class="btn" href="${esc(a.link)}" target="_blank" rel="noopener">${ic('external')} ${vid ? 'Watch' : aud ? 'Episode page on' : 'Read'}${aud ? '' : ' on'} ${esc(vid ? 'YouTube' : host(a.link) || 'site')}</a></div>
       ${nx ? `<button class="next" data-act="next" data-id="${nx.id}"><small>Up next</small><b>${esc(nx.title)}</b><span>${esc(S.feedMap.get(nx.feedId)?.title || '')} · ${ago(nx.date)}</span></button>` : `<p class="hint">That's the end of this list. ✨</p>`}
     </div>
   </article>`;
+  if (aud) { linkTimestamps($('.content', body), a.dur); updateEpisodeUI(); }
   updateReaderBar();
 }
 
@@ -1519,6 +1789,8 @@ function bind() {
     const b = e.target.closest('[data-act]'); if (!b) return;
     if (b.dataset.act === 'full') toggleFull();
     if (b.dataset.act === 'next') selectArticle(b.dataset.id);
+    if (b.dataset.act === 'play') togglePlay(S.selectedId);
+    if (b.dataset.act === 'seek') playEpisode(S.selectedId, { at: +b.dataset.t });
   });
   const rs = $('#rscroll');
   rs.addEventListener('scroll', () => {
@@ -1748,6 +2020,7 @@ function onKey(e) {
     case 'm': return go(() => toggleRead());
     case 's': case 'f': return go(() => toggleStar());
     case 't': return go(() => toggleFull());
+    case 'p': return go(() => togglePlay(S.articles.get(S.selectedId)?.audio ? S.selectedId : P.id));
     case 'r': return go(() => refreshAll());
     case 'u': return go(() => setFilter(S.settings.filter === 'unread' ? 'all' : 'unread'));
     case 'g': return go(() => {
@@ -1785,7 +2058,7 @@ async function init() {
   saveFeeds();
   if (S.view.type === 'feed' && !S.feedMap.has(S.view.id)) S.view = { type: 'all' };
   if (S.view.type === 'folder' && !S.feeds.some(f => f.folder === S.view.name)) S.view = { type: 'all' };
-  bind(); render();
+  bind(); playerInit(); render();
   if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) navigator.serviceWorker.register('sw.js').catch(() => {});
   S.lastRefresh = Math.max(0, ...S.feeds.map(f => f.lastFetched || 0));
   scheduleAuto();
