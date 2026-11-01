@@ -15,6 +15,8 @@ mkdir -p "$STAGE/feed-me"
 cp index.html sw.js manifest.webmanifest icon.svg icon-180.png icon-192.png icon-512.png icon-maskable-512.png "$STAGE/feed-me/"
 sed -i '' "s/const VERSION = 'dev'/const VERSION = '$VERSION'/" "$STAGE/feed-me/sw.js"
 grep -q "const VERSION = '$VERSION'" "$STAGE/feed-me/sw.js"
+sed -i '' "s/<meta name=\"feedme-version\" content=\"dev\">/<meta name=\"feedme-version\" content=\"$VERSION\">/" "$STAGE/feed-me/index.html"
+grep -q "content=\"$VERSION\"" "$STAGE/feed-me/index.html"
 
 # iOS can't load Home Screen icons from this private-CA host; inline them in the staged copy.
 node "$HV/scripts/inline-icons.mjs" . "$STAGE/feed-me" index.html

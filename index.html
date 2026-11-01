@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Feed Me</title>
 <meta name="description" content="A calm, fast, offline-friendly RSS reader.">
+<meta name="feedme-version" content="dev">
 <meta name="theme-color" content="#fbfaf7">
 <meta name="referrer" content="no-referrer">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -334,6 +335,7 @@ body.dragging #drop{display:grid}
       <button class="btn danger" id="s-reset">Reset everything</button>
     </div>
     <p class="hint" style="margin-top:18px">Press <kbd>?</kbd> anytime for keyboard shortcuts. Everything is stored on this device only.</p>
+    <p class="hint" id="s-version"></p>
   </div>
 </dialog>
 
@@ -980,7 +982,9 @@ function renderList() {
   if (!arr.length) {
     const q = S.query.trim();
     let msg;
-    if (!S.feeds.length) msg = `<div class="big">🍽️</div><b>Nothing on the menu yet</b><p>Add a feed to get started.</p><button class="btn primary" data-act="add">${ic('plus')} Add a feed</button>`;
+    const vf = S.view.type === 'feed' && S.feedMap.get(S.view.id);
+    if (vf && vf.error) msg = `<div class="big">⚠️</div><b>Couldn't load this feed</b><p>${esc(vf.error)}</p><p class="hint" style="word-break:break-all">${esc(vf.url)}</p><button class="btn primary" data-act="retry">${ic('refresh')} Try again</button>`;
+    else if (!S.feeds.length) msg = `<div class="big">🍽️</div><b>Nothing on the menu yet</b><p>Add a feed to get started.</p><button class="btn primary" data-act="add">${ic('plus')} Add a feed</button>`;
     else if (q) msg = `<div class="big">🔎</div><b>No matches for “${esc(q)}”</b>`;
     else if (S.view.type === 'starred') msg = `<div class="big">⭐</div><b>No starred articles</b><p>Press <kbd>s</kbd> on anything worth keeping.</p>`;
     else if (S.refreshing) msg = `<div class="big">⏳</div><b>Fetching your feeds…</b>`;
@@ -1192,6 +1196,7 @@ function syncSettingsUI() {
     else el.value = s[k];
   });
   $('#fs-val').textContent = s.fontSize + 'px';
+  $('#s-version').textContent = 'Version ' + $('meta[name=feedme-version]').content + (matchMedia('(display-mode: standalone)').matches ? ' · installed app' : ' · browser');
   $('#s-proxies').value = s.proxies.join('\n');
 }
 function setSetting(k, v) {
@@ -1231,6 +1236,12 @@ function bind() {
     const act = e.target.closest('[data-act]')?.dataset.act;
     if (act === 'more') { S.listLimit += 200; renderList(); return; }
     if (act === 'add') return openAdd();
+    if (act === 'retry') {
+      const f = S.feedMap.get(S.view.id); if (!f) return;
+      e.target.closest('button').disabled = true;
+      refreshAll([f]);
+      return;
+    }
     if (act === 'showall') { S.settings.filter = 'all'; saveSettings(); render(); return; }
     const li = e.target.closest('.item'); if (li) selectArticle(li.dataset.id, { fromList: true });
   });
