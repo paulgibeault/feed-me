@@ -302,6 +302,13 @@ textarea.input{font-family:var(--mono);font-size:12.5px;min-height:90px;resize:v
 .setrow:last-child{border-bottom:0}
 .sect{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--faint);font-weight:600;margin:22px 0 2px}
 .err-msg{color:#c0392b;font-size:13px;min-height:1em}
+.pick{display:flex;flex-direction:column;gap:2px;margin:4px 0 10px;max-height:46dvh;overflow:auto}
+.pick label{display:flex;align-items:center;gap:10px;padding:8px 6px;border-radius:9px;font-size:14px;cursor:pointer}
+.pick label:hover{background:var(--bg2)}
+.pick input{width:18px;height:18px;accent-color:var(--accent);flex:none}
+.pick span{display:flex;flex-direction:column;min-width:0}
+.pick small{color:var(--muted);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pick .on small{color:var(--accent)}
 input[type=range]{accent-color:var(--accent);width:160px}
 input[type=checkbox]{accent-color:var(--accent);width:18px;height:18px}
 select.input{width:auto;padding:6px 10px}
@@ -434,12 +441,13 @@ body.dragging #drop{display:grid}
       <div class="field">
         <label for="add-url">Website or feed address</label>
         <input class="input" id="add-url" type="text" inputmode="url" placeholder="e.g. arstechnica.com, youtube.com/@channel, a podcast link" autocomplete="off" required>
-        <span class="hint">Paste a website, YouTube channel or playlist, Substack, podcast feed or Apple Podcasts link and Feed Me will find its feed for you.</span>
+        <span class="hint">Paste a website, YouTube channel or playlist, Substack (your substack.com/@profile lists everything you read), podcast feed or Apple Podcasts link and Feed Me will find its feed for you.</span>
       </div>
       <div class="field">
         <label for="add-folder">Folder</label>
         <input class="input" id="add-folder" list="folders" placeholder="Optional">
       </div>
+      <div id="add-pick" hidden></div>
       <div class="err-msg" id="add-err"></div>
       <div class="row2" style="justify-content:space-between;margin-top:8px">
         <button type="button" class="btn" id="add-import" data-ic="upload">Import…</button>
@@ -1191,6 +1199,17 @@ function prune() {
   DB.write([], dels);
 }
 
+const substackHandle = input => { try { const u = new URL(/^https?:/i.test(input) ? input : 'https://' + input); return /^(www\.)?substack\.com$/.test(u.hostname) && u.pathname.match(/^\/@([\w.-]+)\/?$/)?.[1]; } catch { return null; } };
+// A Substack profile's own publications and the ones it subscribes to (when the profile shows them)
+async function substackProfile(handle) {
+  const { result: j } = await fetchVia(`https://substack.com/api/v1/user/${encodeURIComponent(handle)}/public_profile`, null, t => JSON.parse(t));
+  const feed = p => p.custom_domain ? `https://${p.custom_domain}/feed` : `https://${p.subdomain}.substack.com/feed`;
+  const out = new Map();
+  const own = [j.primaryPublication, ...(j.publicationUsers || []).map(x => x.publication)].filter(p => p && (p.subdomain || p.custom_domain));
+  for (const p of own) out.set(feed(p), { name: p.name || p.subdomain, url: feed(p), own: true });
+  for (const x of j.subscriptions || []) { const p = x.publication; if (p && (p.subdomain || p.custom_domain) && !out.has(feed(p))) out.set(feed(p), { name: p.name || p.subdomain, url: feed(p), own: false }); }
+  return [...out.values()];
+}
 // Turns YouTube channel/handle/playlist/video and Substack profile/post URLs into their feed URL (null = not special).
 async function resolveSpecial(url) {
   let u; try { u = new URL(url); } catch { return null; }
@@ -1218,10 +1237,10 @@ async function resolveSpecial(url) {
     if (m) return `https://${m[1]}.substack.com/feed`;
     m = path.match(/^\/@([\w.-]+)/);
     if (!m) return null;
-    const { result: j } = await fetchVia(`https://substack.com/api/v1/user/${encodeURIComponent(m[1])}/public_profile`, null, t => JSON.parse(t));
-    const p = j.primaryPublication || j.publicationUsers?.[0]?.publication;
-    if (!p?.subdomain && !p?.custom_domain) throw new Error("That Substack profile doesn't have a publication");
-    return p.custom_domain ? `https://${p.custom_domain}/feed` : `https://${p.subdomain}.substack.com/feed`;
+    const pubs = await substackProfile(m[1]);
+    const p = pubs.find(x => x.own);
+    if (!p) throw new Error("That Substack profile doesn't have a publication");
+    return p.url;
   }
   if (h === 'podcasts.apple.com' || h === 'itunes.apple.com') {
     const id = path.match(/\/id(\d+)/)?.[1];
@@ -1737,10 +1756,26 @@ function openDrawer() { document.body.classList.add('drawer-open'); }
 function closeDrawer() { document.body.classList.remove('drawer-open'); }
 
 function openAdd(prefill = '') {
-  $('#add-err').textContent = '';
+  $('#add-err').textContent = ''; clearPick();
   $('#add-url').value = prefill;
   $('#add-folder').value = S.view.type === 'folder' ? S.view.name : '';
   $('#dlg-add').showModal(); $('#add-url').focus();
+}
+
+function clearPick() { const p = $('#add-pick'); p.hidden = true; p.innerHTML = ''; $('#add-go').textContent = 'Subscribe'; }
+function showPick(pubs) {
+  const subbed = new Set(S.feeds.map(f => f.url));
+  $('#add-pick').innerHTML = `<div class="flabel">Pick what to follow</div><div class="pick">` + pubs.map(p => {
+    const has = subbed.has(p.url);
+    return `<label${has ? ' class="on"' : ''}><input type="checkbox" value="${esc(p.url)}" data-name="${esc(p.name)}"${has ? ' checked disabled' : p.own ? '' : ' checked'}><span><b>${esc(p.name)}</b><small>${has ? 'Already subscribed' : p.own ? 'Your publication · ' + esc(host(p.url)) : esc(host(p.url))}</small></span></label>`;
+  }).join('') + '</div>';
+  $('#add-pick').hidden = false;
+  if (!$('#add-folder').value) $('#add-folder').value = 'Substack';
+  pickCount();
+}
+function pickCount() {
+  const n = $$('#add-pick input:checked:not(:disabled)').length;
+  $('#add-go').textContent = n ? `Subscribe to ${n}` : 'Subscribe';
 }
 
 function renderManage() {
@@ -1870,15 +1905,40 @@ function bind() {
   $('#add-form').addEventListener('submit', async e => {
     if (e.submitter?.value !== 'go') return;
     e.preventDefault();
-    const btn = $('#add-go'); btn.disabled = true; btn.textContent = 'Finding feed…'; $('#add-err').textContent = '';
+    const btn = $('#add-go'); btn.disabled = true; $('#add-err').textContent = '';
+    const picks = $$('#add-pick input:checked:not(:disabled)');
     try {
+      if (!$('#add-pick').hidden) {
+        // subscribe to the ticked publications from a Substack profile
+        if (!picks.length) throw new Error('Tick at least one');
+        let ok = 0; const fails = [];
+        for (const [i, c] of picks.entries()) {
+          btn.textContent = `Adding ${i + 1} of ${picks.length}…`;
+          try { await discoverAndAdd(c.value, $('#add-folder').value); ok++; c.disabled = true; } catch (err) { fails.push(`${c.dataset.name}: ${err.message}`); }
+        }
+        render();
+        if (fails.length) { $('#add-err').textContent = fails.join(' · '); pickCount(); }
+        else { $('#dlg-add').close(); const fo = $('#add-folder').value.trim(); if (fo) setView({ type: 'folder', name: fo }); }
+        if (ok) toast(`Subscribed to ${ok} publication${ok === 1 ? '' : 's'}`);
+        return;
+      }
+      const handle = substackHandle($('#add-url').value.trim());
+      if (handle) {
+        btn.textContent = 'Reading profile…';
+        const pubs = await substackProfile(handle);
+        if (pubs.length > 1) { showPick(pubs); return; }
+        if (!pubs.length) throw new Error("That profile doesn't show any publications or subscriptions");
+      }
+      btn.textContent = 'Finding feed…';
       const { feed, n } = await discoverAndAdd($('#add-url').value, $('#add-folder').value);
       $('#dlg-add').close();
       setView({ type: 'feed', id: feed.id });
       toast(`Subscribed to ${feed.title} · ${n} article${n === 1 ? '' : 's'}`);
     } catch (err) { $('#add-err').textContent = err.message; }
-    finally { btn.disabled = false; btn.textContent = 'Subscribe'; }
+    finally { btn.disabled = false; if ($('#add-pick').hidden) btn.textContent = 'Subscribe'; else pickCount(); }
   });
+  $('#add-pick').addEventListener('change', pickCount);
+  $('#add-url').addEventListener('input', () => { if (!$('#add-pick').hidden) clearPick(); });
 
   // manage
   $('#btn-manage').onclick = () => { renderManage(); $('#dlg-manage').showModal(); };
