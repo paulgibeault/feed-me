@@ -326,7 +326,7 @@ body.dragging #drop{display:grid}
     <div class="field">
       <label for="s-proxies">CORS proxies</label>
       <textarea class="input" id="s-proxies" spellcheck="false"></textarea>
-      <span class="hint">Most sites don't let browsers read their feeds directly, so Feed Me tries a direct request first, then each proxy in order (one per line; <code>{url}</code> is replaced with the feed address). <code>./proxy</code> works when you run <code>serve.py</code>. When hosting Feed Me online, deploy <code>proxy-worker.js</code> to Cloudflare Workers (free) and put its URL first. rss2json is a public fallback with limited items.</span>
+      <span class="hint">Most sites don't let browsers read their feeds directly, so Feed Me tries a direct request first, then each proxy in order (one per line; <code>{url}</code> is replaced with the encoded feed address, <code>{target}</code> with <code>https/host/path</code>). <code>./proxy/{target}</code> is the private proxy from <code>serve.py</code> or the Home Assistant NGINX add-on. When hosting Feed Me online, deploy <code>proxy-worker.js</code> to Cloudflare Workers (free) and put its URL first. rss2json is a public fallback with limited items.</span>
     </div>
     <div class="sect">Data</div>
     <div class="row2" style="margin-top:10px">
@@ -388,9 +388,10 @@ const DEFAULT_OPML = `<?xml version="1.0" encoding="UTF-8"?>
 const DEFAULTS = {
   theme: 'auto', readerFont: 'serif', fontSize: 19, width: 'normal',
   filter: 'unread', sort: 'newest', markOnOpen: true, refreshMins: 30, keepDays: 30,
-  // ./proxy is served by serve.py (same origin, private). rss2json is a public last resort (feeds only, ~10 items).
+  // ./proxy/ is same-origin and private: the NGINX add-on on Home Assistant (nginx/) or serve.py locally.
+  // rss2json is a public last resort (feeds only, ~10 items).
   proxies: [
-    './proxy?url={url}',
+    './proxy/{target}',
     'https://api.rss2json.com/v1/api.json?rss_url={url}',
   ],
   collapsed: {}, view: { type: 'all' },
@@ -524,7 +525,11 @@ addEventListener('pagehide', flush);
 document.addEventListener('visibilitychange', () => { if (document.hidden) flush(); });
 
 /* ---------- networking ---------- */
-function proxyUrl(tpl, url) { return tpl.includes('{url}') ? tpl.replace('{url}', encodeURIComponent(url)) : tpl + encodeURIComponent(url); }
+// {target} = path form (https/example.com/feed.xml?x=1), used by the HA NGINX proxy and serve.py; {url} = encoded URL.
+function proxyUrl(tpl, url) {
+  if (tpl.includes('{target}')) { const u = new URL(url); return tpl.replace('{target}', u.protocol.slice(0, -1) + '/' + u.host + u.pathname + u.search); }
+  return tpl.includes('{url}') ? tpl.replace('{url}', encodeURIComponent(url)) : tpl + encodeURIComponent(url);
+}
 
 // Tries direct, then each proxy. `accept` validates/transforms the body (throw to try the next route).
 async function fetchVia(url, prefer, accept = t => t) {

@@ -39,8 +39,12 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
     def do_GET(self):
         parsed = urllib.parse.urlparse(self.path)
-        if parsed.path.rstrip('/').endswith('/proxy') or parsed.path == '/proxy':
+        if parsed.path.rstrip('/').endswith('/proxy'):
             return self.proxy(urllib.parse.parse_qs(parsed.query).get('url', [''])[0])
+        if '/proxy/' in parsed.path:  # path form, same as the HA NGINX proxy: /proxy/https/host/path?query
+            rest = self.path.split('/proxy/', 1)[1]
+            scheme, _, target = rest.partition('/')
+            return self.proxy(f'{scheme}://{target}' if scheme in ('http', 'https') else '')
         return super().do_GET()
 
     def proxy(self, target):

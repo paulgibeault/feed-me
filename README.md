@@ -10,7 +10,7 @@ python3 serve.py          # → http://localhost:8080
 
 Open the URL, then use **Install** in Chrome or Edge (the icon in the address bar), or **Add to Dock** in Safari.
 
-`serve.py` (standard library only) serves the app **and** acts as its private feed proxy. Browsers can't read most RSS feeds directly because of CORS, and as of late 2026 the free public CORS proxies are dead, rate-limited or behind a paywall.
+`serve.py` (standard library only) serves the app **and** acts as its private feed proxy (same `./proxy/…` format as the Home Assistant setup below). Browsers can't read most RSS feeds directly because of CORS, and as of late 2026 the free public CORS proxies are dead, rate-limited or behind a paywall.
 
 ### Using it on your phone or hosting it
 
@@ -25,12 +25,19 @@ With no proxy of your own, Feed Me falls back to rss2json.com: feeds only, about
 ### Hosting on Home Assistant
 
 ```sh
-./deploy-ha.sh            # → https://homeassistant.local/local/feed-me/index.html
+./deploy-ha.sh            # app → https://homeassistant.local/local/feed-me/
+nginx/install.sh          # feed proxy + folder redirect for the NGINX SSL proxy add-on
+nginx/check.sh            # read-only live check
 ```
 
-This copies the app to `/config/www/feed-me` over SSH. It reuses the icon-inlining and live-check scripts and the CA certificate from `~/work/home-view` (set `HOME_VIEW` to point somewhere else). Home Assistant's `/local/` returns **403 for a bare folder URL**, so always open and install from `…/index.html`. Home Assistant can only serve files, so there feeds go through the rss2json fallback.
+`deploy-ha.sh` copies the app to `/config/www/feed-me` over SSH. It reuses the icon-inlining and live-check scripts and the CA certificate from `~/work/home-view` (set `HOME_VIEW` to point somewhere else).
 
-## Features
+The NGINX SSL proxy add-on gets two extras from `nginx/`. They take effect only with the add-on option `customize.active: true` and an add-on restart. When restarting from the HA UI over HTTPS you'll see "Failed to restart": the UI is served through that same NGINX, so the restart cuts it off. The restart itself works.
+
+- **Folder redirect:** HA's `/local/` answers 403 for a bare folder, so `/local/feed-me/` redirects to `index.html`.
+- **Private feed proxy:** `/local/feed-me/proxy/<scheme>/<host>/<path>`. It follows redirects itself, sends no cookies or auth upstream, and refuses IP addresses, ports, `.local`/LAN names and HA's internal `*.hass.io` names. Responses always come back as sandboxed `text/plain`: they're served from HA's own origin, where the Home dashboard keeps its token.
+
+## Features## Features
 
 - Three panes on desktop, a drawer on tablet, and a slide-over reader on phone (the back gesture works)
 - Folders, unread counts, Last 24 hours, Starred, search, unread/all filter, and articles grouped by day
