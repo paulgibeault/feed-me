@@ -47,7 +47,8 @@ The NGINX SSL proxy add-on gets two extras from `nginx/`. They take effect only 
 - **Full article**: for feeds that only send a teaser, press `t` to pull the text from the original page
 - Works offline: articles live in IndexedDB and the app shell is cached by a service worker
 - Add a feed by pasting any site URL; it finds the feed automatically. Pasting a URL anywhere in the app opens Add.
-- **YouTube**: paste a channel (`youtube.com/@name`), playlist or video link to follow that channel or playlist. Videos play in the reader (privacy-enhanced embed), Shorts get a vertical player and a "Short" badge
+- **YouTube**: paste a channel (`youtube.com/@name`), playlist or video link to follow that channel or playlist. Videos play in the reader (privacy-enhanced embed). YouTube Shorts are never shown
+- **Find YouTube channels** (Add → YouTube…, or the bar at the top of Videos): search by name or topic; **Suggested for you** ranks channels YouTube recommends beside your channels' videos (up to 12 channels, cached 3 days, × hides one); a channel's view has **More like this**. No Google account or API key
 - **Substack**: paste a publication or a post. Paste a `substack.com/@name` profile (yours works) to tick from its publications and the newsletters it subscribes to (when the profile shows them); they go in a Substack folder
 - **Podcasts**: paste a podcast feed or an Apple Podcasts link (Spotify has no public feeds). Episodes play in a mini player that stays put while you browse: 15s back / 30s forward, 0.8–2× speed, lock-screen and headphone controls, and timestamps in show notes jump to that point. Each episode remembers where you stopped and is marked read when it finishes. New subscriptions bring in the last month of episodes (at least the latest three), not the whole back catalogue. `p` plays/pauses
 - Videos and Podcasts views appear in the sidebar (and as phone chips) once you follow any
