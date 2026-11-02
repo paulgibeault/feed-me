@@ -440,7 +440,7 @@ body.dragging #drop{display:grid}
     <div class="db">
       <div class="field">
         <label for="add-url">Website or feed address</label>
-        <input class="input" id="add-url" type="text" inputmode="url" placeholder="e.g. arstechnica.com, youtube.com/@channel, a podcast link" autocomplete="off" required>
+        <input class="input" id="add-url" type="text" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="e.g. arstechnica.com, youtube.com/@channel, a podcast link" autocomplete="off" required>
         <span class="hint">Paste a website, YouTube channel or playlist, Substack (your substack.com/@profile lists everything you read), podcast feed or Apple Podcasts link and Feed Me will find its feed for you.</span>
       </div>
       <div class="field">
@@ -2162,7 +2162,12 @@ async function init() {
   if (S.view.type === 'feed' && !S.feedMap.has(S.view.id)) S.view = { type: 'all' };
   if (S.view.type === 'folder' && !S.feeds.some(f => f.folder === S.view.name)) S.view = { type: 'all' };
   bind(); playerInit(); render();
-  if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) navigator.serviceWorker.register('sw.js').catch(() => {});
+  if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
+    // a new version took over (deploy): reload once so this page isn't left running old code
+    const hadSW = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadSW && !S.reloading && !playing()) { S.reloading = true; flush(); location.reload(); } });
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(() => {});
+  }
   S.lastRefresh = Math.max(0, ...S.feeds.map(f => f.lastFetched || 0));
   scheduleAuto();
   // refresh on every launch unless we just did; failed or never-fetched feeds always get another try
