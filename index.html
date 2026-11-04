@@ -31,7 +31,7 @@
 [data-theme=dark]{--bg:#141416;--bg2:#1a1a1d;--bg3:#25252a;--text:#e8e6e3;--muted:#a19d97;--faint:#6c6964;--border:#2b2b30;--accent:#f0875a;--accent-soft:rgba(240,135,90,.14);--sel:#24242a;--shadow:0 12px 40px rgba(0,0,0,.5);--card:#212125;--cshadow:0 0 0 1px rgba(255,255,255,.045);color-scheme:dark}
 [data-theme=sepia]{--bg:#f5edda;--bg2:#eee4cd;--bg3:#e5d9bd;--text:#3a2e1f;--muted:#7a6a52;--faint:#a8977b;--border:#dfd1b3;--accent:#a8481c;--accent-soft:rgba(168,72,28,.1);--sel:#e9ddc1;--card:#fbf5e7}
 *{box-sizing:border-box}
-html,body{height:100%;margin:0}
+html,body{height:100%;margin:0;overscroll-behavior:none}
 body{background:var(--bg);color:var(--text);font:15px/1.45 var(--ui);-webkit-font-smoothing:antialiased;overflow:hidden;-webkit-tap-highlight-color:transparent}
 button,input,select,textarea{font:inherit;color:inherit}
 button{cursor:pointer;background:none;border:0;padding:0}
@@ -95,7 +95,15 @@ button{cursor:pointer;background:none;border:0;padding:0}
 /* list */
 #listpane{--lbg:var(--bg)}
 #listpane.cards{--lbg:var(--bg2)}
-#list{list-style:none;margin:0;padding:0 0 calc(40px + var(--sb));overflow-y:auto;flex:1;overscroll-behavior:contain;background:var(--lbg)}
+#list{list-style:none;margin:0;padding:0 0 calc(40px + var(--sb));overflow-y:auto;flex:1;overscroll-behavior:contain;background:var(--lbg);overflow-anchor:none}
+/* subtle navigation: "N new" above you, back to top */
+.navpill{position:absolute;left:50%;z-index:7;display:flex;align-items:center;gap:5px;padding:6px 12px 6px 9px;border-radius:99px;background:var(--card);color:var(--accent);box-shadow:var(--shadow),0 0 0 1px var(--border);font:600 13px/1 var(--ui);transform:translate(-50%,-8px);opacity:0;pointer-events:none;transition:opacity .2s,transform .2s}
+.navpill .ic{width:15px;height:15px}
+.navpill.show{opacity:1;transform:translate(-50%,0);pointer-events:auto}
+.fab{position:absolute;right:14px;bottom:calc(16px + var(--sb));z-index:7;width:38px;height:38px;border-radius:50%;display:grid;place-items:center;background:var(--card);color:var(--muted);box-shadow:var(--shadow),0 0 0 1px var(--border);opacity:0;transform:translateY(8px) scale(.9);pointer-events:none;transition:opacity .2s,transform .2s}
+.fab .ic{width:18px;height:18px}
+.fab.show{opacity:.85;transform:none;pointer-events:auto}
+@media (hover:hover){.fab:hover,.navpill:hover{color:var(--accent);opacity:1}}
 .ghead{position:sticky;top:0;z-index:3;display:flex;align-items:center;gap:6px;padding:12px 10px 6px 16px;background:var(--lbg)}
 .shelves .ghead{position:static}
 .ghead.big{padding:18px 10px 8px 16px}
@@ -196,7 +204,9 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .rbar.scrolled{border-bottom-color:var(--border)}
 .rbar .spacer{flex:1}
 #rprog{position:absolute;left:0;top:0;height:2px;background:var(--accent);width:0;z-index:2}
-#rscroll{flex:1;overflow-y:auto;overscroll-behavior:contain}
+#rscroll{flex:1;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+/* always 1px taller than the reader: a short story still scrolls, so iOS never hands the swipe to the page behind */
+#rbody{min-height:calc(100% + 1px)}
 .reader.empty .rbar .iconbtn:not(.keep){visibility:hidden}
 .post{max-width:var(--measure);margin:0 auto;padding:28px 28px calc(90px + var(--sb));font-family:var(--rfont);font-size:var(--fs);line-height:1.65}
 .kicker{display:flex;align-items:center;gap:8px;font-family:var(--ui);font-size:13px;font-weight:600;color:var(--accent);text-decoration:none}
@@ -339,7 +349,8 @@ select.input{width:auto;padding:6px 10px}
 .keys{display:grid;grid-template-columns:auto 1fr;gap:9px 18px;font-size:14px;align-items:center}
 
 #toast{position:fixed;left:50%;bottom:calc(22px + var(--sb));transform:translate(-50%,20px);opacity:0;pointer-events:none;background:var(--text);color:var(--bg);padding:10px 14px;border-radius:11px;font-size:14px;display:flex;gap:14px;align-items:center;box-shadow:var(--shadow);transition:.2s;z-index:100;width:max-content;max-width:calc(100vw - 30px)}
-#toast.show{opacity:1;transform:translate(-50%,0);pointer-events:auto}
+#toast.show{opacity:1;transform:translate(-50%,0)}
+#toast.show button{pointer-events:auto}
 #toast button{color:var(--accent);font-weight:700;filter:brightness(1.3)}
 #drop{position:fixed;inset:12px;border:3px dashed var(--accent);border-radius:20px;background:var(--accent-soft);display:none;place-items:center;font-size:20px;font-weight:600;color:var(--accent);z-index:200;pointer-events:none}
 body.dragging #drop{display:grid}
@@ -373,6 +384,10 @@ body.dragging #drop{display:grid}
   .rbar .spacer{display:none}
   .rbar .iconbtn{width:44px;height:44px}
   .rbar .ic{width:20px;height:20px}
+  .rbar .navbtn{display:inline-flex!important;color:var(--faint)}
+  .rbar .navbtn:disabled{opacity:.3}
+  #rtop{bottom:calc(64px + var(--sb))}
+  body.has-mini #rtop{bottom:64px}
   #rprog{top:var(--st)}
   #rscroll{padding-top:var(--st)}
   .notice{flex-wrap:wrap}
@@ -423,13 +438,15 @@ body.dragging #drop{display:grid}
     <div id="progress"><i></i></div>
     <div id="ptr" aria-hidden="true"></div>
     <ul id="list" role="list"></ul>
+    <button class="navpill" id="newpill" aria-label="Show new articles"></button>
+    <button class="fab" id="ltop" data-ic="up" title="Back to top" aria-label="Back to top"></button>
   </section>
   <main id="reader" class="reader empty" aria-label="Reader">
     <div id="rprog"></div>
     <div class="rbar" id="rbar">
       <button class="iconbtn only-phone keep" id="btn-back" data-ic="back" aria-label="Back"></button>
-      <button class="iconbtn hide-phone" id="btn-prev" data-ic="up" title="Previous (k)" aria-label="Previous"></button>
-      <button class="iconbtn hide-phone" id="btn-next" data-ic="down" title="Next (j)" aria-label="Next"></button>
+      <button class="iconbtn hide-phone navbtn" id="btn-prev" data-ic="up" title="Previous (k)" aria-label="Previous"></button>
+      <button class="iconbtn hide-phone navbtn" id="btn-next" data-ic="down" title="Next (j)" aria-label="Next"></button>
       <div class="spacer"></div>
       <button class="iconbtn" id="btn-read" data-ic="dot" title="Mark unread (m)" aria-label="Toggle read"></button>
       <button class="iconbtn" id="btn-star" data-ic="star" title="Star (s)" aria-label="Star"></button>
@@ -438,6 +455,7 @@ body.dragging #drop{display:grid}
       <button class="iconbtn" id="btn-open" data-ic="external" title="Open original (o)" aria-label="Open original"></button>
     </div>
     <div id="rscroll"><div id="rbody"></div></div>
+    <button class="fab" id="rtop" data-ic="up" title="Back to top" aria-label="Back to top of article"></button>
   </main>
 </div>
 
@@ -738,8 +756,8 @@ function flush() {
   const puts = [...S.dirty].map(id => S.articles.get(id)).filter(Boolean);
   S.dirty.clear(); DB.write(puts, []);
 }
-addEventListener('pagehide', flush);
-document.addEventListener('visibilitychange', () => { if (document.hidden) flush(); });
+addEventListener('pagehide', () => { flush(); savePlace(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { flush(); savePlace(); } });
 
 /* ---------- networking ---------- */
 // {target} = path form (https/example.com/feed.xml?x=1), used by the HA NGINX proxy and serve.py; {url} = encoded URL.
@@ -1210,14 +1228,14 @@ async function refreshAll(feeds = S.feeds, { quiet = false } = {}) {
   S.refreshing = false; S.lastRefresh = Date.now();
   $('#btn-refresh').classList.remove('spin');
   setTimeout(() => { bar.style.opacity = 0; setTimeout(() => (bar.style.width = 0), 400); }, 300);
-  renderNav(); renderList();
-  if (!S.selectedId) renderReader();
+  renderNav(); renderList({ bg: true });
+  if (!S.selectedId) renderReader(); else updateReaderBar();
   if (S.refreshAgain) {
     S.refreshAgain = false;
     const todo = S.feeds.filter(f => !f.lastFetched);
     if (todo.length) setTimeout(() => refreshAll(todo, { quiet: true }));
   }
-  if (!quiet || added) toast((added ? `${added} new article${added === 1 ? '' : 's'}` : 'All caught up') + (failed ? ` · ${failed} feed${failed === 1 ? '' : 's'} failed` : ''));
+  if (!quiet) toast((added ? `${added} new article${added === 1 ? '' : 's'}` : 'All caught up') + (failed ? ` · ${failed} feed${failed === 1 ? '' : 's'} failed` : ''));
 }
 
 function prune() {
@@ -1445,8 +1463,8 @@ function visibleArticles() {
 function setView(v) {
   S.view = v; S.sticky.clear(); S.collapsedGroups.clear(); S.listLimit = 200; S.selectedId = null;
   saveSettings(); closeDrawer();
-  $('#list').scrollTop = 0;
-  render();
+  renderNav(); renderList({ top: true }); renderReader();
+  savePlace();
   $('#chips .chip.on')?.scrollIntoView({ inline: 'center', block: 'nearest' });
 }
 const viewOf = b => b.dataset.view === 'feed' ? { type: 'feed', id: b.dataset.id } : b.dataset.view === 'folder' ? { type: 'folder', name: b.dataset.name } : { type: b.dataset.view };
@@ -1475,8 +1493,76 @@ function groupArticles(arr, g) {
 }
 
 /* ---------- rendering ---------- */
+// Swap in new markup without rebuilding what didn't change: children whose HTML is identical keep their
+// DOM node, so images don't reload and nothing flickers. Only changed/new children are created.
+const tplEl = document.createElement('template');
+function patchHTML(parent, html) {
+  tplEl.innerHTML = html;
+  const next = [...tplEl.content.children];
+  const pool = new Map();
+  for (const el of parent.children) if (el._h !== undefined) { const l = pool.get(el._h); l ? l.push(el) : pool.set(el._h, [el]); }
+  const nodes = next.map(n => { const k = n.outerHTML, old = pool.get(k)?.shift(); if (old) return old; n._h = k; return n; });
+  nodes.forEach((n, i) => { const at = parent.children[i]; if (at !== n) parent.insertBefore(n, at || null); });
+  while (parent.children.length > nodes.length) parent.lastElementChild.remove();
+  tplEl.innerHTML = '';
+}
+
+/* place keeping: the list only moves when you move it */
+// the articles on screen, top first, with their offset from the top of the list
+function listAnchors() {
+  const ul = $('#list'), top = ul.getBoundingClientRect().top, bottom = top + ul.clientHeight, out = [], rows = new Set();
+  for (const el of ul.querySelectorAll('.item[data-id]')) {
+    const row = el.closest('.shelfrow'); // shelves scroll sideways: one anchor per row is enough
+    if (row) { if (rows.has(row)) continue; rows.add(row); }
+    const r = el.getBoundingClientRect();
+    if (r.bottom <= top + 1) continue;
+    if (r.top >= bottom) break;
+    out.push({ id: el.dataset.id, off: r.top - top });
+    if (out.length >= 8) break;
+  }
+  return out;
+}
+function restoreAnchor(anchors) {
+  const ul = $('#list'), top = ul.getBoundingClientRect().top;
+  for (const a of anchors) {
+    const el = ul.querySelector(`.item[data-id="${CSS.escape(a.id)}"]`);
+    if (!el) continue;
+    ul.scrollTop += el.getBoundingClientRect().top - top - a.off;
+    return a.id;
+  }
+  return null;
+}
+const viewKey = (v = S.view) => v.type + ':' + (v.id || v.name || '');
+let placeTimer;
+function savePlace() {
+  if (!S.ready) return;
+  const ul = $('#list');
+  try {
+    localStorage.setItem('feedme.place', JSON.stringify({
+      view: viewKey(), filter: S.settings.filter, top: ul.scrollTop, anchors: ul.scrollTop > 0 ? listAnchors() : [],
+      sticky: [...S.sticky].slice(-300), limit: S.listLimit, t: Date.now(),
+    }));
+  } catch {}
+}
+const savePlaceSoon = () => { clearTimeout(placeTimer); placeTimer = setTimeout(savePlace, 250); };
+function loadPlace() {
+  let p; try { p = JSON.parse(localStorage.getItem('feedme.place') || 'null'); } catch {}
+  if (!p || p.view !== viewKey() || p.filter !== S.settings.filter) return null;
+  (p.sticky || []).forEach(id => S.articles.has(id) && S.sticky.add(id));
+  S.listLimit = Math.max(S.listLimit, p.limit || 0);
+  return p;
+}
+
+let newAbove = 0;
+function showNewPill(n) {
+  newAbove = n;
+  const pill = $('#newpill');
+  if (n > 0) { pill.innerHTML = ic('up') + `${n} new`; pill.style.top = ($('#list').offsetTop + 8) + 'px'; }
+  pill.classList.toggle('show', n > 0);
+}
+
 let renderQueued = false;
-function scheduleRender() { if (renderQueued) return; renderQueued = true; requestAnimationFrame(() => { renderQueued = false; renderNav(); renderList(); }); }
+function scheduleRender() { if (renderQueued) return; renderQueued = true; requestAnimationFrame(() => { renderQueued = false; renderNav(); renderList({ bg: true }); }); }
 function render() { renderNav(); renderList(); renderReader(); }
 
 function counts() {
@@ -1517,7 +1603,7 @@ function renderNav() {
     h += `<button class="nav-item folder${open ? ' open' : ''}${act('folder', folder)}" data-view="folder" data-name="${esc(folder)}"><span class="chev" data-toggle="${esc(folder)}">${ic('chev')}</span><span class="name">${esc(folder)}</span>${num(n)}</button>`;
     if (open) h += feeds.map(f => feedRow(f)).join('');
   }
-  $('#nav').innerHTML = h;
+  patchHTML($('#nav'), h);
   // phone/tablet view chips (the sidebar is hidden there)
   const chip = (label, attrs, n, on) => `<button class="chip${on ? ' on' : ''}" ${attrs}>${label}${n ? `<span class="n">${n > 999 ? '999+' : n}</span>` : ''}</button>`;
   const uo = S.settings.filter === 'unread';
@@ -1529,13 +1615,12 @@ function renderNav() {
     + (c.hasAudio ? chip(ic('headphones') + 'Podcasts', 'data-view="audio"', c.audio, v.type === 'audio') : '');
   for (const [folder, feeds] of groupFeeds()) if (folder) ch += chip(esc(folder), `data-view="folder" data-name="${esc(folder)}"`, feeds.reduce((s, f) => s + (c.byFeed.get(f.id) || 0), 0), v.type === 'folder' && v.name === folder);
   if (v.type === 'feed') { const f = S.feedMap.get(v.id); ch += chip(favicon(f) + esc(f?.title || 'Feed'), `data-view="feed" data-id="${v.id}"`, c.byFeed.get(v.id), true); }
-  const chips = $('#chips'), sl = chips.scrollLeft;
-  chips.innerHTML = ch; chips.scrollLeft = sl;
+  patchHTML($('#chips'), ch);
   $('#view-title').textContent = viewTitle();
   document.title = c.total ? `(${c.total}) Feed Me` : 'Feed Me';
   if (navigator.setAppBadge) (c.total ? navigator.setAppBadge(c.total) : navigator.clearAppBadge()).catch(() => {});
   $$('.seg[aria-label=Filter] button').forEach(b => b.classList.toggle('on', b.dataset.filter === S.settings.filter));
-  $('#folders').innerHTML = [...new Set(S.feeds.map(f => f.folder).filter(Boolean))].map(f => `<option value="${esc(f)}">`).join('');
+  patchHTML($('#folders'), [...new Set(S.feeds.map(f => f.folder).filter(Boolean))].map(f => `<option value="${esc(f)}"></option>`).join(''));
 }
 
 // v: 'row' (compact list), 'card', 'hero' (first card of a group), 'tile' (shelf card)
@@ -1568,7 +1653,22 @@ function groupHead(g, collapsed) {
 }
 
 const SHELF_MAX = 15;
-function renderList() {
+// bg: a background refresh — new articles above you are announced, never scrolled into your way.
+// top: a fresh list (new view or search) that starts at the top.
+function renderList({ bg = false, top = false } = {}) {
+  const ul = $('#list');
+  const anchors = top || ul.scrollTop <= 0 && !bg ? [] : listAnchors();
+  const before = new Set(S.list);
+  buildList();
+  if (top) { ul.scrollTop = 0; showNewPill(0); return; }
+  const kept = restoreAnchor(anchors);
+  if (bg && kept && before.size) {
+    const i = S.list.indexOf(kept);
+    let n = 0; for (let j = 0; j < i; j++) if (!before.has(S.list[j])) n++;
+    if (n) showNewPill(newAbove + n);
+  }
+}
+function buildList() {
   const arr = visibleArticles();
   const ul = $('#list'), lay = layoutMode();
   $('#listpane').classList.toggle('cards', lay === 'cards');
@@ -1584,7 +1684,7 @@ function renderList() {
     else if (S.refreshing) msg = `<div class="big">⏳</div><b>Fetching your feeds…</b>`;
     else if (S.settings.filter === 'unread') msg = `<div class="big">✨</div><b>You're all caught up</b><p>Nothing unread here.</p><button class="btn" data-act="showall">Show read articles</button>`;
     else msg = `<div class="big">📭</div><b>No articles</b><p>Try refreshing.</p>`;
-    ul.innerHTML = `<li class="list-empty">${msg}</li>`;
+    patchHTML(ul, `<li class="list-empty">${msg}</li>`);
     return;
   }
   const g = groupMode(), groups = groupArticles(arr, g);
@@ -1610,12 +1710,15 @@ function renderList() {
   }
   S.list = ids;
   if (!shelves && total > shown) h += `<li><button class="more" data-act="more">Show ${Math.min(200, total - shown)} more of ${total - shown}</button></li>`;
-  ul.innerHTML = h;
+  patchHTML(ul, h);
 }
 
 function updateItem(a) {
   const el = $(`#list .item[data-id="${a.id}"]`);
-  if (el) el.outerHTML = itemHtml(a, el.dataset.v);
+  if (!el) return;
+  tplEl.innerHTML = itemHtml(a, el.dataset.v);
+  const n = tplEl.content.firstElementChild; n._h = n.outerHTML;
+  el.replaceWith(n); tplEl.innerHTML = '';
 }
 
 function nextIn(dir = 1, fromId = S.selectedId, unreadOnly = false) {
@@ -1686,7 +1789,7 @@ function selectArticle(id, { fromList = false } = {}) {
   const li = $(`#list .item[data-id="${id}"]`);
   if (li) { li.classList.add('sel'); li.classList.replace('unread', 'read'); if (!fromList) li.scrollIntoView({ block: 'nearest' }); }
   renderReader();
-  $('#rscroll').scrollTop = 0;
+  $('#rscroll').scrollTop = 0; $('#rtop').classList.remove('show');
   if (isPhone() && !document.body.classList.contains('reading')) {
     document.body.classList.add('reading');
     history.pushState({ reader: 1 }, '');
@@ -2063,7 +2166,18 @@ function bind() {
     const max = rs.scrollHeight - rs.clientHeight;
     $('#rprog').style.width = (max > 0 ? Math.min(100, rs.scrollTop / max * 100) : 0) + '%';
     $('#rbar').classList.toggle('scrolled', rs.scrollTop > 4);
+    $('#rtop').classList.toggle('show', rs.scrollTop > rs.clientHeight * 1.5);
   }, { passive: true });
+  $('#rtop').onclick = () => rs.scrollTo({ top: 0, behavior: 'smooth' });
+  const ul = $('#list');
+  ul.addEventListener('scroll', () => {
+    $('#ltop').classList.toggle('show', ul.scrollTop > ul.clientHeight * 1.5);
+    if (newAbove && ul.scrollTop < 40) showNewPill(0);
+    savePlaceSoon();
+  }, { passive: true });
+  const toTop = () => { showNewPill(0); ul.scrollTo({ top: 0, behavior: 'smooth' }); };
+  $('#ltop').onclick = toTop;
+  $('#newpill').onclick = toTop;
 
   $('#btn-menu').onclick = openDrawer;
   $('#scrim').onclick = closeDrawer;
@@ -2085,7 +2199,7 @@ function bind() {
   $('#btn-share').onclick = () => share();
   $('#btn-open').onclick = () => openOriginal();
   $('.subbar .seg').addEventListener('click', e => { const b = e.target.closest('[data-filter]'); if (b) setFilter(b.dataset.filter); });
-  let st; $('#search').addEventListener('input', e => { clearTimeout(st); st = setTimeout(() => { S.query = e.target.value; S.listLimit = 200; renderList(); }, 120); });
+  let st; $('#search').addEventListener('input', e => { clearTimeout(st); st = setTimeout(() => { S.query = e.target.value; S.listLimit = 200; renderList({ top: true }); }, 120); });
 
   // add
   $('#btn-add').onclick = () => openAdd();
@@ -2368,11 +2482,32 @@ async function init() {
   saveFeeds();
   if (S.view.type === 'feed' && !S.feedMap.has(S.view.id)) S.view = { type: 'all' };
   if (S.view.type === 'folder' && !S.feeds.some(f => f.folder === S.view.name)) S.view = { type: 'all' };
-  bind(); playerInit(); render();
+  bind(); playerInit();
+  const place = loadPlace();
+  let resume; try { resume = JSON.parse(sessionStorage.getItem('feedme.resume') || 'null'); sessionStorage.removeItem('feedme.resume'); } catch {}
+  if (resume?.sel && S.articles.has(resume.sel)) { S.selectedId = resume.sel; S.sticky.add(resume.sel); }
+  render();
+  if (place) { if (!restoreAnchor(place.anchors || [])) $('#list').scrollTop = place.top || 0; }
+  if (resume && S.selectedId) {
+    $('#rscroll').scrollTop = resume.rs || 0;
+    if (resume.reading && isPhone()) { document.body.classList.add('reading'); if (!history.state?.reader) history.pushState({ reader: 1 }, ''); }
+  }
+  S.ready = true;
   if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
-    // a new version took over (deploy): reload once so this page isn't left running old code
+    // a new version took over (deploy): reload so this page isn't left running old code — but only while
+    // the app is out of sight, and coming back to the same spot (list position, open article, scroll)
     const hadSW = !!navigator.serviceWorker.controller;
-    navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadSW && !S.reloading && !playing()) { S.reloading = true; flush(); location.reload(); } });
+    const reload = () => {
+      if (S.reloading || playing()) return;
+      S.reloading = true; flush(); savePlace();
+      try { sessionStorage.setItem('feedme.resume', JSON.stringify({ sel: S.selectedId, reading: document.body.classList.contains('reading'), rs: $('#rscroll').scrollTop })); } catch {}
+      location.reload();
+    };
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadSW) return;
+      if (document.hidden) reload();
+      else document.addEventListener('visibilitychange', () => document.hidden && reload());
+    });
     navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(() => {});
   }
   S.lastRefresh = Math.max(0, ...S.feeds.map(f => f.lastFetched || 0));
