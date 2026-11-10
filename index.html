@@ -594,7 +594,8 @@ body.dragging #drop{display:grid}
 </dialog>
 
 <datalist id="folders"></datalist>
-<input type="file" id="file-opml" accept=".opml,.xml,.csv,text/xml,application/xml,text/x-opml,text/csv,text/comma-separated-values" hidden>
+<!-- no accept=: iOS greys out .opml files (it has no type for them); the importer checks the contents -->
+<input type="file" id="file-opml" hidden>
 <div id="toast" role="status" aria-live="polite"></div>
 <div id="drop">Drop an OPML file (Feedly, Overcast…) or YouTube subscriptions.csv to import</div>
 
