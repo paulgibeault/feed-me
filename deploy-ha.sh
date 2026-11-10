@@ -11,6 +11,12 @@ VERSION=$(date +%Y.%m.%d-%H%M%S)
 STAGE=$(mktemp -d)
 trap 'rm -rf "$STAGE"' EXIT
 
+# Refuse to ship a script that doesn't parse: the page would show only its static header (2026-11-09).
+python3 -c 's=open("index.html").read(); open("'"$STAGE"'/app.js","w").write(s[s.rindex("<script>")+8:s.rindex("</script>")])'
+node --check "$STAGE/app.js" || { echo "index.html: the app script has a syntax error; not deploying" >&2; exit 1; }
+node --check sw.js
+rm "$STAGE/app.js"
+
 mkdir -p "$STAGE/feed-me"
 cp index.html sw.js manifest.webmanifest icon.svg icon-180.png icon-192.png icon-512.png icon-maskable-512.png "$STAGE/feed-me/"
 sed -i '' "s/const VERSION = 'dev'/const VERSION = '$VERSION'/" "$STAGE/feed-me/sw.js"

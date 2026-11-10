@@ -1315,7 +1315,7 @@ function syncTvUI() {
   const el = $('#s-tv'); if (!el) return;
   el.innerHTML = !tvHosted()
     ? `<p class="hint">Open Feed Me from Home Assistant (<code>/local/feed-me/</code>) to send videos to the Family Room TV.</p>`
-    : TV.auth
+    : (TV.auth
       ? `<div class="setrow"><span>Connected to Home Assistant</span><button class="btn" id="s-ha-out">Disconnect</button></div>`
       : `<div class="setrow"><span>Home Assistant</span><button class="btn primary" id="s-ha-in">Connect</button></div>`)
     + `<p class="hint">A video's <b>Play on TV</b> plays it on the Family Room TV, then the unread videos after it in the list, each when the one before ends.</p>`;
