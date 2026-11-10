@@ -246,6 +246,12 @@ body.has-mini #toast{bottom:calc(var(--mini) + 14px)}
 #mini .iconbtn small{position:absolute;font-size:8px;font-weight:700;top:50%;left:50%;transform:translate(-50%,-38%)}
 #mini .iconbtn.skip .ic{width:24px;height:24px}
 #mini .speed{font-size:13px;font-weight:600;min-width:44px;height:36px;border-radius:9px;font-variant-numeric:tabular-nums;color:var(--muted)}
+#mini-next{display:none}
+.mini-tv #mini-next{display:grid}
+.mini-tv #mini-back,.mini-tv #mini-fwd,.mini-tv #mini-speed{display:none}
+.mini-tv #mini-seek{pointer-events:none}
+.tvrow{display:flex;align-items:center;gap:12px;margin:-.6em 0 1.6em;font-family:var(--ui);flex-wrap:wrap}
+.tvrow .hint{font-size:13px}
 #mini-seek{-webkit-appearance:none;appearance:none;position:absolute;left:0;right:0;top:-6px;width:100%;height:12px;margin:0;background:transparent;cursor:pointer;--p:0%}
 #mini-seek::-webkit-slider-runnable-track{height:3px;background:linear-gradient(var(--accent),var(--accent)) 0/var(--p) 100% no-repeat,var(--border)}
 #mini-seek::-moz-range-track{height:3px;background:linear-gradient(var(--accent),var(--accent)) 0/var(--p) 100% no-repeat,var(--border)}
@@ -467,6 +473,7 @@ body.dragging #drop{display:grid}
     <button class="iconbtn big" id="mini-play" aria-label="Play"></button>
     <button class="iconbtn skip" id="mini-fwd" title="Forward 30 seconds" aria-label="Forward 30 seconds"></button>
     <button class="speed" id="mini-speed" title="Playback speed">1×</button>
+    <button class="iconbtn" id="mini-next" title="Next video on the TV" aria-label="Next video on the TV"></button>
     <button class="iconbtn" id="mini-close" data-ic="x" title="Close player" aria-label="Close player"></button>
   </div>
 </div>
@@ -545,6 +552,9 @@ body.dragging #drop{display:grid}
       <button class="btn" id="s-import" data-ic="upload">Import…</button>
       <button class="btn" id="s-export" data-ic="download">Export OPML</button>
     </div>
+    <p class="hint">Import takes an OPML file (Feedly, Overcast, any reader) or YouTube's <code>subscriptions.csv</code> from Google Takeout. For podcasts, export from <b>overcast.fm/account</b>: the OPML with all data also brings over which episodes you've played and where you left off.</p>
+    <div class="sect">Family Room TV</div>
+    <div id="s-tv"></div>
     <div class="sect">Network</div>
     <div class="field">
       <label for="s-proxies">CORS proxies</label>
@@ -586,7 +596,7 @@ body.dragging #drop{display:grid}
 <datalist id="folders"></datalist>
 <input type="file" id="file-opml" accept=".opml,.xml,.csv,text/xml,application/xml,text/x-opml,text/csv,text/comma-separated-values" hidden>
 <div id="toast" role="status" aria-live="polite"></div>
-<div id="drop">Drop an OPML file or YouTube subscriptions.csv to import</div>
+<div id="drop">Drop an OPML file (Feedly, Overcast…) or YouTube subscriptions.csv to import</div>
 
 <script>
 'use strict';
@@ -661,6 +671,8 @@ const ICONS = {
   folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
   check: '<path d="M20 6 9 17l-5-5"/>',
   play: '<path d="M7 4.5v15l12.5-7.5z"/>',
+  tv: '<rect x="2.5" y="4.5" width="19" height="13" rx="2"/><path d="M8 21h8M12 17.5V21"/>',
+  next: '<path d="M5 4.5v15l11-7.5z"/><rect x="17" y="4.5" width="2.5" height="15" rx="1"/>',
   pause: '<rect x="6" y="4.5" width="4" height="15" rx="1"/><rect x="14" y="4.5" width="4" height="15" rx="1"/>',
   headphones: '<path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/>',
   rew: '<path d="M3 12a9 9 0 1 0 2.64-6.36L3 8"/><path d="M3 3v5h5"/>',
@@ -1031,17 +1043,19 @@ function playerInit() {
   addEventListener('pagehide', persist);
   document.addEventListener('visibilitychange', () => { if (document.hidden) persist(); });
 
-  $('#mini-play').onclick = () => togglePlay(P.id);
+  $('#mini-play').onclick = () => tvShowing() ? tvPlayPause() : togglePlay(P.id);
+  $('#mini-next').innerHTML = ic('next', 'fill');
+  $('#mini-next').onclick = tvNext;
   $('#mini-back').onclick = () => skip(-15);
   $('#mini-fwd').onclick = () => skip(30);
   $('#mini-speed').onclick = () => {
     const sp = SPEEDS[(SPEEDS.indexOf(S.settings.speed || 1) + 1) % SPEEDS.length];
     S.settings.speed = sp; saveSettings(); au.playbackRate = au.defaultPlaybackRate = sp; updateMini();
   };
-  $('#mini-close').onclick = () => { au.pause(); savePos(); P.id = null; au.removeAttribute('src'); au.load(); S.settings.playing = null; saveSettings(); updateMini(); updateEpisodeUI(); };
+  $('#mini-close').onclick = () => { if (tvShowing()) return tvStop(); au.pause(); savePos(); P.id = null; au.removeAttribute('src'); au.load(); S.settings.playing = null; saveSettings(); updateMini(); updateEpisodeUI(); };
   $('#mini-open').onclick = () => {
-    const a = S.articles.get(P.id); if (!a) return;
-    if (!S.list.includes(a.id)) setView(a.feedId && S.feedMap.has(a.feedId) ? { type: 'feed', id: a.feedId } : { type: 'audio' });
+    const a = S.articles.get(tvShowing() ? TV.q.ids[Math.max(0, tvIndex())] : P.id); if (!a) return;
+    if (!S.list.includes(a.id)) setView(a.feedId && S.feedMap.has(a.feedId) ? { type: 'feed', id: a.feedId } : { type: a.video ? 'video' : 'audio' });
     selectArticle(a.id);
   };
   const seek = $('#mini-seek');
@@ -1099,6 +1113,7 @@ function finishEpisode() {
 }
 // progress readouts: mini player, reader episode header, lock screen
 function tick() {
+  if (tvShowing()) return;
   const au = P.el, d = au.duration, t = au.currentTime;
   const known = isFinite(d) && d > 0;
   const seek = $('#mini-seek');
@@ -1112,8 +1127,10 @@ function tick() {
   }
 }
 function updateMini() {
-  const a = S.articles.get(P.id);
-  document.body.classList.toggle('has-mini', !!a);
+  const a = S.articles.get(P.id), tv = tvShowing();
+  document.body.classList.toggle('has-mini', !!a || tv);
+  document.body.classList.toggle('mini-tv', tv);
+  if (tv) return updateTvMini();
   if (!a) return;
   $('#mini-art').src = a.image || '';
   $('#mini-title').textContent = a.title;
@@ -1157,6 +1174,156 @@ function linkTimestamps(root, dur) {
   }
 }
 
+/* ---------- Family Room TV ----------
+   Served from Home Assistant (/local/feed-me/), Feed Me can hand videos to the Apple TV through home-view's
+   scripts: script.feedme_tv_queue (home-view ha/feedme.yaml) plays each one with script.watchlist_play and starts
+   the next when it ends, all inside HA, so a locked phone doesn't stop it. Progress comes back in
+   input_text.watchlist_play_status as { ref: "fm:<article id>", step }. */
+const TV = {
+  tv: 'media_player.family_room_tv', script: 'script.feedme_tv_queue', status: 'input_text.watchlist_play_status',
+  auth: null, q: null, st: null, on: false, media: null, timer: 0, said: '',
+};
+const tvHosted = () => location.pathname.startsWith('/local/');
+const haClientId = () => location.origin + '/';
+function haSave(d) { TV.auth = d; d ? localStorage.setItem('feedme.ha', JSON.stringify(d)) : localStorage.removeItem('feedme.ha'); }
+function haLoad() {
+  try { TV.auth = JSON.parse(localStorage.getItem('feedme.ha') || 'null'); } catch { TV.auth = null; }
+  // Same origin as Home Assistant: reuse a sign-in the hub (hv-auth) or HA's own frontend (hassTokens) already has.
+  if (!TV.auth && tvHosted()) for (const k of ['hv-auth', 'hassTokens']) {
+    try {
+      const t = JSON.parse(localStorage.getItem(k) || 'null');
+      if (t?.refresh_token && t.hassUrl && new URL(t.hassUrl).origin === location.origin) { haSave({ access_token: t.access_token, refresh_token: t.refresh_token, expires: t.expires || 0, clientId: t.clientId || haClientId(), adopted: k }); break; }
+    } catch {}
+  }
+  try { TV.q = JSON.parse(localStorage.getItem('feedme.tv') || 'null'); } catch { TV.q = null; }
+}
+function haLogin() {
+  try { sessionStorage.setItem('feedme.resume', JSON.stringify({ sel: S.selectedId, reading: document.body.classList.contains('reading'), rs: $('#rscroll').scrollTop })); } catch {}
+  flush(); savePlace();
+  location.href = `/auth/authorize?response_type=code&client_id=${encodeURIComponent(haClientId())}`
+    + `&redirect_uri=${encodeURIComponent(location.origin + location.pathname + '?auth_callback=1')}&state=feedme`;
+}
+async function haTokenRequest(body) {
+  const r = await fetch('/auth/token', { method: 'POST', body: new URLSearchParams(body) });
+  if (r.status === 400 || r.status === 403) { haSave(null); throw new Error('Home Assistant sign-in expired. Connect again in Settings.'); }
+  if (!r.ok) throw new Error(`Home Assistant answered ${r.status}`);
+  const t = await r.json();
+  return { access_token: t.access_token, refresh_token: t.refresh_token ?? body.refresh_token, expires: Date.now() + t.expires_in * 1000 };
+}
+// Back from HA's sign-in page with ?auth_callback=1&code=…
+async function haCallback() {
+  const q = new URLSearchParams(location.search);
+  if (!q.has('auth_callback')) return;
+  history.replaceState(history.state, '', location.pathname);
+  if (!q.get('code')) return toast('Home Assistant sign-in was cancelled');
+  try { haSave({ ...await haTokenRequest({ grant_type: 'authorization_code', code: q.get('code'), client_id: haClientId() }), clientId: haClientId() }); toast('Connected to Home Assistant'); syncTvUI(); }
+  catch (e) { toast(e.message); }
+}
+async function haToken(force = false) {
+  const d = TV.auth; if (!d) throw new Error('Not connected to Home Assistant');
+  if (force || Date.now() > (d.expires || 0) - 60e3) haSave({ ...d, ...await haTokenRequest({ grant_type: 'refresh_token', refresh_token: d.refresh_token, client_id: d.clientId || haClientId() }) });
+  return TV.auth.access_token;
+}
+async function ha(path, body) {
+  for (let i = 0; ; i++) {
+    const r = await fetch(path, { method: body ? 'POST' : 'GET', cache: 'no-store', headers: { Authorization: 'Bearer ' + await haToken(i > 0), ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
+    if (r.status === 401 && i === 0) continue;
+    if (r.status === 404 && path.startsWith('/api/states/')) return null;
+    if (!r.ok) throw new Error(`Home Assistant answered ${r.status}`);
+    return r.json();
+  }
+}
+// This video, then the unread videos after it in the list as it's shown.
+function tvQueueFrom(id) {
+  const ids = [id];
+  for (const x of S.list.slice(S.list.indexOf(id) + 1)) {
+    const a = S.articles.get(x);
+    if (a?.video && !a.read && !isShort(a)) ids.push(x);
+    if (ids.length >= 25) break;
+  }
+  return ids;
+}
+async function playOnTv(ids) {
+  if (!tvHosted()) return toast('Open Feed Me from Home Assistant to use the TV');
+  if (!TV.auth) return toast('Connect Feed Me to Home Assistant first', 'Connect', haLogin);
+  ids = ids.filter(id => S.articles.get(id)?.video);
+  if (!ids.length) return;
+  const videos = ids.map(id => { const a = S.articles.get(id); return { id: a.video, ref: 'fm:' + a.id, title: a.title.slice(0, 120) }; });
+  try {
+    if (!await ha('/api/states/' + TV.script)) throw new Error('Home Assistant is missing script.feedme_tv_queue (home-view: scripts/ha-apply.sh ha/feedme.yaml)');
+    await ha('/api/services/script/turn_on', { entity_id: TV.script, variables: { videos } });
+  } catch (e) { return toast(e.message); }
+  TV.q = { ids, at: Date.now() }; TV.said = ''; TV.st = null; TV.on = true;
+  localStorage.setItem('feedme.tv', JSON.stringify(TV.q));
+  toast(ids.length > 1 ? `Sending to the TV, then ${ids.length - 1} more from this list` : 'Sending to the TV');
+  updateMini(); tvPoll();
+}
+const TV_STEPS = {
+  reconnecting: 'Reconnecting to the Apple TV…', waking: 'Turning on the TV…', opening: 'Opening YouTube…', waiting: 'Opening YouTube…',
+  starting: 'Starting…', selecting: 'Pressing Play…', retrying: 'Not playing yet · trying again…', rescuing: 'Last try…',
+  stuck: "Didn't start: check the TV", 'no-tv': "Can't reach the Apple TV", 'tv-off': 'The TV turned off', other: 'Something else started',
+  'open-only': 'Opened YouTube',
+};
+const TV_ENDS = { 'tv-off': 'The TV turned off', 'other-app': 'Another app took over the TV', switched: 'Something else is playing on the TV', 'left-paused': 'Paused on the TV for hours' };
+// The article now on the TV (index into TV.q.ids), or -1.
+function tvIndex() { const r = TV.st?.ref; return TV.q && typeof r === 'string' && r.startsWith('fm:') ? TV.q.ids.indexOf(r.slice(3)) : -1; }
+async function tvPoll() {
+  clearTimeout(TV.timer);
+  if (!TV.q || !TV.auth || document.hidden) return;
+  try {
+    const [sc, st, md] = await Promise.all([ha('/api/states/' + TV.script), ha('/api/states/' + TV.status), ha('/api/states/' + TV.tv)]);
+    try { TV.st = JSON.parse(st?.state || '{}'); } catch { TV.st = {}; }
+    TV.media = md; TV.on = sc?.state === 'on';
+  } catch (e) { TV.timer = setTimeout(tvPoll, 10000); return; }
+  const k = tvIndex(), step = TV.st.step;
+  // What has played gets marked read: everything before the current one, and the current one once it plays.
+  if (k >= 0) {
+    const upto = step === 'playing' || step === 'q-end' ? k : k - 1;
+    let changed = false;
+    for (const id of TV.q.ids.slice(0, upto + 1)) { const a = S.articles.get(id); if (a && !a.read) { a.read = true; markDirty(a); updateItem(a); changed = true; } }
+    if (changed) scheduleNavOnly();
+  }
+  if (!TV.on && Date.now() - TV.q.at > 10000) {
+    const msg = step === 'q-end' ? (TV_ENDS[TV.st.why] || '') : k >= 0 && TV_STEPS[step] && step !== 'playing' ? TV_STEPS[step] : '';
+    if (msg && !document.hidden) toast(msg);
+    TV.q = null; localStorage.removeItem('feedme.tv'); updateMini(); return;
+  }
+  updateMini();
+  TV.timer = setTimeout(tvPoll, 3000);
+}
+async function tvStop() {
+  const q = TV.q; TV.q = null; localStorage.removeItem('feedme.tv'); updateMini();
+  if (q) try { await ha('/api/services/script/turn_off', { entity_id: TV.script }); toast('Stopped the list. The TV keeps playing.'); } catch (e) { toast(e.message); }
+}
+function tvNext() { const k = tvIndex(); if (!TV.q) return; const rest = TV.q.ids.slice(k + 1); rest.length ? playOnTv(rest) : toast('That was the last video in the list'); }
+function tvPlayPause() { ha('/api/services/media_player/media_play_pause', { entity_id: TV.tv }).then(() => setTimeout(tvPoll, 700)).catch(e => toast(e.message)); }
+const tvShowing = () => !!TV.q && !playing();
+function updateTvMini() {
+  const k = tvIndex(), a = S.articles.get(TV.q.ids[Math.max(0, k)]), step = k >= 0 ? TV.st.step : 'starting';
+  const more = TV.q.ids.length - Math.max(0, k) - 1, m = TV.media?.attributes || {};
+  $('#mini-art').src = a?.image || '';
+  $('#mini-title').textContent = a?.title || 'Family Room TV';
+  const on = TV.media?.state === 'playing';
+  $('#mini-sub').textContent = (step === 'playing' || step === 'q-end' ? `On the TV${TV.media?.state === 'paused' ? ' · paused' : ''}` : TV_STEPS[step] || 'Sending to the TV…') + (more > 0 ? ` · ${more} more after this` : '');
+  $('#mini-play').innerHTML = ic(on ? 'pause' : 'play', 'fill');
+  $('#mini-play').setAttribute('aria-label', on ? 'Pause the TV' : 'Play on the TV'); $('#mini-play').title = on ? 'Pause the TV' : 'Play on the TV';
+  $('#mini-next').disabled = more <= 0;
+  const d = m.media_duration, p = typeof m.media_position === 'number' ? m.media_position + (on ? (Date.now() - Date.parse(m.media_position_updated_at)) / 1000 : 0) : 0;
+  $('#mini-seek').style.setProperty('--p', d && step === 'playing' ? Math.min(100, p / d * 100) + '%' : '0%');
+}
+function syncTvUI() {
+  const el = $('#s-tv'); if (!el) return;
+  el.innerHTML = !tvHosted()
+    ? `<p class="hint">Open Feed Me from Home Assistant (<code>/local/feed-me/</code>) to send videos to the Family Room TV.</p>`
+    : TV.auth
+      ? `<div class="setrow"><span>Connected to Home Assistant</span><button class="btn" id="s-ha-out">Disconnect</button></div>`
+      : `<div class="setrow"><span>Home Assistant</span><button class="btn primary" id="s-ha-in">Connect</button></div>`)
+    + `<p class="hint">A video's <b>Play on TV</b> plays it on the Family Room TV, then the unread videos after it in the list, each when the one before ends.</p>`;
+  const i = $('#s-ha-in'), o = $('#s-ha-out');
+  if (i) i.onclick = haLogin;
+  if (o) o.onclick = () => { const d = TV.auth; haSave(null); if (d?.refresh_token && !d.adopted) fetch('/auth/revoke', { method: 'POST', body: new URLSearchParams({ token: d.refresh_token }) }).catch(() => {}); syncTvUI(); };
+}
+
 /* ---------- feeds & articles ---------- */
 function mergeItems(feed, items) {
   const now = Date.now(); let added = 0;
@@ -1186,6 +1353,7 @@ function mergeItems(feed, items) {
       image: it.image || s.image || '', read: false, starred: false, added: now, lastSeen: now,
       video: it.video || '', audio: it.audio || '', dur: it.dur || 0,
     };
+    if (a.audio) applyMark(a);
     S.articles.set(id, a); markDirty(a); added++;
   }
   return added;
@@ -1341,24 +1509,56 @@ function removeFeed(id) {
 }
 
 /* ---------- OPML ---------- */
+// Overcast (overcast.fm/account → export): podcasts sit under a "feeds" outline, and the "All data" export nests each
+// podcast's episodes with played / progress / userDeleted. Its unsubscribed podcasts (no subscribed="1") are skipped,
+// and what was played comes along: it's remembered by enclosure URL and applied as episodes arrive.
+const MARKS_KEY = 'feedme.podmarks';
+const loadMarks = () => { try { return JSON.parse(localStorage.getItem(MARKS_KEY) || '{}'); } catch { return {}; } };
+let podMarks = null;
+const markKey = u => (u || '').replace(/^https?:\/\//, '').split('?')[0];
+function applyMark(a) {
+  if (!a.audio) return false;
+  podMarks ||= loadMarks();
+  const m = podMarks[markKey(a.audio)]; if (!m) return false;
+  if (m.p) { if (!a.done) { a.done = true; a.read = true; a.pos = 0; return true; } }
+  else if (m.d) { if (!a.read) { a.read = true; return true; } }
+  else if (m.pos && !a.pos) { a.pos = m.pos; return true; }
+  return false;
+}
 function importOPML(text) {
   const doc = new DOMParser().parseFromString(text, 'application/xml');
   if (doc.querySelector('parsererror') || !doc.querySelector('body')) throw new Error("That doesn't look like an OPML file");
-  let added = 0;
+  const overcast = !!doc.querySelector('outline[overcastId]') || /overcast/i.test(doc.querySelector('head > title')?.textContent || '');
+  const subsMarked = overcast && !!doc.querySelector('outline[subscribed]');
+  let added = 0, marks = 0;
+  const since = Date.now() - 400 * 864e5;
+  podMarks ||= loadMarks();
   const walk = (el, folder) => {
     for (const o of el.children) {
       if (o.localName !== 'outline') continue;
       const xml = o.getAttribute('xmlUrl') || o.getAttribute('xmlurl');
       const name = (o.getAttribute('title') || o.getAttribute('text') || '').trim();
       if (xml) {
+        if (overcast) for (const e of o.querySelectorAll('outline[type="podcast-episode"]')) {
+          const u = e.getAttribute('enclosureUrl'), at = Date.parse(e.getAttribute('pubDate') || '') || 0;
+          if (!u || at < since) continue;
+          const m = { p: e.getAttribute('played') === '1' ? 1 : 0, d: e.getAttribute('userDeleted') === '1' ? 1 : 0, pos: Math.floor(+e.getAttribute('progress') || 0) };
+          if (m.p || m.d || m.pos) { podMarks[markKey(u)] = m; marks++; }
+        }
+        if (subsMarked && o.getAttribute('subscribed') !== '1') continue;
         if (S.feeds.some(f => f.url === xml)) continue;
-        S.feeds.push({ id: hash(xml), url: xml, title: name || host(xml), siteUrl: o.getAttribute('htmlUrl') || '', folder: folder || '', error: '' });
+        S.feeds.push({ id: hash(xml), url: xml, title: name || host(xml), siteUrl: o.getAttribute('htmlUrl') || '', folder: overcast ? 'Podcasts' : folder || '', error: '' });
         added++;
-      } else walk(o, name || folder);
+      } else walk(o, overcast ? '' : name || folder);
     }
   };
   walk(doc.querySelector('body'), '');
   saveFeeds();
+  if (marks) {
+    try { localStorage.setItem(MARKS_KEY, JSON.stringify(podMarks)); } catch {}
+    for (const a of S.articles.values()) if (applyMark(a)) { markDirty(a); }
+  }
+  importOPML.last = { overcast, marks };
   return added;
 }
 function exportOPML() {
@@ -1408,7 +1608,8 @@ function handleOpmlText(text) {
   try {
     const n = /^\uFEFF?\s*"?channel\s*id"?\s*,/i.test(text) ? importYouTubeCSV(text) : importOPML(text);
     render();
-    toast(n ? `Imported ${n} feed${n === 1 ? '' : 's'}` : 'No new feeds in that file');
+    const oc = importOPML.last?.overcast; importOPML.last = null;
+    toast(n ? `Imported ${n} ${oc ? 'podcast' : 'feed'}${n === 1 ? '' : 's'}${oc ? ' from Overcast' : ''}` : `No new ${oc ? 'podcasts' : 'feeds'} in that file`);
     if (n) refreshAll(S.feeds.filter(f => !f.lastFetched), { quiet: true });
   } catch (e) { toast(e.message); }
 }
@@ -1758,7 +1959,7 @@ function renderReader() {
     <a class="kicker" href="${esc(f?.siteUrl || a.link)}" target="_blank" rel="noopener">${favicon(f)} ${esc(f?.title || '')}</a>
     <h1><a href="${esc(a.link)}" target="_blank" rel="noopener">${esc(a.title)}</a></h1>
     <div class="byline">${a.author ? `<span>${esc(a.author)}</span>` : ''}<span title="${esc(fullDate(a.date))}">${esc(shortDate(a.date))}</span>${aud ? (a.dur ? `<span>${fmtDur(a.dur)}</span>` : '') : words && !vid ? `<span>${mins} min read</span>` : ''}</div>
-    ${player}${aud ? `<div class="episode">${a.image ? `<img class="ep-art" src="${esc(a.image)}" alt="" referrerpolicy="no-referrer">` : ''}<div class="ep-ctl"><button class="btn primary" data-act="play"></button><span class="ep-time"></span><div class="ep-bar"><i></i></div></div></div>` : ''}${heroNeeded ? `<figure class="hero"><img src="${esc(a.image)}" alt="" referrerpolicy="no-referrer"></figure>` : ''}
+    ${player}${vid && tvHosted() ? tvRow(a) : ''}${aud ? `<div class="episode">${a.image ? `<img class="ep-art" src="${esc(a.image)}" alt="" referrerpolicy="no-referrer">` : ''}<div class="ep-ctl"><button class="btn primary" data-act="play"></button><span class="ep-time"></span><div class="ep-bar"><i></i></div></div></div>` : ''}${heroNeeded ? `<figure class="hero"><img src="${esc(a.image)}" alt="" referrerpolicy="no-referrer"></figure>` : ''}
     ${thin ? `<div class="notice">${ic('doc')}<span>This feed only includes a preview.</span><button class="btn" data-act="full">Load full article</button></div>` : ''}
     ${showFull ? `<div class="notice">${ic('doc')}<span>Showing text extracted from the original page.</span><button class="btn" data-act="full">Show feed version</button></div>` : ''}
     <div class="content">${content || `<p>${esc(a.text)}</p>`}</div>
@@ -1771,6 +1972,10 @@ function renderReader() {
   updateReaderBar();
 }
 
+function tvRow(a) {
+  const n = tvQueueFrom(a.id).length - 1;
+  return `<div class="tvrow"><button class="btn" data-act="tv">${ic('tv')}Play on TV</button><span class="hint">${n ? `then ${n} more unread video${n === 1 ? '' : 's'} from this list` : 'on the Family Room TV'}</span></div>`;
+}
 function updateReaderBar() {
   const a = S.articles.get(S.selectedId); if (!a) return;
   const rb = $('#btn-read'), sb = $('#btn-star'), fb = $('#btn-full');
@@ -2087,6 +2292,7 @@ function syncSettingsUI() {
   $('#fs-val').textContent = s.fontSize + 'px';
   $('#s-version').textContent = 'Version ' + $('meta[name=feedme-version]').content + (matchMedia('(display-mode: standalone)').matches ? ' · installed app' : ' · browser');
   $('#s-proxies').value = s.proxies.join('\n');
+  syncTvUI();
 }
 function setSetting(k, v) {
   S.settings[k] = v; saveSettings(); applyTheme(); syncSettingsUI();
@@ -2159,6 +2365,7 @@ function bind() {
     if (b.dataset.act === 'full') toggleFull();
     if (b.dataset.act === 'next') selectArticle(b.dataset.id);
     if (b.dataset.act === 'play') togglePlay(S.selectedId);
+    if (b.dataset.act === 'tv') playOnTv(tvQueueFrom(S.selectedId));
     if (b.dataset.act === 'seek') playEpisode(S.selectedId, { at: +b.dataset.t });
   });
   const rs = $('#rscroll');
@@ -2482,7 +2689,10 @@ async function init() {
   saveFeeds();
   if (S.view.type === 'feed' && !S.feedMap.has(S.view.id)) S.view = { type: 'all' };
   if (S.view.type === 'folder' && !S.feeds.some(f => f.folder === S.view.name)) S.view = { type: 'all' };
+  haLoad(); await haCallback();
   bind(); playerInit();
+  if (TV.q) tvPoll();
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && TV.q) tvPoll(); });
   const place = loadPlace();
   let resume; try { resume = JSON.parse(sessionStorage.getItem('feedme.resume') || 'null'); sessionStorage.removeItem('feedme.resume'); } catch {}
   if (resume?.sel && S.articles.has(resume.sel)) { S.selectedId = resume.sel; S.sticky.add(resume.sel); }

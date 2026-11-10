@@ -37,7 +37,7 @@ The NGINX SSL proxy add-on gets two extras from `nginx/`. They take effect only 
 - **Folder redirect:** HA's `/local/` answers 403 for a bare folder, so `/local/feed-me/` redirects to `index.html`.
 - **Private feed proxy:** `/local/feed-me/proxy/<scheme>/<host>/<path>`. It follows redirects itself, sends no cookies or auth upstream, and refuses IP addresses, ports, `.local`/LAN names and HA's internal `*.hass.io` names. Responses always come back as sandboxed `text/plain`: they're served from HA's own origin, where the Home dashboard keeps its token.
 
-## Features## Features
+## Features
 
 - Three panes on desktop, a drawer on tablet, and a slide-over reader on phone (the back gesture works)
 - Folders, unread counts, Last 24 hours, Starred, search, unread/all filter
@@ -51,6 +51,8 @@ The NGINX SSL proxy add-on gets two extras from `nginx/`. They take effect only 
 - **Find YouTube channels** (Add → YouTube…, or the bar at the top of Videos): search by name or topic; **Suggested for you** ranks channels YouTube recommends beside your channels' videos (up to 12 channels, cached 3 days, × hides one); a channel's view has **More like this**. No Google account or API key
 - **Substack**: paste a publication or a post. Paste a `substack.com/@name` profile (yours works) to tick from its publications and the newsletters it subscribes to (when the profile shows them); they go in a Substack folder
 - **Podcasts**: paste a podcast feed or an Apple Podcasts link (Spotify has no public feeds). Episodes play in a mini player that stays put while you browse: 15s back / 30s forward, 0.8–2× speed, lock-screen and headphone controls, and timestamps in show notes jump to that point. Each episode remembers where you stopped and is marked read when it finishes. New subscriptions bring in the last month of episodes (at least the latest three), not the whole back catalogue. `p` plays/pauses
+- **Overcast import**: export from overcast.fm/account and import the OPML (Settings → Import…). Your subscribed podcasts land in a Podcasts folder (unsubscribed ones in the file are skipped), and the "all data" export also carries over which episodes you've played, deleted, or are partway through.
+- **Play on TV** (when served from Home Assistant): a video's *Play on TV* plays it on the Family Room TV, then the unread videos after it in the list, each when the one before ends. Connect once in Settings → Family Room TV (it reuses the hub's or HA's sign-in when it can). The queue runs inside HA (`script.feedme_tv_queue`, in home-view's `ha/feedme.yaml`, built on its `script.watchlist_play`), so it keeps going with the phone locked. The bottom bar shows what's on the TV, with play/pause, next and stop (stop leaves the TV playing).
 - Videos and Podcasts views appear in the sidebar (and as phone chips) once you follow any
 - OPML import (file picker, drag-and-drop, or opening `.opml` files with the installed app) and export
 - YouTube subscriptions import: in Google Takeout pick only *YouTube and YouTube Music → subscriptions*, then import the `subscriptions.csv` it contains (channels go in a YouTube folder)
