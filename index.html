@@ -477,6 +477,9 @@ body.dragging #drop{display:grid}
     <button class="iconbtn" id="mini-close" data-ic="x" title="Close player" aria-label="Close player"></button>
   </div>
 </div>
+<!-- the episode player lives in the page: iOS only makes a media element that's in the document the
+     "Now Playing" app (lock screen controls, AirPods taps); a detached new Audio() plays but never gets them -->
+<audio id="player" preload="metadata" playsinline></audio>
 
 <dialog id="dlg-add">
   <form method="dialog" id="add-form">
@@ -1012,7 +1015,7 @@ function sanitize(html, base) {
 }
 
 /* ---------- podcast player ---------- */
-const P = { el: null, id: null, pending: 0, lastSave: 0 };
+const P = { el: null, id: null, pending: 0, lastSave: 0, lastPlayed: 0 };
 const SPEEDS = [1, 1.25, 1.5, 1.75, 2, 0.8];
 const fmtTime = s => { s = Math.max(0, Math.floor(s || 0)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = String(s % 60).padStart(2, '0'); return h ? `${h}:${String(m).padStart(2, '0')}:${x}` : `${m}:${x}`; };
 const fmtDur = s => s >= 3600 ? `${Math.floor(s / 3600)} hr ${Math.round(s % 3600 / 60)} min` : `${Math.max(1, Math.round(s / 60))} min`;
@@ -1026,8 +1029,9 @@ function epLeft(a) {
 const playing = () => P.el && !P.el.paused;
 
 function playerInit() {
-  const au = P.el = new Audio();
-  au.preload = 'metadata';
+  const au = P.el = $('#player');
+  // a podcast, not a sound effect: keeps playing with the silent switch on and in the background
+  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}
   $('#mini-back').innerHTML = ic('rew') + '<small>15</small>';
   $('#mini-fwd').innerHTML = ic('fwd') + '<small>30</small>';
   au.addEventListener('loadedmetadata', () => {
@@ -1037,7 +1041,7 @@ function playerInit() {
     tick();
   });
   au.addEventListener('timeupdate', () => { tick(); if (Date.now() - P.lastSave > 5000) savePos(); });
-  for (const ev of ['play', 'pause']) au.addEventListener(ev, () => { if (ev === 'pause') { savePos(); flush(); } updateMini(); updateEpisodeUI(); });
+  for (const ev of ['play', 'pause']) au.addEventListener(ev, () => { P.lastPlayed = Date.now(); if (ev === 'pause') { savePos(); flush(); } updateMini(); updateEpisodeUI(); });
   au.addEventListener('ended', finishEpisode);
   au.addEventListener('error', () => { if (au.src && P.id) toast("Couldn't play this episode"); updateMini(); });
   const persist = () => { savePos(); flush(); };
@@ -2709,7 +2713,8 @@ async function init() {
     // the app is out of sight, and coming back to the same spot (list position, open article, scroll)
     const hadSW = !!navigator.serviceWorker.controller;
     const reload = () => {
-      if (S.reloading || playing()) return;
+      // not while listening, nor soon after a pause: the reload would drop the lock screen / AirPods controls
+      if (S.reloading || playing() || Date.now() - P.lastPlayed < 30 * 60e3) return;
       S.reloading = true; flush(); savePlace();
       try { sessionStorage.setItem('feedme.resume', JSON.stringify({ sel: S.selectedId, reading: document.body.classList.contains('reading'), rs: $('#rscroll').scrollTop })); } catch {}
       location.reload();
