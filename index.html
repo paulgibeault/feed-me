@@ -1066,7 +1066,10 @@ function playerInit() {
   const seek = $('#mini-seek');
   seek.addEventListener('input', () => { if (isFinite(au.duration)) { au.currentTime = seek.value / 1000 * au.duration; tick(); } });
 
-  if ('mediaSession' in navigator) {
+  // Safari (all iPhone browsers): leave the remote controls to WebKit. Once a page sets any action handler, WebKit
+  // stops offering iOS the toggle play/pause command, the only one AirPods (and headphone remotes) send, so their
+  // taps were dropped. Without handlers WebKit drives the <audio> itself: play, pause, toggle, ±15 s skip, scrubbing.
+  if ('mediaSession' in navigator && !/Apple/.test(navigator.vendor)) {
     const set = (k, fn) => { try { navigator.mediaSession.setActionHandler(k, fn); } catch {} };
     set('play', () => au.play());
     set('pause', () => au.pause());
