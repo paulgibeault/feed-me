@@ -259,6 +259,70 @@ body.has-mini #toast{bottom:calc(var(--mini) + 14px)}
 #mini-seek::-moz-range-thumb{width:13px;height:13px;border-radius:50%;background:var(--accent);border:0;opacity:0}
 #mini:hover #mini-seek::-webkit-slider-thumb,#mini-seek:focus-visible::-webkit-slider-thumb{opacity:1}
 #mini:hover #mini-seek::-moz-range-thumb{opacity:1}
+/* full-screen player */
+#np{position:fixed;inset:0;z-index:40;background:var(--bg);overflow:hidden;transform:translateY(100%);visibility:hidden;transition:transform .32s cubic-bezier(.2,.8,.2,1),visibility 0s .32s;touch-action:manipulation;-webkit-user-select:none;user-select:none}
+#np.open{transform:none;visibility:visible;transition:transform .32s cubic-bezier(.2,.8,.2,1)}
+#np.dragging{transition:none}
+#np-bg{position:absolute;inset:-60px;width:calc(100% + 120px);height:calc(100% + 120px);object-fit:cover;filter:blur(50px) saturate(1.5);opacity:.32;pointer-events:none}
+#np-bg[src=""]{display:none}
+.np-in{position:relative;display:flex;flex-direction:column;height:100%;max-width:520px;margin:0 auto;padding:calc(var(--st) + 4px) 22px calc(var(--sb) + 12px)}
+.np-top{display:flex;align-items:center;justify-content:space-between;height:48px;touch-action:none;flex:none}
+.np-top .iconbtn{color:var(--text);width:44px;height:44px}
+.np-top .iconbtn .ic{width:24px;height:24px}
+.np-grab{width:40px;height:5px;border-radius:3px;background:var(--border)}
+.np-stage{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:10px 0 18px;container-type:size}
+.np-art{position:relative;width:min(100cqw,100cqh);height:min(100cqw,100cqh);border-radius:16px;overflow:hidden;background:var(--bg3);box-shadow:0 18px 50px rgba(0,0,0,.28);touch-action:none;display:grid;place-items:center;color:var(--faint)}
+.np-art img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.np-art img[src=""]{display:none}
+.np-art>.ic{width:30%;height:30%}
+.np-flash{position:absolute;top:50%;padding:12px 16px;border-radius:99px;background:rgba(0,0,0,.55);color:#fff;font:700 17px/1 var(--ui);font-variant-numeric:tabular-nums;transform:translateY(-50%);opacity:0;transition:opacity .35s;pointer-events:none}
+.np-flash.l{left:9%}.np-flash.r{right:9%}
+.np-flash.on{opacity:1;transition:none}
+.np-chaps{display:none;list-style:none;margin:0;padding:0;align-self:stretch;width:100%;overflow-y:auto;overscroll-behavior:contain;border-radius:14px;background:color-mix(in srgb,var(--card) 70%,transparent)}
+.np-stage.chaps .np-art{display:none}
+.np-stage.chaps .np-chaps{display:block}
+.np-chaps button{display:flex;gap:14px;width:100%;text-align:left;padding:13px 16px;font-size:15px;line-height:1.35;border-bottom:1px solid var(--border)}
+.np-chaps li:last-child button{border-bottom:0}
+.np-chaps button span{color:var(--muted);font-variant-numeric:tabular-nums;min-width:52px;flex:none}
+.np-chaps .cur button{color:var(--accent);font-weight:600}
+.np-chaps .cur button span{color:var(--accent)}
+.np-meta{display:flex;flex-direction:column;gap:3px;min-width:0;flex:none}
+.np-meta b{font-size:19px;line-height:1.25;letter-spacing:-.01em;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.np-meta span{font-size:15px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.np-scrub{position:relative;height:44px;margin:8px 0 0;touch-action:none;cursor:pointer;flex:none;outline:none}
+.np-track{position:absolute;left:0;right:0;top:19px;height:6px;border-radius:3px;background:var(--border)}
+.np-track>i{position:absolute;left:0;top:0;bottom:0;border-radius:3px;background:var(--accent);width:0}
+#np-ticks i{position:absolute;top:-3px;width:2px;height:12px;margin-left:-1px;border-radius:1px;background:var(--text);opacity:.35}
+.np-thumb{position:absolute;top:14px;left:0;width:16px;height:16px;margin-left:-8px;border-radius:50%;background:var(--accent);box-shadow:0 1px 4px rgba(0,0,0,.25);transition:transform .15s}
+.np-scrub.drag .np-thumb,.np-scrub:focus-visible .np-thumb{transform:scale(1.45)}
+.np-bubble{position:absolute;bottom:42px;left:0;transform:translateX(-50%);display:none;flex-direction:column;align-items:center;gap:2px;padding:7px 11px;border-radius:10px;background:var(--text);color:var(--bg);white-space:nowrap;pointer-events:none;max-width:80vw}
+.np-bubble b{font-size:17px;font-variant-numeric:tabular-nums}
+.np-bubble small{font-size:12px;opacity:.8;overflow:hidden;text-overflow:ellipsis;max-width:70vw}
+.np-bubble small:empty{display:none}
+.np-scrub.drag .np-bubble{display:flex}
+.np-times{display:flex;align-items:center;gap:12px;font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums;margin-top:-4px;flex:none}
+.np-times #np-chap{flex:1;min-width:0;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--text);font-weight:500}
+.np-ctl{display:flex;align-items:center;justify-content:center;gap:clamp(20px,9vw,44px);margin:14px 0 10px;flex:none}
+.np-skip{position:relative;width:64px;height:64px;display:grid;place-items:center;border-radius:50%;color:var(--text)}
+.np-skip .ic{width:42px;height:42px;stroke-width:1.6}
+.np-skip small{position:absolute;font-size:12px;font-weight:700;top:50%;left:50%;transform:translate(-50%,-40%)}
+.np-play{width:80px;height:80px;border-radius:50%;display:grid;place-items:center;background:var(--accent);color:#fff;box-shadow:0 8px 24px color-mix(in srgb,var(--accent) 40%,transparent)}
+.np-play .ic{width:34px;height:34px;fill:currentColor;stroke:none}
+.np-play .ic.play{margin-left:4px}
+.np-skip:active,.np-play:active,.np-adbtn:active{transform:scale(.94)}
+.np-ad{display:flex;justify-content:center;gap:10px;margin:4px 0 8px;flex:none}
+.np-adbtn{display:flex;align-items:center;gap:8px;height:48px;padding:0 22px;border-radius:99px;border:1px solid var(--border);background:var(--card);color:var(--text);font-size:15px;font-weight:600;box-shadow:var(--cshadow,none)}
+.np-adbtn .ic{width:20px;height:20px}
+.np-adbtn small{font-size:13px;font-weight:500;color:var(--muted);font-variant-numeric:tabular-nums}
+.np-undo{height:48px;padding:0 18px;border-radius:99px;background:var(--accent-soft);color:var(--accent);font-size:15px;font-weight:600;font-variant-numeric:tabular-nums}
+.np-undo[hidden]{display:none}
+.np-row{display:flex;justify-content:space-around;flex:none}
+.np-row button{display:flex;align-items:center;gap:6px;height:42px;padding:0 14px;border-radius:10px;font-size:14px;font-weight:600;color:var(--muted);font-variant-numeric:tabular-nums}
+.np-row button .ic{width:18px;height:18px}
+.np-row button.on{color:var(--accent)}
+.np-row button[hidden]{display:none}
+body.np-open #toast{bottom:auto!important;top:calc(var(--st) + 56px);transform:translate(-50%,-10px)}
+@media (max-height:640px){.np-ctl{margin:8px 0 4px}.np-play{width:66px;height:66px}.np-skip{width:56px;height:56px}.np-meta b{font-size:17px;-webkit-line-clamp:1}}
 .post .hero img{width:100%;border-radius:10px;display:block;max-height:60vh;object-fit:cover}
 .content{overflow-wrap:break-word}
 .content>:first-child{margin-top:0}
@@ -480,6 +544,41 @@ body.dragging #drop{display:grid}
 <!-- the episode player lives in the page: iOS only makes a media element that's in the document the
      "Now Playing" app (lock screen controls, AirPods taps); a detached new Audio() plays but never gets them -->
 <audio id="player" preload="metadata" playsinline></audio>
+<div id="np" role="dialog" aria-modal="true" aria-label="Now playing" inert>
+  <img id="np-bg" src="" alt="" referrerpolicy="no-referrer">
+  <div class="np-in">
+    <div class="np-top" id="np-top">
+      <button class="iconbtn" id="np-close" data-ic="down" title="Close (Esc)" aria-label="Close player"></button>
+      <span class="np-grab"></span>
+      <button class="iconbtn" id="np-notes" data-ic="doc" title="Show notes" aria-label="Show notes"></button>
+    </div>
+    <div class="np-stage" id="np-stage">
+      <div class="np-art" id="np-art"><img id="np-img" src="" alt="" referrerpolicy="no-referrer"><span class="np-flash l" id="np-flash-l"></span><span class="np-flash r" id="np-flash-r"></span></div>
+      <ol class="np-chaps" id="np-chaps"></ol>
+    </div>
+    <div class="np-meta"><b id="np-title"></b><span id="np-show"></span></div>
+    <div class="np-scrub" id="np-scrub" role="slider" tabindex="0" aria-label="Position" aria-valuemin="0">
+      <div class="np-track"><i id="np-fill"></i><span id="np-ticks"></span></div>
+      <span class="np-thumb" id="np-thumb"></span>
+      <span class="np-bubble"><b id="np-bt"></b><small id="np-bs"></small></span>
+    </div>
+    <div class="np-times"><span id="np-el">0:00</span><span id="np-chap"></span><span id="np-left"></span></div>
+    <div class="np-ctl">
+      <button class="np-skip" id="np-back" title="Back 15 seconds (←)" aria-label="Back 15 seconds"></button>
+      <button class="np-play" id="np-play" aria-label="Play"></button>
+      <button class="np-skip" id="np-fwd" title="Forward 30 seconds (→)" aria-label="Forward 30 seconds"></button>
+    </div>
+    <div class="np-ad">
+      <button class="np-adbtn" id="np-ad" title="Skip ahead 1 minute (a)"></button>
+      <button class="np-undo" id="np-undo" title="Go back to where you started skipping (z)" hidden>Undo</button>
+    </div>
+    <div class="np-row">
+      <button id="np-speed" title="Playback speed"></button>
+      <button id="np-sleep" title="Sleep timer"></button>
+      <button id="np-chapbtn" title="Chapters from the show notes"></button>
+    </div>
+  </div>
+</div>
 
 <dialog id="dlg-add">
   <form method="dialog" id="add-form">
@@ -681,6 +780,8 @@ const ICONS = {
   headphones: '<path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/>',
   rew: '<path d="M3 12a9 9 0 1 0 2.64-6.36L3 8"/><path d="M3 3v5h5"/>',
   fwd: '<path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/>',
+  moon: '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>',
+  skipad: '<path d="M4 5v14l9-7z"/><path d="M13 5v14l9-7z"/>',
   trash: '<path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>',
 };
 const ic = (n, c = '') => `<svg class="ic ${c}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n] || ''}</svg>`;
@@ -1053,16 +1154,10 @@ function playerInit() {
   $('#mini-next').onclick = tvNext;
   $('#mini-back').onclick = () => skip(-15);
   $('#mini-fwd').onclick = () => skip(30);
-  $('#mini-speed').onclick = () => {
-    const sp = SPEEDS[(SPEEDS.indexOf(S.settings.speed || 1) + 1) % SPEEDS.length];
-    S.settings.speed = sp; saveSettings(); au.playbackRate = au.defaultPlaybackRate = sp; updateMini();
-  };
+  $('#mini-speed').onclick = cycleSpeed;
   $('#mini-close').onclick = () => { if (tvShowing()) return tvStop(); au.pause(); savePos(); P.id = null; au.removeAttribute('src'); au.load(); S.settings.playing = null; saveSettings(); updateMini(); updateEpisodeUI(); };
-  $('#mini-open').onclick = () => {
-    const a = S.articles.get(tvShowing() ? TV.q.ids[Math.max(0, tvIndex())] : P.id); if (!a) return;
-    if (!S.list.includes(a.id)) setView(a.feedId && S.feedMap.has(a.feedId) ? { type: 'feed', id: a.feedId } : { type: a.video ? 'video' : 'audio' });
-    selectArticle(a.id);
-  };
+  $('#mini-open').onclick = () => tvShowing() ? showEpisode() : npShow();
+  npInit();
   const seek = $('#mini-seek');
   seek.addEventListener('input', () => { if (isFinite(au.duration)) { au.currentTime = seek.value / 1000 * au.duration; tick(); } });
 
@@ -1099,6 +1194,16 @@ function playEpisode(id, { at = null, autoplay = true } = {}) {
   if (autoplay) au.play().catch(e => { if (e.name !== 'AbortError') toast("Couldn't play this episode"); });
   updateMini(); updateEpisodeUI();
 }
+function cycleSpeed() {
+  const sp = SPEEDS[(SPEEDS.indexOf(S.settings.speed || 1) + 1) % SPEEDS.length];
+  S.settings.speed = sp; saveSettings(); P.el.playbackRate = P.el.defaultPlaybackRate = sp; updateMini();
+}
+// the episode (or the TV's current video) in the reader
+function showEpisode() {
+  const a = S.articles.get(tvShowing() ? TV.q.ids[Math.max(0, tvIndex())] : P.id); if (!a) return;
+  if (!S.list.includes(a.id)) setView(a.feedId && S.feedMap.has(a.feedId) ? { type: 'feed', id: a.feedId } : { type: a.video ? 'video' : 'audio' });
+  selectArticle(a.id);
+}
 function togglePlay(id) {
   if (!id) return;
   if (id === P.id && playing()) P.el.pause(); else playEpisode(id);
@@ -1130,6 +1235,7 @@ function tick() {
   const f = S.feedMap.get(S.articles.get(P.id)?.feedId);
   $('#mini-sub').textContent = `${fmtTime(t)}${known ? ' / ' + fmtTime(d) : ''}${f ? ' · ' + f.title : ''}`;
   if (S.selectedId === P.id) updateEpisodeUI();
+  npTick();
   if (known && 'mediaSession' in navigator && navigator.mediaSession.setPositionState) {
     try { navigator.mediaSession.setPositionState({ duration: d, position: Math.min(t, d), playbackRate: au.playbackRate }); } catch {}
   }
@@ -1138,6 +1244,7 @@ function updateMini() {
   const a = S.articles.get(P.id), tv = tvShowing();
   document.body.classList.toggle('has-mini', !!a || tv);
   document.body.classList.toggle('mini-tv', tv);
+  if (tv || !a) npHide();
   if (tv) return updateTvMini();
   if (!a) return;
   $('#mini-art').src = a.image || '';
@@ -1147,7 +1254,7 @@ function updateMini() {
   $('#mini-play').setAttribute('aria-label', on ? 'Pause' : 'Play'); $('#mini-play').title = on ? 'Pause (p)' : 'Play (p)';
   $('#mini-speed').textContent = (S.settings.speed || 1) + '×';
   if ('mediaSession' in navigator) navigator.mediaSession.playbackState = on ? 'playing' : 'paused';
-  tick();
+  tick(); npSync();
 }
 function updateEpisodeUI() {
   const a = S.articles.get(S.selectedId), b = $('#rbody .episode [data-act=play]');
@@ -1179,6 +1286,191 @@ function linkTimestamps(root, dur) {
       frag.append(btn); last = start + m[2].length;
     }
     if (frag) { frag.append(v.slice(last)); n.replaceWith(frag); }
+  }
+}
+
+/* ---------- full-screen player ----------
+   Tap the mini player (or start an episode on the phone) for a full-screen player: a big scrubber that gets finer
+   as you slide away from it, the show notes' timestamps as chapter marks, large ±skips, double-tap the artwork,
+   and ad skipping: each tap jumps a minute, Undo goes back to where the run of skips began. */
+const NP = { open: false, id: null, chapters: [], ticksFor: '', cur: -1, drag: null, run: null, runTimer: 0, taps: null, sleepAt: 0, sleepMins: 0, popping: false, after: null };
+const AD_STEP = 60, SLEEPS = [0, 15, 30, 45, 60];
+
+// "12:34 Topic" lines in the show notes → [{ t, label }]
+function episodeChapters(a, dur) {
+  const tpl = document.createElement('template');
+  tpl.innerHTML = (a.html || '').replace(/<br\s*\/?>|<\/(p|li|div|h[1-6]|tr|dt|dd|blockquote)>/gi, '\n');
+  const out = new Map(), re = /(^|[^\d:])((?:\d{1,2}:)?\d{1,2}:\d{2})(?![\d:])/g;
+  const trim = x => x.replace(/^[\s\-–—:|()[\]•·.,>]+|[\s\-–—:|()[\]•·,(<]+$/g, '').trim();
+  for (const line of tpl.content.textContent.split('\n')) {
+    const ms = [...line.matchAll(re)];
+    ms.forEach((m, i) => {
+      const t = parseDur(m[2]); if (dur && t > dur + 60) return;
+      const at = m.index + m[1].length, after = trim(line.slice(at + m[2].length, i + 1 < ms.length ? ms[i + 1].index + ms[i + 1][1].length : line.length));
+      const label = after || (ms.length === 1 ? trim(line.slice(0, at)) : '');
+      if (!out.has(t) || !out.get(t)) out.set(t, label.slice(0, 90));
+    });
+  }
+  return [...out].map(([t, label]) => ({ t, label })).sort((x, y) => x.t - y.t);
+}
+const npDur = () => { const d = P.el.duration; return isFinite(d) && d > 0 ? d : S.articles.get(P.id)?.dur || 0; };
+const npTime = () => P.pending || P.el.currentTime || 0;
+const npChapterAt = t => { let k = -1; for (let i = 0; i < NP.chapters.length && NP.chapters[i].t <= t + .5; i++) k = i; return k; };
+
+function npShow() {
+  if (!S.articles.get(P.id) || tvShowing()) return;
+  if (!NP.open) {
+    NP.open = true;
+    const el = $('#np'); el.inert = false; el.classList.add('open'); el.style.transform = ''; document.body.classList.add('np-open');
+    history.pushState({ np: 1 }, '');
+  }
+  npSync();
+}
+// close; `then` runs once the history entry is gone (so it can push its own, e.g. opening the reader)
+function npHide(then) {
+  if (!NP.open) return then?.();
+  NP.open = false; NP.drag = null;
+  const el = $('#np'); el.classList.remove('open', 'dragging'); el.style.transform = ''; el.inert = true; document.body.classList.remove('np-open');
+  if (document.activeElement && el.contains(document.activeElement)) document.activeElement.blur();
+  if (history.state?.np) { NP.popping = true; NP.after = then || null; history.back(); } else then?.();
+}
+function npPopped() {
+  if (NP.popping) { NP.popping = false; const f = NP.after; NP.after = null; f?.(); return true; }
+  if (NP.open) { npHide(); return true; }
+  return false;
+}
+
+// labels and buttons; the moving parts are in npTick
+function npSync() {
+  if (!NP.open) return;
+  const a = S.articles.get(P.id); if (!a) return npHide();
+  if (NP.id !== a.id) {
+    NP.id = a.id; NP.chapters = episodeChapters(a, npDur()); NP.ticksFor = ''; NP.cur = -2;
+    NP.run = null; $('#np-stage').classList.remove('chaps');
+    const f = S.feedMap.get(a.feedId);
+    $('#np-img').src = $('#np-bg').src = a.image || '';
+    $('#np-title').textContent = a.title; $('#np-show').textContent = f?.title || '';
+    $('#np-chaps').innerHTML = NP.chapters.map((c, i) => `<li><button data-t="${c.t}"><span>${fmtTime(c.t)}</span>${esc(c.label || 'Chapter ' + (i + 1))}</button></li>`).join('');
+  }
+  const on = playing();
+  $('#np-play').innerHTML = ic(on ? 'pause' : 'play', on ? 'pause' : 'play'); $('#np-play').setAttribute('aria-label', on ? 'Pause' : 'Play');
+  $('#np-speed').textContent = (S.settings.speed || 1) + '×';
+  const left = NP.sleepAt ? Math.max(1, Math.ceil((NP.sleepAt - Date.now()) / 60e3)) : 0;
+  $('#np-sleep').innerHTML = ic('moon') + (left ? left + ' min' : 'Sleep'); $('#np-sleep').classList.toggle('on', !!left);
+  const cb = $('#np-chapbtn'), list = $('#np-stage').classList.contains('chaps');
+  cb.hidden = !NP.chapters.length; cb.innerHTML = ic('list') + 'Chapters'; cb.classList.toggle('on', list);
+  $('#np-ad').innerHTML = ic('skipad') + 'Skip ad' + `<small>${NP.run ? fmtTime(NP.run.n) + ' skipped' : '+1 min'}</small>`;
+  $('#np-undo').hidden = !NP.run;
+  npTick();
+}
+function npTick() {
+  if (!NP.open || !P.el) return;
+  if (NP.sleepAt && Date.now() >= NP.sleepAt) sleepNow();
+  const d = npDur(), g = NP.drag, t = g ? g.v : npTime(), pct = d ? Math.min(100, t / d * 100) : 0;
+  $('#np-fill').style.width = pct + '%'; $('#np-thumb').style.left = pct + '%';
+  $('#np-el').textContent = fmtTime(t); $('#np-left').textContent = d ? '−' + fmtTime(d - t) : '';
+  const sc = $('#np-scrub'); sc.setAttribute('aria-valuemax', Math.round(d)); sc.setAttribute('aria-valuenow', Math.round(t)); sc.setAttribute('aria-valuetext', fmtTime(t) + (d ? ' of ' + fmtTime(d) : ''));
+  if (d && NP.ticksFor !== NP.id + d) {
+    NP.ticksFor = NP.id + d;
+    $('#np-ticks').innerHTML = NP.chapters.filter(c => c.t > 0 && c.t < d).map(c => `<i style="left:${c.t / d * 100}%"></i>`).join('');
+  }
+  const k = npChapterAt(t);
+  if (g) {
+    $('.np-bubble').style.left = Math.min(Math.max(pct, 12), 88) + '%';
+    $('#np-bt').textContent = fmtTime(t);
+    $('#np-bs').textContent = g.rate < 1 ? (g.rate === .5 ? 'Half-speed' : g.rate === .25 ? 'Quarter-speed' : 'Fine') + ' scrubbing' : k >= 0 ? NP.chapters[k].label : '';
+  }
+  if (k !== NP.cur) {
+    NP.cur = k;
+    $('#np-chap').textContent = k >= 0 ? NP.chapters[k].label : '';
+    $$('#np-chaps li').forEach((li, i) => li.classList.toggle('cur', i === k));
+  }
+}
+
+function seekTo(t) { playEpisode(P.id, { at: Math.max(0, t), autoplay: false }); }
+function adSkip() {
+  if (!P.id) return;
+  const r = NP.run || (NP.run = { from: npTime(), n: 0 });
+  const b = P.el.currentTime; skip(AD_STEP); r.n += Math.max(0, Math.round(P.el.currentTime - b));
+  clearTimeout(NP.runTimer); NP.runTimer = setTimeout(() => { NP.run = null; npSync(); }, 30e3);
+  npSync();
+}
+function adUndo() {
+  const r = NP.run; if (!r) return;
+  NP.run = null; clearTimeout(NP.runTimer); seekTo(r.from); npSync();
+}
+function cycleSleep() {
+  const m = SLEEPS[(SLEEPS.indexOf(NP.sleepMins) + 1) % SLEEPS.length];
+  NP.sleepMins = m; NP.sleepAt = m ? Date.now() + m * 60e3 : 0;
+  clearInterval(NP.sleepTimer); if (m) NP.sleepTimer = setInterval(() => { if (Date.now() >= NP.sleepAt) sleepNow(); else npSync(); }, 15e3);
+  npSync();
+}
+function sleepNow() { NP.sleepAt = 0; NP.sleepMins = 0; clearInterval(NP.sleepTimer); P.el.pause(); npSync(); }
+function npFlash(right, text) {
+  const f = $(right ? '#np-flash-r' : '#np-flash-l'); f.textContent = text;
+  f.classList.add('on'); clearTimeout(f._t); f._t = setTimeout(() => f.classList.remove('on'), 450);
+}
+
+function npInit() {
+  $('#np-art').insertAdjacentHTML('afterbegin', ic('headphones')); // shows when the episode has no artwork
+  $('#np-back').innerHTML = ic('rew') + '<small>15</small>';
+  $('#np-fwd').innerHTML = ic('fwd') + '<small>30</small>';
+  $('#np-close').onclick = () => npHide();
+  $('#np-notes').onclick = () => npHide(showEpisode);
+  $('#np-play').onclick = () => togglePlay(P.id);
+  $('#np-back').onclick = () => skip(-15);
+  $('#np-fwd').onclick = () => skip(30);
+  $('#np-ad').onclick = adSkip;
+  $('#np-undo').onclick = adUndo;
+  $('#np-speed').onclick = cycleSpeed;
+  $('#np-sleep').onclick = cycleSleep;
+  $('#np-chapbtn').onclick = () => { $('#np-stage').classList.toggle('chaps'); npSync(); $('#np-chaps .cur')?.scrollIntoView({ block: 'center' }); };
+  $('#np-chaps').addEventListener('click', e => { const b = e.target.closest('[data-t]'); if (b) playEpisode(P.id, { at: +b.dataset.t }); });
+
+  // double-tap (and keep tapping) the left/right of the artwork: back 15 / ahead 30
+  $('#np-art').addEventListener('click', e => {
+    const r = e.currentTarget.getBoundingClientRect(), right = e.clientX > r.left + r.width / 2, now = Date.now(), tp = NP.taps;
+    if (tp && tp.right === right && now - tp.at < 400) {
+      tp.n++; tp.at = now; skip(right ? 30 : -15);
+      npFlash(right, (right ? '+' : '−') + fmtTime(tp.n * (right ? 30 : 15)).replace(/^0:/, '') + (tp.n * (right ? 30 : 15) < 60 ? 's' : ''));
+    } else NP.taps = { right, at: now, n: 0 };
+  });
+
+  // scrubber: grab anywhere; slide your finger up or down away from it to scrub finer
+  const sc = $('#np-scrub');
+  sc.addEventListener('pointerdown', e => {
+    const d = npDur(); if (!d) return;
+    sc.setPointerCapture(e.pointerId);
+    const r = sc.getBoundingClientRect();
+    NP.drag = { x: e.clientX, y: e.clientY, w: r.width, d, rate: 1, v: Math.min(d, Math.max(0, (e.clientX - r.left) / r.width * d)) };
+    sc.classList.add('drag'); npTick();
+  });
+  sc.addEventListener('pointermove', e => {
+    const g = NP.drag; if (!g) return;
+    const off = Math.abs(e.clientY - g.y);
+    g.rate = off < 60 ? 1 : off < 120 ? .5 : off < 180 ? .25 : .1;
+    g.v = Math.min(g.d, Math.max(0, g.v + (e.clientX - g.x) / g.w * g.d * g.rate)); g.x = e.clientX;
+    npTick();
+  });
+  const drop = e => { const g = NP.drag; if (!g) return; NP.drag = null; sc.classList.remove('drag'); if (e.type === 'pointerup') seekTo(g.v); npTick(); };
+  sc.addEventListener('pointerup', drop); sc.addEventListener('pointercancel', drop);
+
+  // swipe down on the top bar or the artwork to close
+  const np = $('#np');
+  for (const h of [$('#np-top'), $('#np-art')]) {
+    let y0 = null;
+    h.addEventListener('pointerdown', e => { if (e.pointerType !== 'mouse') { y0 = e.clientY; } });
+    h.addEventListener('pointermove', e => {
+      if (y0 == null) return;
+      const dy = e.clientY - y0;
+      if (dy > 8) { np.classList.add('dragging'); np.style.transform = `translateY(${dy}px)`; }
+    });
+    const up = e => {
+      if (y0 == null) return;
+      const dy = e.clientY - y0; y0 = null; np.classList.remove('dragging');
+      if (e.type === 'pointerup' && dy > 110) npHide(); else np.style.transform = '';
+    };
+    h.addEventListener('pointerup', up); h.addEventListener('pointercancel', up);
   }
 }
 
@@ -2013,7 +2305,7 @@ function scheduleNavOnly() { if (navQueued) return; navQueued = true; requestAni
 
 function closeReader() { document.body.classList.remove('reading'); }
 function goBack() { const r = history.state?.reader; closeReader(); if (r) history.back(); }
-addEventListener('popstate', () => { if (document.body.classList.contains('reading')) closeReader(); });
+addEventListener('popstate', () => { if (npPopped()) return; if (document.body.classList.contains('reading')) closeReader(); });
 
 function move(dir, unreadOnly = false) {
   let a = nextIn(dir, S.selectedId, unreadOnly);
@@ -2372,7 +2664,7 @@ function bind() {
     const b = e.target.closest('[data-act]'); if (!b) return;
     if (b.dataset.act === 'full') toggleFull();
     if (b.dataset.act === 'next') selectArticle(b.dataset.id);
-    if (b.dataset.act === 'play') togglePlay(S.selectedId);
+    if (b.dataset.act === 'play') { const start = !(S.selectedId === P.id && playing()); togglePlay(S.selectedId); if (start && isPhone()) npShow(); }
     if (b.dataset.act === 'tv') playOnTv(tvQueueFrom(S.selectedId));
     if (b.dataset.act === 'seek') playEpisode(S.selectedId, { at: +b.dataset.t });
   });
@@ -2633,6 +2925,12 @@ function bindTouch() {
 
 function onKey(e) {
   if ($('dialog[open]')) return;
+  if (NP.open) {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const keys = { Escape: () => npHide(), ' ': () => togglePlay(P.id), p: () => togglePlay(P.id), ArrowLeft: () => skip(-15), ArrowRight: () => skip(30), a: adSkip, z: adUndo };
+    if (keys[e.key]) { e.preventDefault(); keys[e.key](); }
+    return;
+  }
   if (e.key === 'Escape') {
     if (typing()) { document.activeElement.blur(); return; }
     if (document.body.classList.contains('drawer-open')) return closeDrawer();
