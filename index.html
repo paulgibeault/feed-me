@@ -2234,12 +2234,20 @@ async function toggleFull(a = S.articles.get(S.selectedId)) {
 
 function extractArticle(html, url) {
   const doc = new DOMParser().parseFromString(html, 'text/html');
-  doc.querySelectorAll('script,style,noscript,nav,header,footer,aside,form,button,svg,[role=navigation],[role=complementary],[aria-hidden=true],.share,.social,.related,.comments,#comments,.newsletter,.ad,.ads,.advert,.advertisement,.sidebar,.subscribe,.paywall,.promo').forEach(e => e.remove());
+  doc.querySelectorAll('script,style,noscript,nav,header,footer,aside,form,button,svg,[role=navigation],[role=complementary],[aria-hidden=true],.share,.social,.related,.comments,#comments,.newsletter,.ad,.ads,.advert,.advertisement,.sidebar,.subscribe,.promo,[class*="paywall-"],[class*="consumer-marketing"],.hide-caption,.toggle-caption,.credit-caption>span.credit').forEach(e => e.remove());
+  // Condé Nast's "Subscribe Today" sign-off is an ordinary paragraph linking to its offers page
+  doc.querySelectorAll('a[href*="/v2/offers/"]').forEach(a => (a.closest('p') || a).remove());
   const sels = ['[itemprop=articleBody]', '.article-body', '.article__body', '.article-content', '.entry-content', '.post-content', '.post-body', '.story-body', '.c-entry-content', '.body-text', '.content-body', '#storytext', 'article', 'main', '[role=main]'];
   let best = null;
   for (const s of sels) {
-    const el = [...doc.querySelectorAll(s)].sort((x, y) => y.textContent.length - x.textContent.length)[0];
-    if (el && el.querySelectorAll('p').length >= 3 && el.textContent.trim().length > 600) { best = el; break; }
+    // Some sites (Wired and other Condé Nast pages) split the story across several body containers with ads in between: keep them all, in order.
+    const all = [...doc.querySelectorAll(s)].filter(el => el.querySelector('p') && el.textContent.trim().length > 80);
+    const parts = /^(article|main|\[role=main\])$/.test(s) ? all.sort((x, y) => y.textContent.length - x.textContent.length).slice(0, 1)
+      : all.filter(el => !all.some(o => o !== el && o.contains(el)));
+    if (!parts.length) continue;
+    let el = parts[0];
+    if (parts.length > 1) { el = doc.createElement('div'); parts.forEach(x => el.append(...x.childNodes)); }
+    if (el.querySelectorAll('p').length >= 3 && el.textContent.trim().length > 600) { best = el; break; }
   }
   if (!best) {
     const score = new Map();
