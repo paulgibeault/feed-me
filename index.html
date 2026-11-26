@@ -877,9 +877,12 @@ function proxyUrl(tpl, url) {
 }
 
 // Tries direct, then each proxy. `accept` validates/transforms the body (throw to try the next route).
-async function fetchVia(url, prefer, accept = t => t) {
+// feedOnly proxies (rss2json) turn any URL into feed JSON, so web pages must never go through them.
+const feedOnlyProxy = p => /rss2json/i.test(p || '');
+async function fetchVia(url, prefer, accept = t => t, { page = false } = {}) {
   const direct = location.protocol === 'https:' ? url.replace(/^http:/i, 'https:') : url;
-  let routes = [{ via: 'direct', u: direct }, ...S.settings.proxies.filter(Boolean).map(p => ({ via: p, u: proxyUrl(p, url) }))];
+  let routes = [{ via: 'direct', u: direct }, ...S.settings.proxies.filter(p => p && !(page && feedOnlyProxy(p))).map(p => ({ via: p, u: proxyUrl(p, url) }))];
+  if (feedOnlyProxy(prefer)) prefer = null; // a last resort stays last, even after it once worked
   if (prefer) routes.sort((a, b) => (b.via === prefer) - (a.via === prefer));
   let lastErr; const errs = [];
   for (const r of routes) {
@@ -1616,7 +1619,7 @@ async function resolveSpecial(url) {
     // @handles, /c/ and /user/ names, and videos: read the page for the channel id
     const vid = ytId(url) || (h === 'youtu.be' ? path.slice(1, 12) : '');
     const page = vid ? 'https://www.youtube.com/watch?v=' + vid : url;
-    const { result } = await fetchVia(page, null);
+    const { result } = await fetchVia(page, null, undefined, { page: true });
     m = result.match(/<link rel="canonical" href="https?:\/\/www\.youtube\.com\/channel\/(UC[\w-]{22})"/)
       || result.match(/itemprop="channelId" content="(UC[\w-]{22})"/)
       || result.match(/"externalId":"(UC[\w-]{22})"/)
@@ -2221,7 +2224,10 @@ async function toggleFull(a = S.articles.get(S.selectedId)) {
   $$('[data-act=full]').forEach(b => { b.disabled = true; b.textContent = 'Loading…'; });
   try {
     const f = S.feedMap.get(a.feedId);
-    const { result } = await fetchVia(a.link, f?.via === 'direct' ? null : f?.via, t => t);
+    const { result } = await fetchVia(a.link, f?.via === 'direct' ? null : f?.via, t => {
+      if (/^\s*[{[]/.test(t) || !/<(html|body|p|article)[\s>]/i.test(t)) throw new Error('Not a web page');
+      return t;
+    }, { page: true });
     const ex = extractArticle(result, a.link);
     if (!ex || ex.words < 60) throw new Error("Couldn't find the article text on that page");
     a.full = ex.html; a.fullWords = ex.words; a.showFull = true; markDirty(a);
@@ -2310,7 +2316,7 @@ function ytWalk(root, key) {
 const ytText = x => !x ? '' : x.simpleText ?? x.content ?? (x.runs || []).map(r => r.text).join('');
 const ytImg = u => !u ? '' : u.startsWith('//') ? 'https:' + u : u;
 async function ytSearch(q) {
-  const { result } = await fetchVia(`https://www.youtube.com/results?search_query=${encodeURIComponent(q)}&sp=EgIQAg%3D%3D`, null, ytData);
+  const { result } = await fetchVia(`https://www.youtube.com/results?search_query=${encodeURIComponent(q)}&sp=EgIQAg%3D%3D`, null, ytData, { page: true });
   const seen = new Set();
   return ytWalk(result, 'channelRenderer').map(r => {
     const t = [ytText(r.subscriberCountText), ytText(r.videoCountText)];
@@ -2319,7 +2325,7 @@ async function ytSearch(q) {
 }
 // channels of the videos YouTube recommends next to one video (Shorts shelves use a different renderer and are skipped)
 async function ytRelated(videoId) {
-  const { result } = await fetchVia('https://www.youtube.com/watch?v=' + videoId, null, ytData);
+  const { result } = await fetchVia('https://www.youtube.com/watch?v=' + videoId, null, ytData, { page: true });
   const out = [];
   for (const l of ytWalk(result, 'lockupViewModel')) {
     const av = ytWalk(l, 'decoratedAvatarViewModel')[0];
@@ -2870,7 +2876,7 @@ async function init() {
   loadSettings(); applyTheme();
   await DB.open();
   const shorts = [];
-  for (const a of await DB.all()) { delete a.showFull; if (isShort(a)) shorts.push(a.id); else S.articles.set(a.id, a); }
+  for (const a of await DB.all()) { delete a.showFull; if (a.full && /\{"status":"ok","feed"/.test(a.full)) { delete a.full; delete a.fullWords; } if (isShort(a)) shorts.push(a.id); else S.articles.set(a.id, a); }
   if (shorts.length) DB.write([], shorts); // stored before Shorts were filtered out
   try { S.feeds = JSON.parse(localStorage.getItem('feedme.feeds') || 'null'); } catch { S.feeds = null; }
   if (!Array.isArray(S.feeds)) { S.feeds = []; importOPML(DEFAULT_OPML); }
