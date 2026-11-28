@@ -7,6 +7,7 @@
   "display": "standalone",
   "background_color": "#fbfaf7",
   "theme_color": "#fbfaf7",
+  "home_view_signin": true,
   "icons": [
     {
       "src": "icon-192.png",
