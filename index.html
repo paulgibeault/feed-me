@@ -404,6 +404,18 @@ textarea.input{font-family:var(--mono);font-size:12.5px;min-height:90px;resize:v
 .pick span{display:flex;flex-direction:column;min-width:0}
 .pick small{color:var(--muted);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pick .on small{color:var(--accent)}
+.wtools{margin:2px 0 8px}
+.wtools .btn{padding:5px 11px;font-size:13px}
+.wpick{max-height:56dvh;overflow:auto;margin:0 -6px}
+.wgrp{border-top:1px solid var(--border);padding:2px 0}
+.wgrp:first-child{border-top:0}
+.whead{display:flex;align-items:center;gap:6px}
+.whead label{display:flex;align-items:center;gap:10px;padding:9px 6px;flex:1;min-width:0;cursor:pointer;font-size:14.5px}
+.whead input{width:18px;height:18px;accent-color:var(--accent);flex:none}
+.wmore{display:flex;align-items:center;gap:4px;color:var(--muted);font-size:12.5px;padding:8px 6px;border-radius:8px}
+.wmore .ic{width:15px;height:15px;transition:transform .15s}
+.wmore[aria-expanded=true] .ic{transform:rotate(180deg)}
+.wgrp .pick{max-height:none;margin:0 0 6px 22px}
 input[type=range]{accent-color:var(--accent);width:160px}
 input[type=checkbox]{accent-color:var(--accent);width:18px;height:18px}
 select.input{width:auto;padding:6px 10px}
@@ -634,6 +646,7 @@ body.dragging #drop{display:grid}
 <dialog id="dlg-settings" class="sheet">
   <div class="dh"><h2>Settings</h2><button class="iconbtn" data-close data-ic="x" aria-label="Close"></button></div>
   <div class="db" id="settings-body">
+    <div id="s-account"></div>
     <div class="sect">Appearance</div>
     <div class="setrow"><span>Theme</span><div class="seg" data-set="theme"><button data-v="auto">Auto</button><button data-v="light">Light</button><button data-v="sepia">Sepia</button><button data-v="dark">Dark</button></div></div>
     <div class="setrow"><span>Reading typeface</span><div class="seg" data-set="readerFont"><button data-v="serif">Serif</button><button data-v="sans">Sans</button></div></div>
@@ -661,8 +674,18 @@ body.dragging #drop{display:grid}
       <button class="btn" id="s-clear">Clear cached articles</button>
       <button class="btn danger" id="s-reset">Reset everything</button>
     </div>
-    <p class="hint" style="margin-top:18px">Press <kbd>?</kbd> anytime for keyboard shortcuts. Everything is stored on this device only.</p>
+    <p class="hint" style="margin-top:18px">Press <kbd>?</kbd> anytime for keyboard shortcuts. <span id="s-local">Everything is stored on this device only.</span></p>
     <p class="hint" id="s-version"></p>
+  </div>
+</dialog>
+
+<dialog id="dlg-welcome" class="sheet">
+  <div class="dh"><h2 id="w-title">Welcome</h2><button class="iconbtn" data-close data-ic="x" aria-label="Decide later"></button></div>
+  <div class="db">
+    <p class="hint" id="w-intro" style="margin-top:0"></p>
+    <div class="row2 wtools"><button type="button" class="btn" id="w-all">Tick all</button><button type="button" class="btn" id="w-none">Untick all</button></div>
+    <div class="wpick" id="w-list"></div>
+    <div class="row2" style="justify-content:flex-end;margin-top:12px"><button type="button" class="btn primary" id="w-go">Follow</button></div>
   </div>
 </dialog>
 
@@ -857,6 +880,7 @@ function loadSettings() {
 }
 function saveSettings() { S.settings.view = S.view; localStorage.setItem('feedme.settings', JSON.stringify(S.settings)); }
 function saveFeeds() {
+  trackFeeds();
   localStorage.setItem('feedme.feeds', JSON.stringify(S.feeds));
   S.feedMap = new Map(S.feeds.map(f => [f.id, f]));
 }
@@ -2057,6 +2081,9 @@ function buildList() {
     let msg;
     const vf = S.view.type === 'feed' && S.feedMap.get(S.view.id);
     if (vf && vf.error) msg = `<div class="big">⚠️</div><b>Couldn't load this feed</b><p>${esc(vf.error)}</p><p class="hint" style="word-break:break-all">${esc(vf.url)}</p><button class="btn primary" data-act="retry">${ic('refresh')} Try again</button>`;
+    else if (!S.feeds.length && AC.welcome) msg = `<div class="big">🍽️</div><b>Pick your feeds</b><p>Start from a ready-made list and untick what you don't want.</p><button class="btn primary" data-act="welcome">${ic('check')} Pick feeds</button>`;
+    else if (!S.feeds.length && haHosted() && !AC.auth && !localStorage.getItem('feedme.local')) msg = `<div class="big">🍽️</div><b>Sign in to get your feeds</b><p>Your subscriptions and starred articles live in your Home Assistant account, on every device.</p><button class="btn primary" data-act="signin">Sign in</button><p><button class="btn" data-act="local">Use on this device only</button></p>`;
+    else if (!S.feeds.length && AC.busy) msg = `<div class="big">⏳</div><b>Getting your feeds…</b>`;
     else if (!S.feeds.length) msg = `<div class="big">🍽️</div><b>Nothing on the menu yet</b><p>Add a feed to get started.</p><button class="btn primary" data-act="add">${ic('plus')} Add a feed</button>`;
     else if (q) msg = `<div class="big">🔎</div><b>No matches for “${esc(q)}”</b>`;
     else if (S.view.type === 'starred') msg = `<div class="big">⭐</div><b>No starred articles</b><p>Press <kbd>s</kbd> or swipe left on anything worth keeping.</p>`;
@@ -2199,7 +2226,7 @@ function toggleRead(a = S.articles.get(S.selectedId)) {
 }
 function toggleStar(a = S.articles.get(S.selectedId)) {
   if (!a) return;
-  a.starred = !a.starred; markDirty(a); updateItem(a); updateReaderBar(); renderNav();
+  a.starred = !a.starred; markDirty(a); updateItem(a); updateReaderBar(); renderNav(); starChanged(a);
   toast(a.starred ? 'Starred' : 'Removed from starred');
 }
 function markRead(items) {
@@ -2522,6 +2549,9 @@ function bind() {
     const act = e.target.closest('[data-act]')?.dataset.act;
     if (act === 'more') { S.listLimit += 200; renderList(); return; }
     if (act === 'add') return openAdd();
+    if (act === 'welcome') return welcomeOpen(AC.welcome);
+    if (act === 'signin') return haLogin();
+    if (act === 'local') return welcomeOpen(SEED());
     if (act === 'ytfind') return openYT();
     if (act === 'ytsuggest') return openYT({ mode: 'suggest' });
     if (act === 'ytlike') return openYT({ mode: 'like', feed: S.feedMap.get(S.view.id) });
@@ -2677,7 +2707,20 @@ function bind() {
   $('#m-export').onclick = exportOPML;
 
   // settings
-  $('#btn-settings').onclick = () => { syncSettingsUI(); $('#dlg-settings').showModal(); };
+  $('#btn-settings').onclick = () => { syncSettingsUI(); renderAccount(); $('#dlg-settings').showModal(); if (AC.auth && Date.now() - AC.last > 60e3) sync(); };
+  $('#s-account').addEventListener('click', e => { const b = e.target.closest('[data-acct]'); if (b) accountAction(b.dataset.acct); });
+  $('#w-list').addEventListener('change', e => {
+    if (e.target.classList.contains('wfold')) $$('input[data-u]', e.target.closest('.wgrp')).forEach(i => i.checked = e.target.checked);
+    welcomeCount();
+  });
+  $('#w-list').addEventListener('click', e => {
+    const b = e.target.closest('.wmore'); if (!b) return;
+    const p = $('.pick', b.closest('.wgrp')); p.hidden = !p.hidden; b.setAttribute('aria-expanded', !p.hidden);
+  });
+  $('#w-all').onclick = () => { $$('#w-list input[type=checkbox]').forEach(i => i.checked = true); welcomeCount(); };
+  $('#w-none').onclick = () => { $$('#w-list input[type=checkbox]').forEach(i => i.checked = false); welcomeCount(); };
+  $('#w-go').onclick = welcomeDone;
+  $('#dlg-welcome').addEventListener('close', () => renderList());
   $$('#settings-body, #view-body').forEach(d => d.addEventListener('click', e => {
     const b = e.target.closest('.seg[data-set] button'); if (!b) return;
     setSetting(b.parentElement.dataset.set, b.dataset.v);
@@ -2697,8 +2740,8 @@ function bind() {
     S.feeds.forEach(f => delete f.lastFetched); saveFeeds(); S.selectedId = null; render(); toast('Cleared');
   };
   $('#s-reset').onclick = () => {
-    if (!confirm('Delete all subscriptions, articles and settings on this device?')) return;
-    localStorage.removeItem('feedme.feeds'); localStorage.removeItem('feedme.settings'); DB.clear(); location.reload();
+    if (!confirm(AC.auth ? 'Delete all subscriptions, articles and settings on this device? Your Home Assistant profile keeps your subscriptions and stars, and they come back here.' : 'Delete all subscriptions, articles and settings on this device?')) return;
+    ['feedme.feeds', 'feedme.settings', 'feedme.gone', 'feedme.stars', 'feedme.acct', 'feedme.local'].forEach(k => localStorage.removeItem(k)); DB.clear(); location.reload();
   };
 
   $$('dialog [data-close]').forEach(b => b.onclick = () => b.closest('dialog').close());
@@ -2871,15 +2914,329 @@ function onKey(e) {
   }
 }
 
+/* ---------- your account (Home Assistant) ---------- */
+// Served from Home Assistant (/local/feed-me/), Feed Me signs in as the person using it and keeps their subscriptions
+// and starred articles in their HA profile (frontend user data, key feed_me), so those follow them to every device
+// and each person's stay their own. Read state, settings, feed routes and the article cache stay on the device.
+// Sign-in, in order: Home View's Apps tile (#hv-signin=…: the hub hands over its own session on tap, so there's
+// nothing to type), Feed Me's own earlier sign-in (feedme.ha), a session already in this storage (the hub's hv-auth,
+// HA's hassTokens), else HA's sign-in page.
+// Merging: every feed and star carries the time it last changed, removed feeds and unstars leave a dated tombstone,
+// and the newest change wins, so two phones never undo each other. Each write reads the profile first.
+const AC = { auth: null, user: null, starter: null, sig: null, applying: false, busy: null, again: false, last: 0, err: '', welcome: null };
+const SYNC_KEY = 'feed_me';
+const haHosted = () => location.pathname.startsWith('/local/');
+const haClientId = () => location.origin + '/';
+const lsGet = (k, d) => { try { return JSON.parse(localStorage.getItem(k) || 'null') ?? d; } catch { return d; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+const authErr = msg => Object.assign(new Error(msg), { auth: true });
+
+function haSave(d) { AC.auth = d; d ? lsSet('feedme.ha', d) : localStorage.removeItem('feedme.ha'); }
+function haLoad() {
+  if (!haHosted()) return;
+  const m = location.hash.match(/[#&]hv-signin=([^&]+)/);
+  if (m) {
+    const rest = location.hash.replace(m[0], '').replace(/^&/, '#');
+    history.replaceState(history.state, '', location.pathname + location.search + (rest.length > 1 ? rest : ''));
+    try {
+      const t = JSON.parse(atob(decodeURIComponent(m[1])));
+      if (t?.access_token) { localStorage.removeItem('feedme.signedout'); return haSave({ access_token: t.access_token, refresh_token: t.refresh_token || null, expires: t.expires || 0, llat: !!t.llat, clientId: t.clientId || haClientId(), from: 'hub' }); }
+    } catch {}
+  }
+  AC.auth = lsGet('feedme.ha', null);
+  if (AC.auth?.access_token || localStorage.getItem('feedme.signedout')) return;
+  for (const k of ['hv-auth', 'hassTokens']) {
+    const t = lsGet(k, null);
+    try {
+      if ((t?.refresh_token || t?.llat) && t.access_token && (!t.hassUrl || new URL(t.hassUrl).origin === location.origin))
+        return haSave({ access_token: t.access_token, refresh_token: t.refresh_token || null, llat: !!t.llat, expires: t.expires || 0, clientId: t.clientId || haClientId(), from: k });
+    } catch {}
+  }
+  AC.auth = null;
+}
+function haLogin() {
+  try { sessionStorage.setItem('feedme.resume', JSON.stringify({ sel: S.selectedId, reading: document.body.classList.contains('reading'), rs: $('#rscroll').scrollTop })); } catch {}
+  flush(); savePlace(); localStorage.removeItem('feedme.signedout');
+  location.href = `/auth/authorize?response_type=code&client_id=${encodeURIComponent(haClientId())}`
+    + `&redirect_uri=${encodeURIComponent(location.origin + location.pathname + '?auth_callback=1')}&state=feedme`;
+}
+async function haTokenRequest(body) {
+  const r = await fetch('/auth/token', { method: 'POST', body: new URLSearchParams(body) });
+  if (r.status === 400 || r.status === 403) throw authErr('Your Home Assistant sign-in expired');
+  if (!r.ok) throw new Error(`Home Assistant answered ${r.status}`);
+  const t = await r.json();
+  return { access_token: t.access_token, refresh_token: t.refresh_token ?? body.refresh_token, expires: Date.now() + t.expires_in * 1000 };
+}
+// Back from HA's sign-in page with ?auth_callback=1&code=…
+async function haCallback() {
+  const q = new URLSearchParams(location.search);
+  if (!q.has('auth_callback') || !haHosted()) return;
+  history.replaceState(history.state, '', location.pathname);
+  if (!q.get('code')) return toast('Sign-in was cancelled');
+  try { haSave({ ...await haTokenRequest({ grant_type: 'authorization_code', code: q.get('code'), client_id: haClientId() }), clientId: haClientId(), from: 'feedme' }); }
+  catch (e) { toast(e.message); }
+}
+async function haToken(force) {
+  const d = AC.auth; if (!d) throw authErr('Not signed in');
+  if (d.llat) return d.access_token;
+  if (force || Date.now() > (d.expires || 0) - 60e3) {
+    if (!d.refresh_token) throw authErr('Your Home Assistant sign-in expired');
+    haSave({ ...d, ...await haTokenRequest({ grant_type: 'refresh_token', refresh_token: d.refresh_token, client_id: d.clientId || haClientId() }) });
+  }
+  return AC.auth.access_token;
+}
+// A short-lived WebSocket to HA (user data is only reachable there); it closes itself after a quiet spell.
+let wsP = null, wsIdle;
+function wsOpen(force) {
+  if (wsP) return wsP;
+  wsP = haToken(force).then(token => new Promise((res, rej) => {
+    const ws = new WebSocket(location.origin.replace(/^http/, 'ws') + '/api/websocket'), pend = new Map(); let id = 1;
+    const conn = {
+      send: msg => new Promise((ok, no) => { const i = id++; pend.set(i, { ok, no }); ws.send(JSON.stringify({ ...msg, id: i })); }),
+      close: () => ws.close(),
+    };
+    ws.onmessage = e => {
+      let m; try { m = JSON.parse(e.data); } catch { return; }
+      if (m.type === 'auth_required') ws.send(JSON.stringify({ type: 'auth', access_token: token }));
+      else if (m.type === 'auth_ok') res(conn);
+      else if (m.type === 'auth_invalid') { rej(authErr('Your Home Assistant sign-in expired')); ws.close(); }
+      else if (m.type === 'result') { const p = pend.get(m.id); pend.delete(m.id); p && (m.success ? p.ok(m.result) : p.no(new Error(m.error?.message || 'Home Assistant said no'))); }
+    };
+    ws.onerror = () => rej(new Error("Can't reach Home Assistant"));
+    ws.onclose = () => { wsP = null; rej(new Error("Can't reach Home Assistant")); pend.forEach(p => p.no(new Error('Lost the connection to Home Assistant'))); pend.clear(); };
+  }));
+  wsP.catch(() => { wsP = null; });
+  return wsP;
+}
+async function haCall(msg) {
+  for (let i = 0; ; i++) {
+    try {
+      const c = await wsOpen(i > 0); clearTimeout(wsIdle);
+      const r = await c.send(msg);
+      wsIdle = setTimeout(() => c.close(), 20e3);
+      return r;
+    } catch (e) { if (e.auth && i === 0 && !AC.auth?.llat) continue; throw e; }
+  }
+}
+
+// --- what follows the person ---
+const syncSig = f => JSON.stringify([f.url, f.title, f.folder || '', f.siteUrl || '']);
+const pubFeed = f => ({ id: f.id, url: f.url, title: f.title, folder: f.folder || '', siteUrl: f.siteUrl || '', at: f.at || 0 });
+// Called by saveFeeds: dates whatever changed in a feed's name, folder or address, and removals.
+function trackFeeds() {
+  const prev = AC.sig; AC.sig = new Map(S.feeds.map(f => [f.id, syncSig(f)]));
+  if (!prev || AC.applying) return;
+  const gone = lsGet('feedme.gone', {}), now = Date.now(); let changed = false;
+  for (const f of S.feeds) if (prev.get(f.id) !== AC.sig.get(f.id)) { f.at = now; delete gone[f.id]; changed = true; }
+  for (const id of prev.keys()) if (!AC.sig.has(id)) { gone[id] = now; changed = true; }
+  if (changed) { lsSet('feedme.gone', gone); syncSoon(); }
+}
+// What's kept of a starred article, so it shows on another device even after its feed has moved on.
+function starSnap(a) {
+  const s = { feedId: a.feedId, title: a.title, link: a.link || '', author: a.author || '', date: a.date, image: a.image || '', text: a.text || '' };
+  if (a.video) s.video = a.video;
+  if (a.audio) { s.audio = a.audio; s.dur = a.dur || 0; }
+  if (a.html && a.html.length <= 8000) s.html = a.html;
+  return s;
+}
+function starChanged(a) {
+  if (!haHosted()) return;
+  const st = lsGet('feedme.stars', {});
+  st[a.id] = a.starred ? { on: 1, at: Date.now(), a: starSnap(a) } : { on: 0, at: Date.now() };
+  lsSet('feedme.stars', st); syncSoon();
+}
+const newer = (a, b) => a && b ? ((a.at || 0) > (b.at || 0) ? a : b) : a || b;
+function mergeSync(r) {
+  r = r && typeof r === 'object' ? r : {};
+  const now = Date.now(), lf = new Map(S.feeds.map(f => [f.id, pubFeed(f)]));
+  const rf = new Map((Array.isArray(r.feeds) ? r.feeds : []).filter(f => f?.id && f.url).map(f => [f.id, f]));
+  const lg = lsGet('feedme.gone', {}), rg = r.gone || {}, feeds = [], gone = {};
+  for (const id of new Set([...lf.keys(), ...rf.keys(), ...Object.keys(lg), ...Object.keys(rg)])) {
+    const f = newer(lf.get(id), rf.get(id)), g = Math.max(lg[id] || 0, rg[id] || 0);
+    if (f && (f.at || 0) >= g) feeds.push(f);
+    else if (g && now - g < 180 * 864e5) gone[id] = g;
+  }
+  const ls = lsGet('feedme.stars', {}), rs = r.stars || {}, stars = {};
+  for (const a of S.articles.values()) if (a.starred && !ls[a.id]) ls[a.id] = { on: 1, at: 1, a: starSnap(a) }; // starred before accounts
+  for (const id of new Set([...Object.keys(ls), ...Object.keys(rs)])) {
+    const s = newer(ls[id], rs[id]);
+    if (s && (s.on || now - (s.at || 0) < 90 * 864e5)) stars[id] = s;
+  }
+  return { v: 1, feeds, gone, stars };
+}
+function applySync(v) {
+  const want = new Map(v.feeds.map(f => [f.id, f])), added = [];
+  AC.applying = true;
+  try {
+    for (const f of [...S.feeds]) if (!want.has(f.id)) removeFeed(f.id);
+    for (const w of v.feeds) {
+      const f = S.feedMap.get(w.id);
+      if (f) Object.assign(f, { url: w.url, title: w.title, folder: w.folder || '', siteUrl: w.siteUrl || '', at: w.at || 0 });
+      else { const nf = { id: w.id, url: w.url, title: w.title, folder: w.folder || '', siteUrl: w.siteUrl || '', at: w.at || 0, error: '' }; S.feeds.push(nf); added.push(nf); }
+    }
+    saveFeeds();
+  } finally { AC.applying = false; }
+  lsSet('feedme.gone', v.gone);
+  for (const [id, s] of Object.entries(v.stars)) {
+    const a = S.articles.get(id);
+    if (a) { if (!!a.starred !== !!s.on) { a.starred = !!s.on; markDirty(a); } continue; }
+    if (!s.on || !s.a) continue;
+    const x = s.a, clean = sanitize(x.html || (x.text ? `<p>${esc(x.text)}</p>` : ''), x.link || '');
+    const art = { id, feedId: x.feedId, title: x.title || '(untitled)', link: x.link || '', author: x.author || '', date: x.date || Date.now(), raw: '', html: clean.html, text: (x.text || clean.text).slice(0, 400), words: clean.words,
+      image: x.image || '', read: true, starred: true, added: Date.now(), lastSeen: Date.now(), video: x.video || '', audio: x.audio || '', dur: x.dur || 0 };
+    S.articles.set(id, art); markDirty(art);
+  }
+  lsSet('feedme.stars', v.stars);
+  return added;
+}
+// The built-in starter list (your Feedly subscriptions), for new accounts until an admin offers their own.
+const SEED = () => $$('outline[xmlUrl]', new DOMParser().parseFromString(DEFAULT_OPML, 'application/xml')).map(o => {
+  const p = o.parentElement;
+  return { title: o.getAttribute('title') || o.getAttribute('text') || '', url: o.getAttribute('xmlUrl'), siteUrl: o.getAttribute('htmlUrl') || '', folder: p.localName === 'outline' ? p.getAttribute('title') || p.getAttribute('text') || '' : '' };
+});
+// The subscriptions a device had before accounts (or that someone set up by hand) count as theirs.
+function customized() {
+  if (!S.feeds.length) return false;
+  if ([...S.articles.values()].some(a => a.starred)) return true;
+  const seed = new Set(SEED().map(f => f.url));
+  return S.feeds.length !== seed.size || S.feeds.some(f => !seed.has(f.url));
+}
+function forgetLocal() {
+  AC.applying = true; S.feeds = []; saveFeeds(); AC.applying = false;
+  S.articles.clear(); DB.clear(); S.selectedId = null; S.view = { type: 'all' };
+  ['feedme.gone', 'feedme.stars', 'feedme.place', 'feedme.podmarks', 'feedme.ytsimilar', 'feedme.tvseen'].forEach(k => localStorage.removeItem(k));
+  podMarks = null;
+}
+async function loadStarter() {
+  try { const { value } = await haCall({ type: 'frontend/get_system_data', key: SYNC_KEY }); AC.starter = value?.starter?.length ? value : null; }
+  catch { AC.starter = null; }
+}
+async function offerStarter() {
+  const value = { starter: S.feeds.map(({ url, title, folder, siteUrl }) => ({ url, title, folder: folder || '', siteUrl: siteUrl || '' })), by: AC.user?.name || '', at: Date.now() };
+  await haCall({ type: 'frontend/set_system_data', key: SYNC_KEY, value });
+  AC.starter = value;
+}
+const pushSync = v => haCall({ type: 'frontend/set_user_data', key: SYNC_KEY, value: { ...v, at: Date.now() } });
+
+async function sync() {
+  if (!AC.auth || AC.welcome) return;
+  if (AC.busy) { AC.again = true; return AC.busy; }
+  AC.busy = (async () => {
+    try {
+      if (!AC.user) { AC.user = await haCall({ type: 'auth/current_user' }); if (AC.user.is_admin) await loadStarter(); }
+      const me = { userId: AC.user.id, name: AC.user.name }, acct = lsGet('feedme.acct', {});
+      if (acct.userId && acct.userId !== me.userId) { forgetLocal(); localStorage.removeItem('feedme.acct'); render(); toast(`Showing ${me.name}'s feeds`); }
+      const { value } = await haCall({ type: 'frontend/get_user_data', key: SYNC_KEY });
+      if (!value?.v) {
+        // Nothing in this profile yet: this device's own subscriptions become theirs (the phone in use before accounts),
+        // otherwise they pick from the starter list.
+        if (acct.userId !== me.userId && !customized()) {
+          await loadStarter();
+          if (!AC.welcome) welcomeOpen((AC.starter?.starter || SEED()));
+          return;
+        }
+        lsSet('feedme.acct', me);
+        await pushSync(mergeSync(null));
+        if (AC.user.is_admin && S.feeds.length) { await loadStarter(); if (!AC.starter) await offerStarter().catch(() => {}); }
+      } else {
+        const v = mergeSync(value), added = applySync(v);
+        lsSet('feedme.acct', me);
+        if (JSON.stringify([v.feeds, v.gone, v.stars]) !== JSON.stringify([value.feeds, value.gone || {}, value.stars || {}])) await pushSync(v);
+        render();
+        if (added.length) refreshAll(added, { quiet: true });
+      }
+      AC.last = Date.now(); AC.err = '';
+    } catch (e) {
+      AC.err = e.message;
+      if (e.auth) { haSave(null); AC.user = null; toast('Sign in again to keep your feeds with your account', 'Sign in', haLogin); }
+    } finally {
+      AC.busy = null; renderAccount();
+      if (AC.again) { AC.again = false; syncSoon(); }
+    }
+  })();
+  return AC.busy;
+}
+let syncTimer = null;
+function syncSoon(ms = 2000) {
+  if (!AC.auth || AC.welcome) return;
+  clearTimeout(syncTimer); syncTimer = setTimeout(() => { syncTimer = null; sync(); }, ms);
+}
+
+// --- first start on an empty profile: pick from the starter feeds, all ticked ---
+function welcomeOpen(list) {
+  AC.welcome = list;
+  const by = new Map();
+  for (const f of list) { const k = f.folder || ''; if (!by.has(k)) by.set(k, []); by.get(k).push(f); }
+  const groups = [...by].sort((a, b) => !a[0] - !b[0]);
+  $('#w-title').textContent = AC.user?.name ? `Welcome, ${AC.user.name}` : 'Welcome to Feed Me';
+  $('#w-intro').textContent = `${AC.starter?.by ? `These are ${AC.starter.by}'s feeds` : 'Here are some feeds to start with'}, all ticked. Untick what you don't want; you can add and remove feeds anytime.`
+    + (AC.auth ? ' Your subscriptions and starred articles stay with your Home Assistant account.' : '');
+  $('#w-list').innerHTML = groups.map(([folder, fs]) => `<div class="wgrp">
+      <div class="whead"><label><input type="checkbox" class="wfold" checked><b>${esc(folder || 'Other')}</b></label>
+        <button type="button" class="wmore" aria-expanded="${groups.length === 1 || fs.length <= 4}"><span class="wn"></span>${ic('down')}</button></div>
+      <div class="pick"${groups.length === 1 || fs.length <= 4 ? '' : ' hidden'}>${fs.map(f => `<label><input type="checkbox" checked data-u="${esc(f.url)}"><span>${esc(f.title || host(f.url))}<small>${esc(host(f.siteUrl || f.url))}</small></span></label>`).join('')}</div></div>`).join('');
+  welcomeCount();
+  if (!$('#dlg-welcome').open) $('#dlg-welcome').showModal();
+  renderList();
+}
+function welcomeCount() {
+  for (const g of $$('#w-list .wgrp')) {
+    const all = $$('input[data-u]', g), on = all.filter(i => i.checked).length, fold = $('.wfold', g);
+    fold.checked = on === all.length; fold.indeterminate = on > 0 && on < all.length;
+    $('.wn', g).textContent = `${on} of ${all.length}`;
+  }
+  const n = $$('#w-list input[data-u]:checked').length;
+  $('#w-go').textContent = n ? `Follow ${n} feed${n === 1 ? '' : 's'}` : 'Start with no feeds';
+}
+function welcomeDone() {
+  const urls = new Set($$('#w-list input[data-u]:checked').map(i => i.dataset.u));
+  const pick = (AC.welcome || []).filter(f => urls.has(f.url));
+  AC.welcome = null; $('#dlg-welcome').close();
+  for (const f of pick) if (!S.feeds.some(x => x.url === f.url)) S.feeds.push({ id: hash(f.url), url: f.url, title: f.title || host(f.url), folder: f.folder || '', siteUrl: f.siteUrl || '', error: '' });
+  if (AC.user) lsSet('feedme.acct', { userId: AC.user.id, name: AC.user.name });
+  else localStorage.setItem('feedme.local', '1');
+  saveFeeds(); render();
+  if (AC.auth) sync();
+  const fresh = S.feeds.filter(f => !f.lastFetched);
+  if (fresh.length) refreshAll(fresh, { quiet: true });
+}
+
+function renderAccount() {
+  const el = $('#s-account'); if (!el) return;
+  if (!haHosted()) { el.innerHTML = ''; return; }
+  const u = AC.user;
+  el.innerHTML = `<div class="sect">Account</div>` + (AC.auth
+    ? `<div class="setrow"><span>${u ? `Signed in as <b>${esc(u.name)}</b>` : 'Signed in'}<br><span class="hint">${AC.err ? `Couldn't sync: ${esc(AC.err)}` : AC.last ? `Your subscriptions and starred articles follow you to every device · synced ${AC.last > Date.now() - 60e3 ? 'just now' : ago(AC.last) + ' ago'}` : 'Syncing…'}</span></span><button class="btn" data-acct="signout">Sign out</button></div>`
+      + (u?.is_admin ? `<div class="setrow"><span>Starter feeds for new accounts<br><span class="hint">${AC.starter ? `${AC.starter.starter.length} feeds from ${esc(AC.starter.by || 'an admin')}, all ticked; each person unticks what they don't want` : 'Not set: new accounts start from the built-in list'}</span></span><button class="btn" data-acct="starter">Use my ${S.feeds.length}</button></div>` : '')
+    : `<div class="setrow"><span>Not signed in<br><span class="hint">Sign in with your Home Assistant account and your subscriptions and starred articles follow you to every device. Opening Feed Me from Home View's Apps signs you in by itself.</span></span><button class="btn primary" data-acct="signin">Sign in</button></div>`);
+  $('#s-local').textContent = AC.auth ? 'Subscriptions and starred articles are kept in your Home Assistant profile; everything else stays on this device.' : 'Everything is stored on this device only.';
+}
+async function accountAction(act) {
+  if (act === 'signin') return haLogin();
+  if (act === 'signout') {
+    if (!confirm('Sign out of Feed Me on this device? Your feeds stay here, and stay in your Home Assistant profile.')) return;
+    const d = AC.auth; haSave(null); AC.user = null; AC.last = 0; localStorage.setItem('feedme.signedout', '1');
+    if (d?.from === 'feedme' && d.refresh_token) fetch('/auth/revoke', { method: 'POST', body: new URLSearchParams({ token: d.refresh_token }) }).catch(() => {});
+    return renderAccount();
+  }
+  if (act === 'starter') {
+    if (!confirm(`New accounts will start with your ${S.feeds.length} feeds ticked. OK?`)) return;
+    try { await offerStarter(); toast('New accounts start with your feeds'); } catch (e) { toast(e.message); }
+    renderAccount();
+  }
+}
+
 /* ---------- boot ---------- */
 async function init() {
   loadSettings(); applyTheme();
+  haLoad(); await haCallback();
   await DB.open();
   const shorts = [];
   for (const a of await DB.all()) { delete a.showFull; if (a.full && /\{"status":"ok","feed"/.test(a.full)) { delete a.full; delete a.fullWords; } if (isShort(a)) shorts.push(a.id); else S.articles.set(a.id, a); }
   if (shorts.length) DB.write([], shorts); // stored before Shorts were filtered out
   try { S.feeds = JSON.parse(localStorage.getItem('feedme.feeds') || 'null'); } catch { S.feeds = null; }
-  if (!Array.isArray(S.feeds)) { S.feeds = []; importOPML(DEFAULT_OPML); }
+  // On Home Assistant a new device waits for the person's account (or their pick) instead of the built-in list.
+  if (!Array.isArray(S.feeds)) { S.feeds = []; if (!haHosted()) importOPML(DEFAULT_OPML); }
   saveFeeds();
   if (S.view.type === 'feed' && !S.feedMap.has(S.view.id)) S.view = { type: 'all' };
   if (S.view.type === 'folder' && !S.feeds.some(f => f.folder === S.view.name)) S.view = { type: 'all' };
@@ -2919,6 +3276,16 @@ async function init() {
   scheduleAuto();
   // refresh on every launch unless we just did; failed or never-fetched feeds always get another try
   if (S.feeds.some(f => !f.lastFetched || f.error) || Date.now() - S.lastRefresh > 60e3) refreshAll(S.feeds, { quiet: true });
+  if (AC.auth) { sync(); renderList(); }
+  else if (haHosted() && S.feeds.length && Date.now() - (+localStorage.getItem('feedme.nudged') || 0) > 3 * 864e5 && !localStorage.getItem('feedme.signedout')) {
+    localStorage.setItem('feedme.nudged', Date.now());
+    toast('Sign in to keep your feeds with your Home Assistant account', 'Sign in', haLogin);
+  }
+  // changes made just before leaving go out now; coming back picks up what other devices changed
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { if (syncTimer) { clearTimeout(syncTimer); syncTimer = null; sync(); } }
+    else if (AC.auth && Date.now() - AC.last > 60e3) sync();
+  });
 }
 init();
 </script>
