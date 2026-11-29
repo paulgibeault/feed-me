@@ -67,6 +67,8 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .folder.open .chev{transform:rotate(90deg)}
 .nav-item .err{color:#d97706;font-weight:700;font-size:12px}
 .fav{width:16px;height:16px;border-radius:4px;flex:none;object-fit:contain}
+.fav-l.home{background:none;font-size:13px;text-transform:none}
+.homeacts{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0 4px}
 .fav-l{display:inline-grid;place-items:center;width:16px;height:16px;border-radius:4px;flex:none;background:var(--bg3);color:var(--muted);font-size:10px;font-weight:700;text-transform:uppercase}
 .side-foot{display:flex;gap:4px;padding:10px 10px calc(10px + var(--sb));border-top:1px solid var(--border)}
 .side-foot button{display:flex;align-items:center;justify-content:center;gap:6px;padding:8px;border-radius:8px;color:var(--muted);font-size:13px;flex:1}
@@ -803,6 +805,7 @@ const ICONS = {
 const ic = (n, c = '') => `<svg class="ic ${c}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n] || ''}</svg>`;
 
 function favicon(feed, cls = 'fav') {
+  if (feed?.home) return '<span class="fav-l home" aria-hidden="true">🏠</span>';
   const h = host(feed?.siteUrl || feed?.url || '');
   const letter = esc((feed?.title || h || '?').trim()[0] || '?');
   if (!h) return `<span class="fav-l">${letter}</span>`;
@@ -882,8 +885,11 @@ function saveSettings() { S.settings.view = S.view; localStorage.setItem('feedme
 function saveFeeds() {
   trackFeeds();
   localStorage.setItem('feedme.feeds', JSON.stringify(S.feeds));
-  S.feedMap = new Map(S.feeds.map(f => [f.id, f]));
+  buildFeedMap();
 }
+// The built-in Home feed is in the map (so it shows, counts and filters like any feed) but never in S.feeds, so it
+// isn't synced, exported, offered as a starter feed, or removable.
+function buildFeedMap() { S.feedMap = new Map([...(homeOn() ? [HOME] : []), ...(S.feeds || [])].map(f => [f.id, f])); }
 let flushTimer;
 function markDirty(a) { S.dirty.add(a.id); clearTimeout(flushTimer); flushTimer = setTimeout(flush, 400); }
 function flush() {
@@ -1562,6 +1568,7 @@ function mergeItems(feed, items) {
 }
 
 async function refreshFeed(feed) {
+  if (feed.home) return refreshHome();
   // YouTube's feed server answers a share of requests with a spurious 404/500; a retry usually works
   const yt = /^https:\/\/www\.youtube\.com\/feeds\//.test(feed.url);
   let r;
@@ -1577,6 +1584,7 @@ async function refreshFeed(feed) {
 }
 
 async function refreshAll(feeds = S.feeds, { quiet = false } = {}) {
+  if (feeds === S.feeds && homeOn()) feeds = [HOME, ...feeds];
   if (!feeds.length) return;
   if (S.refreshing) { S.refreshAgain = true; return; } // e.g. an import during the launch refresh: picked up when it ends
   if (navigator.onLine === false) { if (!quiet) toast("You're offline — showing saved articles"); return; }
@@ -1700,7 +1708,7 @@ async function discoverAndAdd(input, folder) {
 }
 
 function removeFeed(id) {
-  const f = S.feedMap.get(id); if (!f) return;
+  const f = S.feedMap.get(id); if (!f || f.home) return;
   S.feeds = S.feeds.filter(x => x.id !== id); saveFeeds();
   const dels = [];
   for (const a of S.articles.values()) if (a.feedId === id && !a.starred) dels.push(a.id);
@@ -1999,6 +2007,7 @@ function renderNav() {
     const n = c.byFeed.get(f.id) || 0;
     return `<button class="nav-item feed${top ? ' top' : ''}${act('feed', f.id)}" data-view="feed" data-id="${f.id}" title="${esc(f.title)}${f.error ? ' — ' + esc(f.error) : ''}">${favicon(f)}<span class="name">${esc(f.title)}</span>${f.error ? '<span class="err" title="' + esc(f.error) + '">!</span>' : ''}${num(n)}</button>`;
   };
+  if (homeOn()) h += feedRow(HOME, true);
   for (const [folder, feeds] of groupFeeds()) {
     if (!folder) { h += feeds.map(f => feedRow(f, true)).join(''); continue; }
     const open = !S.settings.collapsed[folder];
@@ -2013,11 +2022,12 @@ function renderNav() {
   let ch = `<button class="chip ftog only-phone${uo ? ' on' : ''}" data-filter="${uo ? 'all' : 'unread'}" aria-pressed="${uo}">${ic(uo ? 'check' : 'dot')}Unread only</button><span class="sep only-phone"></span>`
     + chip('All', 'data-view="all"', c.total, v.type === 'all')
     + chip('Today', 'data-view="today"', c.today, v.type === 'today')
+    + (homeOn() ? chip(favicon(HOME) + 'Home', `data-view="feed" data-id="${HOME.id}"`, c.byFeed.get(HOME.id), v.type === 'feed' && v.id === HOME.id) : '')
     + chip(ic('star') + 'Starred', 'data-view="starred"', c.starred, v.type === 'starred')
     + (c.hasVideo ? chip(ic('play') + 'Videos', 'data-view="video"', c.video, v.type === 'video') : '')
     + (c.hasAudio ? chip(ic('headphones') + 'Podcasts', 'data-view="audio"', c.audio, v.type === 'audio') : '');
   for (const [folder, feeds] of groupFeeds()) if (folder) ch += chip(esc(folder), `data-view="folder" data-name="${esc(folder)}"`, feeds.reduce((s, f) => s + (c.byFeed.get(f.id) || 0), 0), v.type === 'folder' && v.name === folder);
-  if (v.type === 'feed') { const f = S.feedMap.get(v.id); ch += chip(favicon(f) + esc(f?.title || 'Feed'), `data-view="feed" data-id="${v.id}"`, c.byFeed.get(v.id), true); }
+  if (v.type === 'feed' && v.id !== HOME.id) { const f = S.feedMap.get(v.id); ch += chip(favicon(f) + esc(f?.title || 'Feed'), `data-view="feed" data-id="${v.id}"`, c.byFeed.get(v.id), true); }
   patchHTML($('#chips'), ch);
   $('#view-title').textContent = viewTitle();
   document.title = c.total ? `(${c.total}) Feed Me` : 'Feed Me';
@@ -2157,19 +2167,20 @@ function renderReader() {
   const vid = a.video;
   const heroNeeded = !vid && !a.audio && a.image && !content.includes(a.image.split('?')[0].split('/').pop());
   const aud = !vid && a.audio;
-  const thin = !vid && !aud && !showFull && a.link && (a.words || 0) < 150;
+  const hm = a.home;
+  const thin = !hm && !vid && !aud && !showFull && a.link && (a.words || 0) < 150;
   const player = vid ? `<div class="player"><iframe src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(vid)}?rel=0&amp;playsinline=1" title="${esc(a.title)}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>` : '';
   const nx = nextIn(1, a.id, true) || nextIn(1, a.id);
   body.innerHTML = `<article class="post">
-    <a class="kicker" href="${esc(f?.siteUrl || a.link)}" target="_blank" rel="noopener">${favicon(f)} ${esc(f?.title || '')}</a>
-    <h1><a href="${esc(a.link)}" target="_blank" rel="noopener">${esc(a.title)}</a></h1>
+    ${hm ? `<span class="kicker">${favicon(f)} ${esc(f?.title || '')}</span>` : `<a class="kicker" href="${esc(f?.siteUrl || a.link)}" target="_blank" rel="noopener">${favicon(f)} ${esc(f?.title || '')}</a>`}
+    <h1>${hm ? esc(a.title) : `<a href="${esc(a.link)}" target="_blank" rel="noopener">${esc(a.title)}</a>`}</h1>
     <div class="byline">${a.author ? `<span>${esc(a.author)}</span>` : ''}<span title="${esc(fullDate(a.date))}">${esc(shortDate(a.date))}</span>${aud ? (a.dur ? `<span>${fmtDur(a.dur)}</span>` : '') : words && !vid ? `<span>${mins} min read</span>` : ''}</div>
     ${player}${vid ? tvRow(a) : ''}${aud ? `<div class="episode">${a.image ? `<img class="ep-art" src="${esc(a.image)}" alt="" referrerpolicy="no-referrer">` : ''}<div class="ep-ctl"><button class="btn primary" data-act="play"></button><span class="ep-time"></span><div class="ep-bar"><i></i></div></div></div>` : ''}${heroNeeded ? `<figure class="hero"><img src="${esc(a.image)}" alt="" referrerpolicy="no-referrer"></figure>` : ''}
     ${thin ? `<div class="notice">${ic('doc')}<span>This feed only includes a preview.</span><button class="btn" data-act="full">Load full article</button></div>` : ''}
     ${showFull ? `<div class="notice">${ic('doc')}<span>Showing text extracted from the original page.</span><button class="btn" data-act="full">Show feed version</button></div>` : ''}
     <div class="content">${content || `<p>${esc(a.text)}</p>`}</div>
     <div class="post-foot">
-      <div class="row2"><a class="btn" href="${esc(a.link)}" target="_blank" rel="noopener">${ic('external')} ${vid ? 'Watch' : aud ? 'Episode page on' : 'Read'}${aud ? '' : ' on'} ${esc(vid ? 'YouTube' : host(a.link) || 'site')}</a></div>
+      ${hm ? `<div class="homeacts">${(hm.actions || []).map((x, i) => `<button class="btn${i ? '' : ' primary'}" data-act="haction" data-i="${i}">${esc(x.label)}</button>`).join('')}${a.link ? `<button class="btn" data-act="hopen">${ic('external')} Open ${esc(hm.srcName || 'app')}</button>` : ''}</div>` : `<div class="row2"><a class="btn" href="${esc(a.link)}" target="_blank" rel="noopener">${ic('external')} ${vid ? 'Watch' : aud ? 'Episode page on' : 'Read'}${aud ? '' : ' on'} ${esc(vid ? 'YouTube' : host(a.link) || 'site')}</a></div>`}
       ${nx ? `<button class="next" data-act="next" data-id="${nx.id}"><small>Up next</small><b>${esc(nx.title)}</b><span>${esc(S.feedMap.get(nx.feedId)?.title || '')} · ${ago(nx.date)}</span></button>` : `<p class="hint">That's the end of this list. ✨</p>`}
     </div>
   </article>`;
@@ -2186,7 +2197,7 @@ function updateReaderBar() {
   const rb = $('#btn-read'), sb = $('#btn-star'), fb = $('#btn-full');
   rb.innerHTML = ic('dot', a.read ? '' : 'fill'); rb.title = a.read ? 'Mark unread (m)' : 'Mark read (m)'; rb.classList.toggle('on', !a.read);
   sb.innerHTML = ic('star', a.starred ? 'fill' : ''); sb.classList.toggle('on', a.starred); sb.title = a.starred ? 'Unstar (s)' : 'Star (s)';
-  fb.classList.toggle('on', !!a.showFull); fb.disabled = !a.link;
+  fb.classList.toggle('on', !!a.showFull); fb.disabled = !a.link || !!a.home;
   $('#btn-prev').disabled = !nextIn(-1); $('#btn-next').disabled = !nextIn(1);
 }
 
@@ -2237,7 +2248,7 @@ function markRead(items) {
   toast(`Marked ${items.length} as read`, 'Undo', () => { items.forEach(a => { a.read = false; markDirty(a); }); renderNav(); renderList(); updateReaderBar(); });
 }
 const markAllRead = () => markRead(visibleArticles());
-function openOriginal(a = S.articles.get(S.selectedId)) { if (a?.link) window.open(a.link, '_blank', 'noopener'); }
+function openOriginal(a = S.articles.get(S.selectedId)) { if (a?.home) homeOpen(a.link); else if (a?.link) window.open(a.link, '_blank', 'noopener'); }
 async function share(a = S.articles.get(S.selectedId)) {
   if (!a?.link) return;
   if (navigator.share) { try { await navigator.share({ title: a.title, url: a.link }); } catch {} return; }
@@ -2245,7 +2256,7 @@ async function share(a = S.articles.get(S.selectedId)) {
 }
 
 async function toggleFull(a = S.articles.get(S.selectedId)) {
-  if (!a?.link) return;
+  if (!a?.link || a.home) return;
   if (a.full) { a.showFull = !a.showFull; renderReader(); updateReaderBar(); return; }
   const fb = $('#btn-full'); fb.classList.add('spin');
   $$('[data-act=full]').forEach(b => { b.disabled = true; b.textContent = 'Loading…'; });
@@ -2585,6 +2596,8 @@ function bind() {
     if (b.dataset.act === 'play') { const start = !(S.selectedId === P.id && playing()); togglePlay(S.selectedId); if (start && isPhone()) npShow(); }
     if (b.dataset.act === 'tv') playOnTv(tvQueueFrom(S.selectedId));
     if (b.dataset.act === 'seek') playEpisode(S.selectedId, { at: +b.dataset.t });
+    if (b.dataset.act === 'hopen') openOriginal();
+    if (b.dataset.act === 'haction') homeAction(S.articles.get(S.selectedId), +b.dataset.i);
   });
   const rs = $('#rscroll');
   rs.addEventListener('scroll', () => {
@@ -2931,7 +2944,7 @@ const lsGet = (k, d) => { try { return JSON.parse(localStorage.getItem(k) || 'nu
 const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
 const authErr = msg => Object.assign(new Error(msg), { auth: true });
 
-function haSave(d) { AC.auth = d; d ? lsSet('feedme.ha', d) : localStorage.removeItem('feedme.ha'); }
+function haSave(d) { AC.auth = d; d ? lsSet('feedme.ha', d) : localStorage.removeItem('feedme.ha'); if (!d) homeUser = null; buildFeedMap(); }
 function haLoad() {
   if (!haHosted()) return;
   const m = location.hash.match(/[#&]hv-signin=([^&]+)/);
@@ -3017,6 +3030,137 @@ async function haCall(msg) {
       return r;
     } catch (e) { if (e.auth && i === 0 && !AC.auth?.llat) continue; throw e; }
   }
+}
+
+// --- Home: the household's event stream, a built-in feed for everyone signed in ---
+// Apps publish events onto a Local To-do list in HA (todo.home_feed; format and publisher library in ~/work/home-feed):
+// one item per event, the event as JSON in an HTML comment in its description. Items added by hand in HA (or with
+// Assist: "add … to Home Feed") show too, as notes from Home Assistant. Read state stays on the device, like any feed.
+const HOME_ENTITY = 'todo.home_feed', HOME_MARK = '<!--home-feed ', HOME_END = ' -->';
+const HOME = { id: 'home', url: 'ha:' + HOME_ENTITY, title: 'Home', folder: '', siteUrl: '', home: true, error: '' };
+const homeOn = () => haHosted() && !!AC.auth;
+let homeUser = null, homePruned = 0, homeCreated = 0;
+function homeDecode(it) {
+  const d = it.description || '', i = d.indexOf(HOME_MARK);
+  if (i < 0) return it.status === 'completed' ? null : { src: 'ha', srcName: 'Home Assistant', key: 'item:' + it.uid, kind: 'activity', title: it.summary || '', body: d, hand: true };
+  try {
+    const ev = JSON.parse(d.slice(i + HOME_MARK.length, d.lastIndexOf(HOME_END)));
+    return ev?.v === 1 && ev.src && ev.key && ev.title ? { ...ev, done: it.status === 'completed' } : null;
+  } catch { return null; }
+}
+function homeVisible(ev, now, user) {
+  if (ev.done || (ev.from && ev.from > now) || (ev.until && ev.until <= now)) return false;
+  if (!Array.isArray(ev.to) || !ev.to.length) return true;
+  const me = [user?.id, user?.name].filter(Boolean).map(x => String(x).toLowerCase());
+  return ev.to.some(x => me.includes(String(x).toLowerCase()));
+}
+// Plain text: "- " lines become a list, other lines paragraphs.
+function homeHtml(body) {
+  let h = '', ul = false;
+  for (const line of String(body || '').split('\n')) {
+    const li = /^\s*[-•]\s+(.*)$/.exec(line);
+    if (li && !ul) { h += '<ul>'; ul = true; } else if (!li && ul) { h += '</ul>'; ul = false; }
+    if (li) h += `<li>${esc(li[1])}</li>`; else if (line.trim()) h += `<p>${esc(line)}</p>`;
+  }
+  return h + (ul ? '</ul>' : '');
+}
+// An admin's Feed Me makes the list the first time (a Local To-do named "Home Feed" → todo.home_feed).
+async function homeCreate() {
+  if (Date.now() - homeCreated < 6e4) return; homeCreated = Date.now();
+  const token = await haToken();
+  const api = (path, body) => fetch(path, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+    .then(r => { if (!r.ok) throw new Error(`Home Assistant answered ${r.status}`); return r.json(); });
+  const flow = await api('/api/config/config_entries/flow', { handler: 'local_todo' });
+  const done = await api(`/api/config/config_entries/flow/${flow.flow_id}`, { todo_list_name: 'Home Feed' });
+  if (done.type !== 'create_entry') throw new Error("Home Assistant didn't create the Home Feed list");
+}
+async function refreshHome() {
+  homeUser ||= await haCall({ type: 'auth/current_user' });
+  let r;
+  try { r = await haCall({ type: 'todo/item/list', entity_id: HOME_ENTITY }); }
+  catch (e) {
+    if (!/not found/i.test(e.message)) throw e;
+    if (!homeUser.is_admin) throw new Error("Not set up yet: it starts when an admin opens Feed Me");
+    await homeCreate();
+    await new Promise(ok => setTimeout(ok, 2500));
+    r = await haCall({ type: 'todo/item/list', entity_id: HOME_ENTITY });
+  }
+  const now = Date.now(), me = homeUser, seen = new Set(), items = r?.items || [];
+  let added = 0;
+  for (const it of items) {
+    const ev = homeDecode(it);
+    if (!ev || !homeVisible(ev, now, me)) continue;
+    const id = 'home:' + hash(ev.src + '|' + ev.key);
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const mine = !!(ev.by && me?.name && ev.by.toLowerCase() === me.name.toLowerCase());
+    let a = S.articles.get(id);
+    if (!a) {
+      // Your own doings arrive read: the feed is for what the rest of the house did.
+      // A nudge is dated when it turns up here (its day starts at midnight); activity when it happened.
+      a = { id, feedId: HOME.id, read: mine, starred: false, added: now, raw: '', video: '', audio: '', dur: 0, date: ev.kind === 'nudge' || ev.hand ? now : Math.min(now, ev.t || now) };
+      S.articles.set(id, a); if (!mine) added++;
+    }
+    const sig = JSON.stringify(ev);
+    if (a.hsig !== sig) {
+      const c = sanitize(homeHtml(ev.body), location.href);
+      Object.assign(a, {
+        hsig: sig, title: (ev.icon ? ev.icon + ' ' : '') + ev.title, link: ev.link ? absUrl(ev.link, location.href) : '',
+        author: ev.srcName + (ev.by ? ' · ' + ev.by : ''), html: c.html, words: 0,
+        text: String(ev.body || '').split('\n').map(l => l.replace(/^\s*[-•]\s+/, '').trim()).filter(Boolean).join('; ').slice(0, 400),
+        image: ev.image ? absUrl(ev.image, location.href) : '', home: { src: ev.src, srcName: ev.srcName, kind: ev.kind, actions: ev.actions || [] },
+      });
+      if (!ev.hand && ev.kind !== 'nudge') a.date = Math.min(now, ev.t || a.date);
+      markDirty(a);
+      if (S.selectedId === id) renderReader();
+    }
+    a.lastSeen = now;
+  }
+  // Resolved, expired or taken back: gone from the feed (unless starred, or open right now).
+  const dels = [];
+  for (const a of S.articles.values()) if (a.feedId === HOME.id && !seen.has(a.id) && !a.starred && a.id !== S.selectedId) dels.push(a.id);
+  dels.forEach(id => S.articles.delete(id)); DB.write([], dels);
+  HOME.error = ''; HOME.lastFetched = now;
+  // Tidy the list: anything past its time (an hour's grace) or ticked off in HA. Any device may; at most hourly.
+  if (now - homePruned > 36e5) {
+    homePruned = now;
+    const old = items.filter(it => { const ev = homeDecode(it); return ev && !ev.hand && (ev.done || (ev.until && ev.until < now - 36e5)); }).map(it => it.uid);
+    if (old.length) haCall({ type: 'call_service', domain: 'todo', service: 'remove_item', service_data: { item: old }, target: { entity_id: HOME_ENTITY } }).catch(() => {});
+  }
+  return added;
+}
+// Between full refreshes: Home every minute while Feed Me is on screen, and when it comes back.
+let homeBusy = false;
+async function homeTick() {
+  if (!homeOn() || document.hidden || homeBusy || S.refreshing) return;
+  homeBusy = true;
+  try { await refreshHome(); } catch (e) { HOME.error = e.message; }
+  finally { homeBusy = false; renderNav(); renderList({ bg: true }); }
+}
+// Links into the other apps on this HA carry this sign-in (the hub's hand-over, #hv-signin=…): iOS opens them in a
+// browser view that doesn't share Feed Me's storage. Only on the link that's opened, never stored.
+function homeOpen(url) {
+  if (!url) return;
+  let u; try { u = new URL(url, location.href); } catch { return; }
+  const d = AC.auth;
+  if (u.origin === location.origin && u.pathname.startsWith('/local/') && d?.access_token) {
+    const t = { access_token: d.access_token, refresh_token: d.refresh_token || null, expires: d.expires || 0, llat: !!d.llat, clientId: d.clientId || haClientId() };
+    u.hash = (u.hash.length > 1 ? u.hash + '&' : '#') + 'hv-signin=' + encodeURIComponent(btoa(JSON.stringify(t)));
+  }
+  flush(); savePlace();
+  const w = window.open(u.href, '_blank');
+  if (w) w.opener = null; else location.href = u.href;
+}
+async function homeAction(a, i) {
+  const x = a?.home?.actions?.[i]; if (!x) return;
+  if (!a.read) { a.read = true; markDirty(a); updateItem(a); scheduleNavOnly(); updateReaderBar(); }
+  if (x.url) return homeOpen(x.url);
+  const c = x.call; if (!c?.domain || !c.service) return;
+  if (x.confirm && !confirm(x.confirm)) return;
+  try {
+    await haCall({ type: 'call_service', domain: c.domain, service: c.service, service_data: c.data || {}, ...(c.target ? { target: c.target } : {}) });
+    toast(`${x.label}: done`); setTimeout(homeTick, 1500);
+  } catch (e) { toast(e.message); }
 }
 
 // --- what follows the person ---
@@ -3274,8 +3418,11 @@ async function init() {
   }
   S.lastRefresh = Math.max(0, ...S.feeds.map(f => f.lastFetched || 0));
   scheduleAuto();
+  setInterval(homeTick, 60e3);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) homeTick(); });
   // refresh on every launch unless we just did; failed or never-fetched feeds always get another try
   if (S.feeds.some(f => !f.lastFetched || f.error) || Date.now() - S.lastRefresh > 60e3) refreshAll(S.feeds, { quiet: true });
+  else homeTick();
   if (AC.auth) { sync(); renderList(); }
   else if (haHosted() && S.feeds.length && Date.now() - (+localStorage.getItem('feedme.nudged') || 0) > 3 * 864e5 && !localStorage.getItem('feedme.signedout')) {
     localStorage.setItem('feedme.nudged', Date.now());
