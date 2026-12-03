@@ -1195,9 +1195,23 @@ function playerInit() {
     set('seekbackward', d => skip(-(d.seekOffset || 15)));
     set('seekforward', d => skip(d.seekOffset || 30));
     set('seekto', d => { au.currentTime = d.seekTime; tick(); });
+  } else if ('mediaSession' in navigator) {
+    // …but the YouTube player in a video article sets its own handlers each time it plays or pauses, and WebKit keeps
+    // one command list for the whole page that a closed frame never takes back: after any video, AirPods stopped
+    // working for videos and podcasts alike until the app restarted. Clearing a handler from this page drops that
+    // command from the shared list whoever added it; an empty list means WebKit's defaults, toggle included. The
+    // frame's handlers stay put, so a tap while a video plays still reaches YouTube's play/pause.
+    for (const ev of ['play', 'playing', 'pause']) au.addEventListener(ev, remoteToggle);
+    setInterval(() => { if (document.querySelector('iframe')) remoteToggle(); }, 1000);
+    addEventListener('blur', () => setTimeout(remoteToggle, 500)); // a tap into the video frame, which is when it starts
   }
   // come back to the episode you were listening to, paused where you left it
   if (S.settings.playing && S.articles.get(S.settings.playing)?.audio) playEpisode(S.settings.playing, { autoplay: false });
+}
+
+const MS_ACTIONS = ['play', 'pause', 'stop', 'seekbackward', 'seekforward', 'seekto', 'previoustrack', 'nexttrack', 'skipad'];
+function remoteToggle() {
+  for (const k of MS_ACTIONS) try { navigator.mediaSession.setActionHandler(k, null); } catch {}
 }
 
 function playEpisode(id, { at = null, autoplay = true } = {}) {
