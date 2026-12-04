@@ -1142,7 +1142,63 @@ function sanitize(html, base) {
 }
 
 /* ---------- podcast player ---------- */
-const P = { el: null, id: null, pending: 0, lastSave: 0, lastPlayed: 0 };
+const P = { el: null, id: null, pending: 0, lastSave: 0, lastPlayed: 0, restoring: false };
+// Inside the Feed Me iPhone app (ios/), episodes play through native audio: iOS freezes a web page soon after its
+// audio pauses, so AirPods could pause but never resume. The app injects window.native; NativeAudio stands in for
+// the <audio> element with the parts of it the player uses. Everywhere else NATIVE is null and nothing changes.
+const NATIVE = window.native?.caps?.includes('audio') ? window.native : null;
+const MS = !NATIVE && 'mediaSession' in navigator; // the app owns the lock screen itself
+class NativeAudio extends EventTarget {
+  constructor() {
+    super();
+    this._src = ''; this._t = 0; this._rate = 1; this._gen = 0; this._swallow = false;
+    this.duration = NaN; this.paused = true; this.readyState = 0;
+    NATIVE.on('audio', s => this._state(s));
+  }
+  get src() { return this._src; }
+  set src(u) {
+    this._src = u; this._t = P.pending || 0; this.duration = NaN; this.paused = true; this.readyState = 0;
+    // Each load gets a number, and the app's events carry it: comparing URLs would break on ones Swift re-encodes.
+    // `restore` (reopening the episode at launch) lets the app's own position win: it kept counting while the page
+    // was frozen in the background.
+    let url = u; try { url = new URL(u, location.href).href; } catch {}
+    NATIVE.call('audio.load', { url, gen: ++this._gen, at: P.pending || 0, rate: this._rate, restore: !!P.restoring }).catch(() => {});
+  }
+  get currentTime() { return this._t; }
+  set currentTime(t) { if (this._swallow || !this._src) return; this._t = t; NATIVE.call('audio.seek', { t }).catch(() => {}); }
+  get playbackRate() { return this._rate; }
+  set playbackRate(r) { this._rate = r; NATIVE.call('audio.rate', { r }).catch(() => {}); }
+  get defaultPlaybackRate() { return this._rate; }
+  set defaultPlaybackRate(r) { this.playbackRate = r; }
+  play() {
+    if (!this._src) return Promise.reject(new DOMException('No episode', 'NotSupportedError'));
+    this.paused = false;
+    return NATIVE.call('audio.play').then(() => {});
+  }
+  pause() { NATIVE.call('audio.pause').catch(() => {}); }
+  load() {}
+  removeAttribute(k) {
+    if (k !== 'src') return;
+    this._src = ''; this._t = 0; this.duration = NaN; this.paused = true; this.readyState = 0;
+    NATIVE.call('audio.unload').catch(() => {});
+  }
+  setMeta(m) { NATIVE.call('audio.meta', m).catch(() => {}); }
+  _state(s) {
+    if (!this._src || s.gen !== this._gen) return; // left over from the episode before
+    if (isFinite(s.t)) this._t = s.t;
+    if (s.d > 0) this.duration = s.d;
+    this.paused = !!s.paused;
+    if (s.type === 'loadedmetadata') {
+      this.readyState = 1;
+      // when the app chose the start itself (episode already playing, or its newer saved place), skip the usual
+      // seek-on-load to the page's older position
+      this._swallow = !!s.own;
+      try { this.dispatchEvent(new Event('loadedmetadata')); } finally { this._swallow = false; }
+      return;
+    }
+    this.dispatchEvent(new Event(s.type));
+  }
+}
 const SPEEDS = [1, 1.25, 1.5, 1.75, 2, 0.8];
 const fmtTime = s => { s = Math.max(0, Math.floor(s || 0)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = String(s % 60).padStart(2, '0'); return h ? `${h}:${String(m).padStart(2, '0')}:${x}` : `${m}:${x}`; };
 const fmtDur = s => s >= 3600 ? `${Math.floor(s / 3600)} hr ${Math.round(s % 3600 / 60)} min` : `${Math.max(1, Math.round(s / 60))} min`;
@@ -1156,7 +1212,7 @@ function epLeft(a) {
 const playing = () => P.el && !P.el.paused;
 
 function playerInit() {
-  const au = P.el = $('#player');
+  const au = P.el = NATIVE ? new NativeAudio() : $('#player');
   // a podcast, not a sound effect: keeps playing with the silent switch on and in the background
   try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}
   $('#mini-back').innerHTML = ic('rew') + '<small>15</small>';
@@ -1188,14 +1244,14 @@ function playerInit() {
   // Safari (all iPhone browsers): leave the remote controls to WebKit. Once a page sets any action handler, WebKit
   // stops offering iOS the toggle play/pause command, the only one AirPods (and headphone remotes) send, so their
   // taps were dropped. Without handlers WebKit drives the <audio> itself: play, pause, toggle, ±15 s skip, scrubbing.
-  if ('mediaSession' in navigator && !/Apple/.test(navigator.vendor)) {
+  if (MS && !/Apple/.test(navigator.vendor)) {
     const set = (k, fn) => { try { navigator.mediaSession.setActionHandler(k, fn); } catch {} };
     set('play', () => au.play());
     set('pause', () => au.pause());
     set('seekbackward', d => skip(-(d.seekOffset || 15)));
     set('seekforward', d => skip(d.seekOffset || 30));
     set('seekto', d => { au.currentTime = d.seekTime; tick(); });
-  } else if ('mediaSession' in navigator) {
+  } else if (MS) {
     // …but the YouTube player in a video article sets its own handlers each time it plays or pauses, and WebKit keeps
     // one command list for the whole page that a closed frame never takes back: after any video, AirPods stopped
     // working for videos and podcasts alike until the app restarted. Clearing a handler from this page drops that
@@ -1206,7 +1262,9 @@ function playerInit() {
     addEventListener('blur', () => setTimeout(remoteToggle, 500)); // a tap into the video frame, which is when it starts
   }
   // come back to the episode you were listening to, paused where you left it
-  if (S.settings.playing && S.articles.get(S.settings.playing)?.audio) playEpisode(S.settings.playing, { autoplay: false });
+  if (S.settings.playing && S.articles.get(S.settings.playing)?.audio) {
+    P.restoring = true; try { playEpisode(S.settings.playing, { autoplay: false }); } finally { P.restoring = false; }
+  }
 }
 
 const MS_ACTIONS = ['play', 'pause', 'stop', 'seekbackward', 'seekforward', 'seekto', 'previoustrack', 'nexttrack', 'skipad'];
@@ -1224,8 +1282,9 @@ function playEpisode(id, { at = null, autoplay = true } = {}) {
     P.pending = at ?? (a.pos || 0);
     au.src = a.audio;
     au.playbackRate = au.defaultPlaybackRate = S.settings.speed || 1;
-    if ('mediaSession' in navigator) {
-      const f = S.feedMap.get(a.feedId);
+    const f = S.feedMap.get(a.feedId);
+    if (NATIVE) au.setMeta({ title: a.title, artist: f?.title || '', art: a.image || f?.image || '' });
+    else if (MS) {
       try { navigator.mediaSession.metadata = new MediaMetadata({ title: a.title, artist: f?.title || '', album: f?.title || '', artwork: a.image ? [{ src: a.image, sizes: '512x512' }] : [] }); } catch {}
     }
   } else if (at != null) { if (au.readyState) au.currentTime = at; else P.pending = at; }
@@ -1273,7 +1332,7 @@ function tick() {
   $('#mini-sub').textContent = `${fmtTime(t)}${known ? ' / ' + fmtTime(d) : ''}${f ? ' · ' + f.title : ''}`;
   if (S.selectedId === P.id) updateEpisodeUI();
   npTick();
-  if (known && 'mediaSession' in navigator && navigator.mediaSession.setPositionState) {
+  if (known && MS && navigator.mediaSession.setPositionState) {
     try { navigator.mediaSession.setPositionState({ duration: d, position: Math.min(t, d), playbackRate: au.playbackRate }); } catch {}
   }
 }
@@ -1287,7 +1346,7 @@ function updateMini() {
   $('#mini-play').innerHTML = ic(on ? 'pause' : 'play', 'fill');
   $('#mini-play').setAttribute('aria-label', on ? 'Pause' : 'Play'); $('#mini-play').title = on ? 'Pause (p)' : 'Play (p)';
   $('#mini-speed').textContent = (S.settings.speed || 1) + '×';
-  if ('mediaSession' in navigator) navigator.mediaSession.playbackState = on ? 'playing' : 'paused';
+  if (MS) navigator.mediaSession.playbackState = on ? 'playing' : 'paused';
   tick(); npSync();
 }
 function updateEpisodeUI() {
@@ -1437,9 +1496,12 @@ function cycleSleep() {
   const m = SLEEPS[(SLEEPS.indexOf(NP.sleepMins) + 1) % SLEEPS.length];
   NP.sleepMins = m; NP.sleepAt = m ? Date.now() + m * 60e3 : 0;
   clearInterval(NP.sleepTimer); if (m) NP.sleepTimer = setInterval(() => { if (Date.now() >= NP.sleepAt) sleepNow(); else npSync(); }, 15e3);
+  // in the app the page is frozen while locked, so the app keeps the timer too
+  if (NATIVE) NATIVE.call('audio.sleep', { secs: m * 60 }).catch(() => {});
   npSync();
 }
-function sleepNow() { NP.sleepAt = 0; NP.sleepMins = 0; clearInterval(NP.sleepTimer); P.el.pause(); npSync(); }
+// in the app the app's timer has already paused (and the listener may have resumed since): only clear the page's
+function sleepNow() { NP.sleepAt = 0; NP.sleepMins = 0; clearInterval(NP.sleepTimer); if (!NATIVE) P.el.pause(); npSync(); }
 function npFlash(right, text) {
   const f = $(right ? '#np-flash-r' : '#np-flash-l'); f.textContent = text;
   f.classList.add('on'); clearTimeout(f._t); f._t = setTimeout(() => f.classList.remove('on'), 450);
