@@ -4,7 +4,7 @@
 # Usage: ios/scripts/install-device.sh [device-id]   (default: the first paired physical iPhone)
 set -euo pipefail
 cd "$(dirname "$0")/.."
-DEV=${1:-$(xcrun devicectl list devices 2>/dev/null | awk '/physical/ && /available/ { for (i=1;i<=NF;i++) if ($i ~ /^[0-9A-F]{8}-[0-9A-F]{16}$/) { print $i; exit } }')}
+DEV=${1:-$(xcrun devicectl list devices 2>/dev/null | grep physical | grep -v unavailable | grep -oE '[0-9A-F]{8}-[0-9A-F]{16}' | head -1)}
 [ -n "$DEV" ] || { echo "No paired iPhone found (xcrun devicectl list devices)" >&2; exit 1; }
 DD=${TMPDIR:-/tmp}/feedme-device
 xcodebuild -project FeedMe.xcodeproj -scheme FeedMe -configuration Release -destination "id=$DEV" \
