@@ -16,6 +16,8 @@ final class AudioEngine: NSObject {
 
     private let player = AVPlayer()
     private var url: URL?
+    /// The episode loaded now, as the page names it (its web address, even when it plays from a download).
+    private(set) var currentKey: String?
     private var rate: Float = 1
     private var title = "", artist = ""
     private var artwork: MPMediaItemArtwork?
@@ -54,7 +56,7 @@ final class AudioEngine: NSObject {
     /// Loads an episode, or keeps it if it's the one already loaded (the page reloaded; playback shouldn't stop).
     /// Starts from `at`, except when the page is reopening its episode at launch (`restore`): then the app's own
     /// saved position wins, since it kept counting while the page was frozen in the background.
-    func load(url u: URL, gen g: Int, at: Double, rate r: Float, restore: Bool) -> [String: Any] {
+    func load(url u: URL, key: String, gen g: Int, at: Double, rate r: Float, restore: Bool) -> [String: Any] {
         rate = r
         gen = g
         if u == url, let item = player.currentItem, item.status != .failed {
@@ -67,10 +69,19 @@ final class AudioEngine: NSObject {
         own = saved != nil
         startAt = saved ?? at
         url = u
+        currentKey = key
         atEnd = false
         ready = false
         artwork = nil; artURL = nil; title = ""; artist = ""
-        let item = AVPlayerItem(url: u)
+        // a downloaded episode plays from the file; it's still known by its web address
+        setItem(Downloads.shared.localFile(for: key) ?? u)
+        Downloads.shared.playerReleased()
+        updateNowPlaying()
+        return ["kept": false, "at": startAt]
+    }
+
+    private func setItem(_ source: URL) {
+        let item = AVPlayerItem(url: source)
         itemObservers = [item.observe(\.status, options: [.new]) { [weak self] item, _ in
             Task { @MainActor in self?.itemStatusChanged(item) }
         }]
@@ -79,8 +90,6 @@ final class AudioEngine: NSObject {
             MainActor.assumeIsolated { self?.ended() }
         }
         player.replaceCurrentItem(with: item)
-        updateNowPlaying()
-        return ["kept": false, "at": startAt]
     }
 
     func play() {
@@ -164,7 +173,8 @@ final class AudioEngine: NSObject {
         player.pause()
         if let url { var s = Self.saved(); s[url.absoluteString] = nil; UserDefaults.standard.set(s, forKey: Self.savedKey) }
         player.replaceCurrentItem(with: nil)
-        url = nil; ready = false
+        url = nil; currentKey = nil; ready = false
+        Downloads.shared.playerReleased()
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
@@ -173,6 +183,7 @@ final class AudioEngine: NSObject {
         var s: [String: Any] = ["url": url?.absoluteString ?? "", "gen": gen, "own": own,
                                 "paused": isPaused, "rate": rate]
         s["t"] = position
+        s["local"] = (player.currentItem?.asset as? AVURLAsset)?.url.isFileURL ?? false // playing a download
         if let d = player.currentItem?.duration.seconds, d.isFinite, d > 0 { s["d"] = d }
         return s
     }
@@ -193,6 +204,13 @@ final class AudioEngine: NSObject {
             }
         case .failed:
             NSLog("FeedMe audio: failed %@", item.error?.localizedDescription ?? "?")
+            // a download that won't open: stream it instead of giving up
+            if (item.asset as? AVURLAsset)?.url.isFileURL == true, let url, !ready {
+                let resume = player.rate > 0 || player.timeControlStatus == .waitingToPlayAtSpecifiedRate
+                setItem(url)
+                if resume { player.playImmediately(atRate: rate) }
+                return
+            }
             emit("error")
         default: break
         }

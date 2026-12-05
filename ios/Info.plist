@@ -11,8 +11,10 @@
 	</array>
 	<key>NSAppTransportSecurity</key>
 	<dict>
-		<!-- plain http only to .local names and LAN addresses (serve.py while developing) -->
-		<key>NSAllowsLocalNetworking</key>
+		<!-- A feed reader reads whatever addresses publishers use, and many feeds are still plain http (the
+		     web app's proxy had no such limit). This also covers serve.py on the LAN while developing.
+		     NSAllowsLocalNetworking would switch this off, so it isn't set. -->
+		<key>NSAllowsArbitraryLoads</key>
 		<true/>
 	</dict>
 </dict>

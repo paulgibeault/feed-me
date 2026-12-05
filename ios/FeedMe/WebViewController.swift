@@ -44,6 +44,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         setUpErrorView()
 
         AudioEngine.shared.onEvent = { [weak self] type, state in self?.emit("audio", ["type": type].merging(state) { a, _ in a }) }
+        Downloads.shared.onEvent = { [weak self] state in self?.emit("download", state) }
     }
 
     override func viewDidLoad() {
@@ -62,7 +63,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
     private static func bridgeScript() -> String {
         let url = Bundle.main.url(forResource: "bridge", withExtension: "js")!
         let info: [String: Any] = [
-            "caps": ["audio"],
+            "caps": ["audio", "fetch", "download"],
             "bridge": 1,
             "app": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "",
         ]
@@ -88,7 +89,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         switch method {
         case "audio.load":
             guard let s = args["url"] as? String, let u = URL(string: s) else { return replyHandler(nil, "Bad URL") }
-            replyHandler(audio.load(url: u, gen: Int(num("gen")), at: num("at"), rate: Float(num("rate") > 0 ? num("rate") : 1),
+            replyHandler(audio.load(url: u, key: s, gen: Int(num("gen")), at: num("at"), rate: Float(num("rate") > 0 ? num("rate") : 1),
                                     restore: args["restore"] as? Bool ?? false), nil)
         case "audio.sleep": audio.sleep(after: num("secs")); replyHandler(true, nil)
         case "audio.play": audio.play(); replyHandler(true, nil)
@@ -101,6 +102,20 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
             replyHandler(true, nil)
         case "audio.unload": audio.unload(); replyHandler(true, nil)
         case "audio.state": replyHandler(audio.state(), nil)
+        case "download.start", "download.remove":
+            guard let s = args["url"] as? String else { return replyHandler(nil, "Bad URL") }
+            if method == "download.start" { Downloads.shared.start(s) } else { Downloads.shared.remove(s) }
+            replyHandler(true, nil)
+        case "download.list":
+            let urls = args["urls"] as? [String] ?? []
+            Task { replyHandler(await Downloads.shared.list(urls), nil) }
+        case "fetch":
+            guard let s = args["url"] as? String, let u = URL(string: s) else { return replyHandler(nil, "Bad URL") }
+            let timeout = num("timeout") > 0 ? num("timeout") : 20
+            Task {
+                do { replyHandler(try await NativeFetch.fetch(u, timeout: timeout), nil) }
+                catch { replyHandler(nil, (error as NSError).code == NSURLErrorTimedOut ? "Timed out" : error.localizedDescription) }
+            }
         default: replyHandler(nil, "Unknown method \(method)")
         }
     }
