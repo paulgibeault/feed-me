@@ -58,15 +58,20 @@ enum SelfTest {
             // download the episode first: it must then play from the file, and finishing it removes the file
             let dlJS = """
             S.articles.set('selftest', { id: 'selftest', title: 'Self-test episode', audio: \(json(audio)), feedId: null, pos: 0 });
-            await window.native.call('download.start', { url: epUrl(\(json(audio))) });
-            DL.set(epUrl(\(json(audio))), { state: 'progress', p: 0 });
-            for (let i = 0; i < 40 && DL.get(epUrl(\(json(audio))))?.state !== 'done'; i++) await new Promise(r => setTimeout(r, 250));
+            while (!dlReady) await new Promise(r => setTimeout(r, 100));
+            dlStart(S.articles.get('selftest'), false);
+            for (let i = 0; i < 40 && DL.get('selftest')?.state !== 'done'; i++) await new Promise(r => setTimeout(r, 250));
             // a web page where audio should be is refused, not saved as a "download"
             const page = \(json(audio)).replace(/[^/]*$/, '');
-            const errs = []; window.native.on('download', x => { if (x.url === page && x.state === 'error') errs.push(x.error); });
-            await window.native.call('download.start', { url: page });
+            const errs = []; window.native.on('download', x => { if (x.key === 'st-html' && x.state === 'error') errs.push(x.error); });
+            await window.native.call('download.start', { key: 'st-html', url: page });
             for (let i = 0; i < 20 && !errs.length; i++) await new Promise(r => setTimeout(r, 250));
-            return JSON.stringify({ episode: DL.get(epUrl(\(json(audio)))) || null, htmlPage: errs[0] || 'no error?', htmlListed: (await window.native.call('download.list', { urls: [page] })).length });
+            // real audio that the server calls text/plain is recognised by its first bytes and kept
+            const sniffed = []; window.native.on('download', x => { if (x.key === 'st-sniff' && (x.state === 'done' || x.state === 'error')) sniffed.push(x.state + (x.error ? ': ' + x.error : '')); });
+            await window.native.call('download.start', { key: 'st-sniff', url: page + 'audio-labelled-as-text.txt' });
+            for (let i = 0; i < 20 && !sniffed.length; i++) await new Promise(r => setTimeout(r, 250));
+            await window.native.call('download.remove', { key: 'st-sniff' });
+            return JSON.stringify({ episode: DL.get('selftest') || null, htmlPage: errs[0] || 'no error?', htmlListed: (await window.native.call('download.list', { keys: ['st-html'] })).length, audioAsText: sniffed[0] || 'nothing?' });
             """
             let dl = (try? await web.callAsyncJavaScript(dlJS, contentWorld: .page)) as? String ?? "null"
             NSLog("SELFTEST download %@", dl)
@@ -96,6 +101,44 @@ enum SelfTest {
             _ = try? await web.evaluateJavaScript("document.querySelector('#mini-close').click(); true", contentWorld: .page)
             try? await Task.sleep(for: .seconds(1))
             await log(web, "closed")
+            // auto-download the newest episode of a show, save a teaser article in full, clear a played download
+            let base = (audioURL ?? "").replacingOccurrences(of: "episode.m4a", with: "")
+            let curateJS = """
+            const base = \(json(base));
+            S.feeds.push({ id: 'st-show', url: base + 'feed.xml', title: 'Self-test show' }); buildFeedMap();
+            const others = [...S.articles.values()].filter(a => !a.fullTried); others.forEach(a => a.fullTried = Date.now());
+            S.articles.set('st-new', { id: 'st-new', feedId: 'st-show', title: 'Newest', audio: base + 'episode.m4a', date: Date.now() - 1000, pos: 0 });
+            S.articles.set('st-old', { id: 'st-old', feedId: 'st-show', title: 'Older', audio: base + 'episode2.m4a', date: Date.now() - 864e5, pos: 0 });
+            S.articles.set('st-art', { id: 'st-art', feedId: 'st-show', title: 'Teaser', link: base + 'article.html', date: Date.now(), words: 20, html: '<p>Teaser</p>' });
+            S.settings.dlAuto = 1; S.settings.offlineDays = 3;
+            await curate();
+            for (let i = 0; i < 40 && DL.get('st-new')?.state !== 'done'; i++) await new Promise(r => setTimeout(r, 250));
+            const art = S.articles.get('st-art');
+            const out = { newest: DL.get('st-new')?.state || null, older: DL.get('st-old')?.state || null,
+              saved: { offline: !!art.offline, words: art.fullWords, pictures: (art.full || '').split('src="feedme-img://').length - 1, shown: fullShown(art) } };
+            selectArticle('st-art'); await new Promise(r => setTimeout(r, 800));
+            const shown = document.querySelector('#rbody img[src^="feedme-img:"]');
+            out.pictureDisplays = shown ? shown.complete && shown.naturalWidth : 'no img';
+            S.articles.get('st-new').done = true;
+            await curate(); await new Promise(r => setTimeout(r, 1000));
+            out.afterPlayed = DL.get('st-new')?.state || null;
+            out.nextUnplayed = DL.get('st-old')?.state || null; // newest unplayed is now the older one
+            out.usage = document.querySelector('#s-dl-usage').textContent.slice(0, 40);
+            others.forEach(a => delete a.fullTried);
+            for (let i = 0; i < 40 && DL.get('st-old')?.state === 'progress'; i++) await new Promise(r => setTimeout(r, 250));
+            ['st-new', 'st-old', 'st-art'].forEach(id => S.articles.delete(id)); S.feeds = S.feeds.filter(f => f.id !== 'st-show'); buildFeedMap();
+            await curate(); // downloads whose episode is gone are removed
+            out.testFilesLeft = (await window.native.call('download.all')).done.filter(d => d.key.startsWith('st-')).length;
+            // over the space limit nothing new starts
+            S.feeds.push({ id: 'st-show', url: base + 'feed.xml', title: 'Self-test show' }); buildFeedMap();
+            S.articles.set('st-q', { id: 'st-q', feedId: 'st-show', title: 'Quota', audio: base + 'episode2.m4a?quota', date: Date.now(), pos: 0 });
+            const max = S.settings.dlMaxGB; S.settings.dlMaxGB = 0.0003; await curate(); S.settings.dlMaxGB = max;
+            out.overLimitStarted = DL.has('st-q');
+            S.articles.delete('st-q'); S.feeds = S.feeds.filter(f => f.id !== 'st-show'); buildFeedMap();
+            return JSON.stringify(out);
+            """
+            let curated = (try? await web.callAsyncJavaScript(curateJS, contentWorld: .page)) as? String ?? "null"
+            NSLog("SELFTEST curate %@", curated)
             NSLog("SELFTEST done")
         }
     }
@@ -107,7 +150,7 @@ enum SelfTest {
           t: P.el && Math.round(P.el.currentTime * 10) / 10, d: P.el && Math.round(P.el.duration), paused: P.el && P.el.paused,
           mini: document.body.classList.contains('has-mini'), miniTitle: document.querySelector('#mini-title')?.textContent,
           miniSub: document.querySelector('#mini-sub')?.textContent, btn: document.querySelector('#mini-play')?.getAttribute('aria-label'),
-          dl: (DL.get(epUrl(S.articles.get('selftest')?.audio || '')) || {}).state || null, done: !!S.articles.get('selftest')?.done, pos: S.articles.get('selftest')?.pos, ms: MS })
+          dl: (DL.get('selftest') || {}).state || null, done: !!S.articles.get('selftest')?.done, pos: S.articles.get('selftest')?.pos, ms: MS })
         """
         let page = (try? await web.evaluateJavaScript(js, contentWorld: .page)) as? String ?? "null"
         let native = AudioEngine.shared.state()

@@ -17,15 +17,20 @@ enum NativeFetch {
 
     static let maxBytes = 15 * 1024 * 1024
 
-    /// → ["status": Int, "url": final URL, "text": body]
-    static func fetch(_ url: URL, timeout: Double) async throws -> [String: Any] {
+    /// → ["status": Int, "url": final URL, "text": body], or with `binary` ["status", "url", "mime", "base64"]
+    /// (images saved into articles for offline reading).
+    static func fetch(_ url: URL, timeout: Double, binary: Bool = false) async throws -> [String: Any] {
         guard url.scheme == "https" || url.scheme == "http" else { throw FetchError("Only web addresses") }
         var req = URLRequest(url: url, timeoutInterval: min(max(timeout, 3), 60))
         req.httpShouldHandleCookies = false
         let (data, response) = try await session.data(for: req)
         guard let http = response as? HTTPURLResponse else { throw FetchError("Not a web response") }
         guard data.count <= maxBytes else { throw FetchError("Response too large") }
-        return ["status": http.statusCode, "url": http.url?.absoluteString ?? url.absoluteString, "text": decode(data, http)]
+        let final = http.url?.absoluteString ?? url.absoluteString
+        if binary {
+            return ["status": http.statusCode, "url": final, "mime": http.mimeType ?? "", "base64": data.base64EncodedString()]
+        }
+        return ["status": http.statusCode, "url": final, "text": decode(data, http)]
     }
 
     /// UTF-8 when the bytes are valid UTF-8 (servers often name the wrong charset, and the page's fetch().text()

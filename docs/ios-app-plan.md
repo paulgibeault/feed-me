@@ -298,6 +298,7 @@ Decided 2026-12-05: the app reads, adds, refreshes and downloads on its own; Hom
 
 - [x] `native.fetch` (URLSession) is the first route inside the app; feeds and Full article work with the proxy turned off. Plain-http feeds need `NSAllowsArbitraryLoads`.
 - [x] Offline episode downloads: Download button beside Play (app only), background session, playback from the file, the file removed once the episode is played
+- [x] Auto-download (newest N unplayed per podcast, Wi-Fi only, within a space limit) and clean-up (played, stale, orphaned, over the limit); recent teaser articles saved in full with pictures (app-side picture store, `feedme-img://`) for offline reading. Settings → Offline, app only.
 - [ ] Native HA sign-in through `ASWebAuthenticationSession`; tokens in the Keychain, refreshed by native
 - [ ] `index.html` on HA declares the `feedme://auth-callback` redirect
 - [ ] Page bundled in the app (custom scheme); the app starts with no HA at all

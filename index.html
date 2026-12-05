@@ -660,6 +660,15 @@ body.dragging #drop{display:grid}
     <div class="setrow"><span>Sort</span><div class="seg" data-set="sort"><button data-v="newest">Newest first</button><button data-v="oldest">Oldest first</button></div></div>
     <div class="setrow"><span>Refresh automatically</span><select class="input" data-set="refreshMins"><option value="0">Never</option><option value="15">Every 15 min</option><option value="30">Every 30 min</option><option value="60">Hourly</option><option value="180">Every 3 hours</option></select></div>
     <div class="setrow"><span>Keep old articles for</span><select class="input" data-set="keepDays"><option value="7">1 week</option><option value="14">2 weeks</option><option value="30">1 month</option><option value="90">3 months</option><option value="365">1 year</option></select></div>
+    <div id="s-offline" hidden>
+      <div class="sect">Offline</div>
+      <div class="setrow"><span>Download new episodes</span><select class="input" data-set="dlAuto"><option value="0">Off</option><option value="1">Newest 1 per podcast</option><option value="2">Newest 2 per podcast</option><option value="3">Newest 3 per podcast</option><option value="5">Newest 5 per podcast</option></select></div>
+      <div class="setrow"><label for="s-dlwifi">Download only on Wi-Fi</label><input type="checkbox" id="s-dlwifi" data-set="dlWifi"></div>
+      <div class="setrow"><span>Remove unplayed downloads after</span><select class="input" data-set="dlKeepDays"><option value="7">1 week</option><option value="14">2 weeks</option><option value="30">1 month</option></select></div>
+      <div class="setrow"><span>Space for downloads</span><select class="input" data-set="dlMaxGB"><option value="1">1 GB</option><option value="2">2 GB</option><option value="5">5 GB</option><option value="10">10 GB</option><option value="20">20 GB</option></select></div>
+      <div class="setrow"><span>Save recent articles in full</span><select class="input" data-set="offlineDays"><option value="0">Off</option><option value="1">Last day</option><option value="3">Last 3 days</option><option value="7">Last week</option></select></div>
+      <p class="hint" id="s-dl-usage">Played episodes are removed. Articles whose feed sends only a teaser get their full text and pictures saved, for reading without a connection.</p>
+    </div>
     <div class="sect">Subscriptions</div>
     <div class="row2" style="margin-top:10px">
       <button class="btn" id="s-import" data-ic="upload">Import…</button>
@@ -753,6 +762,8 @@ const DEFAULTS = {
     'https://api.rss2json.com/v1/api.json?rss_url={url}',
   ],
   collapsed: {}, view: { type: 'all' },
+  // the iPhone app only: auto-downloads and articles saved for offline reading
+  dlAuto: 2, dlWifi: true, dlKeepDays: 14, dlMaxGB: 5, offlineDays: 3,
 };
 
 /* ---------- utilities ---------- */
@@ -919,27 +930,136 @@ async function appFetch(url) {
     new Promise((_, no) => setTimeout(() => no(Object.assign(new Error('Timed out'), { name: 'TimeoutError' })), 25000))]);
   return { ok: r.status >= 200 && r.status < 300, status: r.status, headers: new Headers(), text: async () => r.text };
 }
-// Episode downloads, in the app only. url → { state: 'progress' | 'done', p }; the app keeps the files.
+// Episode downloads, in the app only. Keyed by article id (some feeds give an episode a new signed URL on every
+// refresh); DL: id → { state: 'progress' | 'done', p }. The app keeps the files.
 const APP_DL = !!window.native?.caps?.includes('download');
+const APP_IMAGES = !!window.native?.caps?.includes('images');
 const DL = new Map();
-// an episode's address as the app knows it (the player and downloads use the same form)
+let dlReady = false, NET = {};
+// an episode's address as the app's player knows it
 const epUrl = u => { try { return new URL(u, location.href).href; } catch { return u; } };
 function dlInit() {
   if (!APP_DL) return;
   window.native.on('download', x => {
-    if (x.state === 'progress' || x.state === 'done') DL.set(x.url, x); else DL.delete(x.url);
-    if (x.state === 'error') toast("Couldn't download this episode");
+    if (x.state === 'progress' || x.state === 'done') DL.set(x.key, x); else DL.delete(x.key);
+    if (x.state === 'error') { dlSkipAdd(x.key); if (x.key === S.selectedId) toast("Couldn't download this episode"); } // no retry loop; Download still works
     updateEpisodeUI();
   });
-  const urls = [...S.articles.values()].filter(a => a.audio).map(a => epUrl(a.audio));
-  window.native.call('download.list', { urls }).then(list => { for (const x of list) DL.set(x.url, x); updateEpisodeUI(); }).catch(() => {});
+  const keys = [...S.articles.values()].filter(a => a.audio).map(a => a.id);
+  window.native.call('download.list', { keys }).then(list => {
+    for (const x of list) DL.set(x.key, x);
+    dlReady = true; updateEpisodeUI(); setTimeout(curate, 3000);
+  }).catch(() => { dlReady = true; });
+  $('#s-offline').hidden = false;
 }
+// episodes the listener removed by hand, or that clean-up removed: auto-download leaves them alone
+const dlSkip = new Set((() => { try { return JSON.parse(localStorage.getItem('feedme.dlskip') || '[]'); } catch { return []; } })());
+const dlSkipAdd = id => { dlSkip.add(id); localStorage.setItem('feedme.dlskip', JSON.stringify([...dlSkip].slice(-1000))); };
+function dlStart(a, wifiOnly) {
+  DL.set(a.id, { key: a.id, state: 'progress', p: 0 });
+  window.native.call('download.start', { key: a.id, url: epUrl(a.audio), wifiOnly }).catch(() => {});
+}
+function dlRemove(id) { DL.delete(id); window.native.call('download.remove', { key: id }).catch(() => {}); }
 function dlToggle(id) {
   const a = S.articles.get(id); if (!a?.audio) return;
-  const url = epUrl(a.audio), x = DL.get(url);
-  if (x) { DL.delete(url); window.native.call('download.remove', { url }).catch(() => {}); if (x.state === 'done') toast('Download removed'); }
-  else { DL.set(url, { state: 'progress', p: 0 }); window.native.call('download.start', { url }).catch(() => {}); }
+  const x = DL.get(id);
+  if (x) { dlRemove(id); dlSkipAdd(id); if (x.state === 'done') toast('Download removed'); }
+  else { dlSkip.delete(id); localStorage.setItem('feedme.dlskip', JSON.stringify([...dlSkip])); dlStart(a, false); } // asked for: now
   updateEpisodeUI();
+}
+
+// After each refresh (and at launch), in the app: clear out played, stale and orphaned downloads, then download the
+// newest unplayed episodes of each podcast within the space limit. Saving recent articles runs on its own after.
+let curating = false, curateAgain = false;
+async function curate() {
+  if (!APP_DL) return;
+  if (curating || !dlReady) { curateAgain = true; return; }
+  curating = true;
+  try {
+    const s = S.settings, now = Date.now(), limit = s.dlMaxGB * 2 ** 30;
+    NET = await window.native.call('net').catch(() => ({}));
+    const { done, running } = await window.native.call('download.all');
+    const cur = S.articles.get(P.id)?.audio ? P.id : '';
+    // 1. clean up: played, gone, or unplayed past the limit in days (unless started); then the oldest, if over space
+    const kept = [];
+    for (const d of done) {
+      const a = S.articles.get(d.key), started = a && a.pos > 0 && !a.done;
+      const stale = !started && now - d.at > s.dlKeepDays * 864e5;
+      if (d.key !== cur && (!a || a.done || stale)) { dlRemove(d.key); if (stale) dlSkipAdd(d.key); }
+      else kept.push(d);
+    }
+    let used = kept.reduce((n, d) => n + d.bytes, 0);
+    for (const d of [...kept].sort((x, y) => x.at - y.at)) {
+      if (used <= limit) break;
+      if (d.key === cur) continue;
+      dlRemove(d.key); dlSkipAdd(d.key); used -= d.bytes;
+    }
+    // 2. new episodes, newest first, while they fit (a running download counts at the average size)
+    if (s.dlAuto > 0) {
+      const avg = kept.length ? Math.max(30 * 2 ** 20, kept.reduce((n, d) => n + d.bytes, 0) / kept.length) : 80 * 2 ** 20;
+      used += running.length * avg;
+      const shows = new Map();
+      for (const a of S.articles.values()) {
+        if (!a.audio || a.video || a.done || !S.feedMap.has(a.feedId)) continue;
+        if (!shows.has(a.feedId)) shows.set(a.feedId, []);
+        shows.get(a.feedId).push(a);
+      }
+      const want = [];
+      for (const eps of shows.values()) want.push(...eps.sort((x, y) => y.date - x.date).slice(0, s.dlAuto));
+      for (const a of want.sort((x, y) => y.date - x.date)) {
+        if (DL.has(a.id) || dlSkip.has(a.id) || now - (a.date || 0) > s.dlKeepDays * 864e5) continue;
+        if (used + avg > limit) break;
+        dlStart(a, !!s.dlWifi); used += avg;
+      }
+    }
+    const n = kept.filter(d => DL.has(d.key)).length;
+    $('#s-dl-usage').textContent = (n ? `Downloads: ${(kept.filter(d => DL.has(d.key)).reduce((t, d) => t + d.bytes, 0) / 2 ** 30).toFixed(1)} GB in ${n} episode${n === 1 ? '' : 's'}. ` : '')
+      + 'Played episodes are removed. Articles whose feed sends only a teaser get their full text and pictures saved, for reading without a connection.';
+    updateEpisodeUI();
+    window.native.call('image.prune', { days: s.keepDays }).catch(() => {});
+  } catch (e) { console.error('curate', e); }
+  finally {
+    curating = false;
+    if (curateAgain) { curateAgain = false; setTimeout(curate, 500); } else saveRecent();
+  }
+}
+
+// unread teaser articles from the last few days get their full text (and, where allowed, their pictures) saved
+let saving = false;
+async function saveRecent() {
+  if (!APP_DL || saving || !(S.settings.offlineDays > 0) || NET.online === false) return;
+  saving = true;
+  const pictures = APP_IMAGES && (!S.settings.dlWifi || !!NET.unmetered);
+  const since = Date.now() - S.settings.offlineDays * 864e5;
+  const todo = [...S.articles.values()].filter(a => a.date >= since && !a.read && a.link && !a.full && !a.audio && !a.video
+    && !a.home && (a.words || 0) < 150 && Date.now() - (a.fullTried || 0) > 864e5).sort((x, y) => y.date - x.date).slice(0, 40);
+  const work = async () => {
+    for (let a; (a = todo.shift());) {
+      try {
+        const ex = await loadFull(a);
+        a.full = pictures ? await keepPictures(ex.html) : ex.html; a.fullWords = ex.words; a.offline = true;
+        if (a.id === S.selectedId) a.showFull = false; // open now as a teaser: don't swap it under the reader
+      } catch { a.fullTried = Date.now(); }
+      markDirty(a);
+    }
+  };
+  try { await Promise.all([work(), work()]); } finally { saving = false; }
+}
+
+// the first few pictures of a saved article: the app keeps small copies and the article points at them
+async function keepPictures(html) {
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  for (const img of [...doc.querySelectorAll('img')].slice(0, 4)) {
+    const src = img.getAttribute('src') || '';
+    if (!/^https?:/i.test(src)) continue;
+    try {
+      img.setAttribute('src', await window.native.call('image.save', { url: src }));
+      img.setAttribute('data-src', src); // if the saved copy is ever missing, the reader falls back to the web
+      img.removeAttribute('srcset');
+      if (img.parentElement?.tagName === 'PICTURE') img.parentElement.querySelectorAll('source').forEach(x => x.remove());
+    } catch {}
+  }
+  return doc.body.innerHTML;
 }
 async function fetchVia(url, prefer, accept = t => t, { page = false } = {}) {
   const direct = location.protocol === 'https:' ? url.replace(/^http:/i, 'https:') : url;
@@ -1196,7 +1316,7 @@ class NativeAudio extends EventTarget {
     // `restore` (reopening the episode at launch) lets the app's own position win: it kept counting while the page
     // was frozen in the background.
     const url = epUrl(u);
-    NATIVE.call('audio.load', { url, gen: ++this._gen, at: P.pending || 0, rate: this._rate, restore: !!P.restoring }).catch(() => {});
+    NATIVE.call('audio.load', { url, dl: P.id || '', gen: ++this._gen, at: P.pending || 0, rate: this._rate, restore: !!P.restoring }).catch(() => {});
   }
   get currentTime() { return this._t; }
   set currentTime(t) { if (this._swallow || !this._src) return; this._t = t; NATIVE.call('audio.seek', { t }).catch(() => {}); }
@@ -1353,7 +1473,7 @@ function savePos() {
 function finishEpisode() {
   const a = S.articles.get(P.id); if (!a) return;
   a.done = true; a.pos = 0;
-  if (DL.get(epUrl(a.audio))?.state === 'done') window.native.call('download.remove', { url: epUrl(a.audio) }).catch(() => {}); // played: free the space
+  if (DL.get(a.id)?.state === 'done') dlRemove(a.id); // played: free the space
   if (!a.read) { a.read = true; scheduleNavOnly(); }
   markDirty(a); updateItem(a); updateMini(); updateEpisodeUI();
 }
@@ -1396,8 +1516,8 @@ function updateEpisodeUI() {
   $('#rbody .ep-bar i').style.width = d ? Math.min(100, t / d * 100) + '%' : '0';
   const dl = $('#rbody .episode [data-act=dl]');
   if (dl) {
-    const x = DL.get(epUrl(a.audio));
-    dl.innerHTML = !x ? ic('download') + 'Download' : x.state === 'done' ? ic('check') + 'Downloaded' : ic('download') + Math.round((x.p || 0) * 100) + '%';
+    const x = DL.get(a.id), waiting = x?.state === 'progress' && !x.p && S.settings.dlWifi && NET.unmetered === false;
+    dl.innerHTML = !x ? ic('download') + 'Download' : x.state === 'done' ? ic('check') + 'Downloaded' : ic('download') + (waiting ? 'Waiting for Wi-Fi' : Math.round((x.p || 0) * 100) + '%');
     dl.title = !x ? 'Download to listen offline' : x.state === 'done' ? 'Remove the download' : 'Cancel the download';
   }
 }
@@ -1732,6 +1852,7 @@ async function refreshAll(feeds = S.feeds, { quiet = false } = {}) {
     const todo = S.feeds.filter(f => !f.lastFetched);
     if (todo.length) setTimeout(() => refreshAll(todo, { quiet: true }));
   }
+  curate();
   if (!quiet) toast((added ? `${added} new article${added === 1 ? '' : 's'}` : 'All caught up') + (failed ? ` · ${failed} feed${failed === 1 ? '' : 's'} failed` : ''));
 }
 
@@ -2279,7 +2400,7 @@ function renderReader() {
     return;
   }
   const f = S.feedMap.get(a.feedId);
-  const showFull = a.showFull && a.full;
+  const showFull = fullShown(a);
   const content = showFull ? a.full : a.html;
   const words = showFull ? a.fullWords : a.words;
   const mins = Math.max(1, Math.round((words || 0) / 230));
@@ -2316,7 +2437,7 @@ function updateReaderBar() {
   const rb = $('#btn-read'), sb = $('#btn-star'), fb = $('#btn-full');
   rb.innerHTML = ic('dot', a.read ? '' : 'fill'); rb.title = a.read ? 'Mark unread (m)' : 'Mark read (m)'; rb.classList.toggle('on', !a.read);
   sb.innerHTML = ic('star', a.starred ? 'fill' : ''); sb.classList.toggle('on', a.starred); sb.title = a.starred ? 'Unstar (s)' : 'Star (s)';
-  fb.classList.toggle('on', !!a.showFull); fb.disabled = !a.link || !!a.home;
+  fb.classList.toggle('on', fullShown(a)); fb.disabled = !a.link || !!a.home;
   $('#btn-prev').disabled = !nextIn(-1); $('#btn-next').disabled = !nextIn(1);
 }
 
@@ -2374,19 +2495,25 @@ async function share(a = S.articles.get(S.selectedId)) {
   try { await navigator.clipboard.writeText(a.link); toast('Link copied'); } catch { toast(a.link); }
 }
 
+// the extracted page is shown when the reader asked for it, or by default when it was saved for offline reading
+const fullShown = a => !!a.full && (a.showFull ?? !!a.offline);
+async function loadFull(a) {
+  const f = S.feedMap.get(a.feedId);
+  const { result } = await fetchVia(a.link, f?.via === 'direct' ? null : f?.via, t => {
+    if (/^\s*[{[]/.test(t) || !/<(html|body|p|article)[\s>]/i.test(t)) throw new Error('Not a web page');
+    return t;
+  }, { page: true });
+  const ex = extractArticle(result, a.link);
+  if (!ex || ex.words < 60) throw new Error("Couldn't find the article text on that page");
+  return ex;
+}
 async function toggleFull(a = S.articles.get(S.selectedId)) {
   if (!a?.link || a.home) return;
-  if (a.full) { a.showFull = !a.showFull; renderReader(); updateReaderBar(); return; }
+  if (a.full) { a.showFull = !fullShown(a); renderReader(); updateReaderBar(); return; }
   const fb = $('#btn-full'); fb.classList.add('spin');
   $$('[data-act=full]').forEach(b => { b.disabled = true; b.textContent = 'Loading…'; });
   try {
-    const f = S.feedMap.get(a.feedId);
-    const { result } = await fetchVia(a.link, f?.via === 'direct' ? null : f?.via, t => {
-      if (/^\s*[{[]/.test(t) || !/<(html|body|p|article)[\s>]/i.test(t)) throw new Error('Not a web page');
-      return t;
-    }, { page: true });
-    const ex = extractArticle(result, a.link);
-    if (!ex || ex.words < 60) throw new Error("Couldn't find the article text on that page");
+    const ex = await loadFull(a);
     a.full = ex.html; a.fullWords = ex.words; a.showFull = true; markDirty(a);
     if (a.id === S.selectedId) renderReader();
   } catch (e) {
@@ -2645,6 +2772,7 @@ function setSetting(k, v) {
   if (['sort', 'groupBy', 'layout', 'filter'].includes(k)) { if (k !== 'sort') S.collapsedGroups.clear(); renderNav(); renderList(); }
   if (k === 'keepDays') { prune(); render(); }
   if (k === 'refreshMins') scheduleAuto();
+  if (/^dl|^offline/.test(k)) curate();
 }
 
 /* ---------- auto refresh ---------- */
@@ -2708,6 +2836,11 @@ function bind() {
     else if (el.classList.contains('thumb') || el.closest('figure.hero')) (el.closest('figure.hero') || el).remove();
   }, true);
 
+  // a picture saved for offline reading whose copy is gone: load the original instead
+  $('#rbody').addEventListener('error', e => {
+    const el = e.target;
+    if (el.tagName === 'IMG' && el.dataset.src && !el.src.startsWith('http')) el.src = el.dataset.src;
+  }, true);
   $('#rbody').addEventListener('click', e => {
     const b = e.target.closest('[data-act]'); if (!b) return;
     if (b.dataset.act === 'full') toggleFull();

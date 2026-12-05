@@ -12,6 +12,15 @@ APP_PORT=8093; MEDIA_PORT=8094
 [ -f "$WORK/media/episode.m4a" ] || say -r 160 --file-format=m4af --data-format=aac -o "$WORK/media/episode.m4a" \
   "$(for i in $(seq 1 25); do printf 'This is part %s of the Feed Me self test episode. ' "$i"; done)"
 
+# a second episode, and an article page with a picture, for the auto-download / offline-saving step
+[ -f "$WORK/media/episode2.m4a" ] || cp "$WORK/media/episode.m4a" "$WORK/media/episode2.m4a"
+cp "$WORK/media/episode.m4a" "$WORK/media/audio-labelled-as-text.txt" # served as text/plain
+cp ios/FeedMe/Assets.xcassets/AppIcon.appiconset/icon-1024.png "$WORK/media/pic.png"
+{ echo "<!doctype html><html><head><title>Self-test article</title></head><body><article><h1>Self-test article</h1>"
+  echo "<img src=\"http://127.0.0.1:$MEDIA_PORT/pic.png\" alt=\"\">"
+  for i in 1 2 3 4; do echo "<p>Paragraph $i of the self-test article. It has enough words in it for the reader to treat it as the real text of a story rather than a teaser, which is what the offline saving step looks for.</p>"; done
+  echo "</article></body></html>"; } > "$WORK/media/article.html"
+
 python3 serve.py $APP_PORT >/dev/null 2>&1 & P1=$!
 python3 ios/scripts/range_serve.py "$WORK/media" $MEDIA_PORT & P2=$!
 trap 'kill $P1 $P2 2>/dev/null || true' EXIT

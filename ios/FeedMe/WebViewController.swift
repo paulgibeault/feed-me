@@ -26,6 +26,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         config.allowsPictureInPictureMediaPlayback = true
         config.applicationNameForUserAgent = "FeedMeApp/\(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0")"
 
+        config.setURLSchemeHandler(ImageStore.shared, forURLScheme: ImageStore.scheme) // pictures saved for offline
         let uc = config.userContentController
         uc.addScriptMessageHandler(self, contentWorld: .page, name: "feedme")
         uc.addUserScript(WKUserScript(source: Self.bridgeScript(), injectionTime: .atDocumentStart, forMainFrameOnly: true))
@@ -45,6 +46,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
 
         AudioEngine.shared.onEvent = { [weak self] type, state in self?.emit("audio", ["type": type].merging(state) { a, _ in a }) }
         Downloads.shared.onEvent = { [weak self] state in self?.emit("download", state) }
+        _ = NetState.shared // start watching the network now, so the first answer isn't a guess
     }
 
     override func viewDidLoad() {
@@ -63,7 +65,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
     private static func bridgeScript() -> String {
         let url = Bundle.main.url(forResource: "bridge", withExtension: "js")!
         let info: [String: Any] = [
-            "caps": ["audio", "fetch", "download"],
+            "caps": ["audio", "fetch", "download", "net", "images"],
             "bridge": 1,
             "app": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "",
         ]
@@ -89,7 +91,8 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         switch method {
         case "audio.load":
             guard let s = args["url"] as? String, let u = URL(string: s) else { return replyHandler(nil, "Bad URL") }
-            replyHandler(audio.load(url: u, key: s, gen: Int(num("gen")), at: num("at"), rate: Float(num("rate") > 0 ? num("rate") : 1),
+            // `dl` is the episode's download key (its article id), so a saved file is found even if the URL changed
+            replyHandler(audio.load(url: u, key: args["dl"] as? String ?? s, gen: Int(num("gen")), at: num("at"), rate: Float(num("rate") > 0 ? num("rate") : 1),
                                     restore: args["restore"] as? Bool ?? false), nil)
         case "audio.sleep": audio.sleep(after: num("secs")); replyHandler(true, nil)
         case "audio.play": audio.play(); replyHandler(true, nil)
@@ -102,18 +105,32 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
             replyHandler(true, nil)
         case "audio.unload": audio.unload(); replyHandler(true, nil)
         case "audio.state": replyHandler(audio.state(), nil)
-        case "download.start", "download.remove":
-            guard let s = args["url"] as? String else { return replyHandler(nil, "Bad URL") }
-            if method == "download.start" { Downloads.shared.start(s) } else { Downloads.shared.remove(s) }
+        case "download.start":
+            guard let k = args["key"] as? String, let u = args["url"] as? String else { return replyHandler(nil, "Bad download") }
+            Downloads.shared.start(key: k, url: u, wifiOnly: args["wifiOnly"] as? Bool ?? false)
+            replyHandler(true, nil)
+        case "download.remove":
+            guard let k = args["key"] as? String else { return replyHandler(nil, "Bad download") }
+            Downloads.shared.remove(k)
             replyHandler(true, nil)
         case "download.list":
-            let urls = args["urls"] as? [String] ?? []
-            Task { replyHandler(await Downloads.shared.list(urls), nil) }
+            let keys = args["keys"] as? [String] ?? []
+            Task { replyHandler(await Downloads.shared.list(keys), nil) }
+        case "download.all":
+            Task { replyHandler(await Downloads.shared.all(), nil) }
+        case "net": replyHandler(NetState.shared.state, nil)
+        case "image.save":
+            guard let s = args["url"] as? String, let u = URL(string: s), u.scheme?.hasPrefix("http") == true else { return replyHandler(nil, "Bad URL") }
+            Task {
+                do { replyHandler(try await ImageStore.shared.save(u), nil) }
+                catch { replyHandler(nil, error.localizedDescription) }
+            }
+        case "image.prune": ImageStore.shared.prune(olderThan: max(1, num("days"))); replyHandler(true, nil)
         case "fetch":
             guard let s = args["url"] as? String, let u = URL(string: s) else { return replyHandler(nil, "Bad URL") }
             let timeout = num("timeout") > 0 ? num("timeout") : 20
             Task {
-                do { replyHandler(try await NativeFetch.fetch(u, timeout: timeout), nil) }
+                do { replyHandler(try await NativeFetch.fetch(u, timeout: timeout, binary: args["binary"] as? Bool ?? false), nil) }
                 catch { replyHandler(nil, (error as NSError).code == NSURLErrorTimedOut ? "Timed out" : error.localizedDescription) }
             }
         default: replyHandler(nil, "Unknown method \(method)")
