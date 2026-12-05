@@ -66,7 +66,12 @@ enum SelfTest {
             const errs = []; window.native.on('download', x => { if (x.key === 'st-html' && x.state === 'error') errs.push(x.error); });
             await window.native.call('download.start', { key: 'st-html', url: page });
             for (let i = 0; i < 20 && !errs.length; i++) await new Promise(r => setTimeout(r, 250));
-            return JSON.stringify({ episode: DL.get('selftest') || null, htmlPage: errs[0] || 'no error?', htmlListed: (await window.native.call('download.list', { keys: ['st-html'] })).length });
+            // real audio that the server calls text/plain is recognised by its first bytes and kept
+            const sniffed = []; window.native.on('download', x => { if (x.key === 'st-sniff' && (x.state === 'done' || x.state === 'error')) sniffed.push(x.state + (x.error ? ': ' + x.error : '')); });
+            await window.native.call('download.start', { key: 'st-sniff', url: page + 'audio-labelled-as-text.txt' });
+            for (let i = 0; i < 20 && !sniffed.length; i++) await new Promise(r => setTimeout(r, 250));
+            await window.native.call('download.remove', { key: 'st-sniff' });
+            return JSON.stringify({ episode: DL.get('selftest') || null, htmlPage: errs[0] || 'no error?', htmlListed: (await window.native.call('download.list', { keys: ['st-html'] })).length, audioAsText: sniffed[0] || 'nothing?' });
             """
             let dl = (try? await web.callAsyncJavaScript(dlJS, contentWorld: .page)) as? String ?? "null"
             NSLog("SELFTEST download %@", dl)

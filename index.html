@@ -942,14 +942,14 @@ function dlInit() {
   if (!APP_DL) return;
   window.native.on('download', x => {
     if (x.state === 'progress' || x.state === 'done') DL.set(x.key, x); else DL.delete(x.key);
-    if (x.state === 'error' && x.key === S.selectedId) toast("Couldn't download this episode");
+    if (x.state === 'error') { dlSkipAdd(x.key); if (x.key === S.selectedId) toast("Couldn't download this episode"); } // no retry loop; Download still works
     updateEpisodeUI();
   });
   const keys = [...S.articles.values()].filter(a => a.audio).map(a => a.id);
   window.native.call('download.list', { keys }).then(list => {
     for (const x of list) DL.set(x.key, x);
     dlReady = true; updateEpisodeUI(); setTimeout(curate, 3000);
-  }).catch(() => {});
+  }).catch(() => { dlReady = true; });
   $('#s-offline').hidden = false;
 }
 // episodes the listener removed by hand, or that clean-up removed: auto-download leaves them alone
@@ -1054,6 +1054,7 @@ async function keepPictures(html) {
     if (!/^https?:/i.test(src)) continue;
     try {
       img.setAttribute('src', await window.native.call('image.save', { url: src }));
+      img.setAttribute('data-src', src); // if the saved copy is ever missing, the reader falls back to the web
       img.removeAttribute('srcset');
       if (img.parentElement?.tagName === 'PICTURE') img.parentElement.querySelectorAll('source').forEach(x => x.remove());
     } catch {}
@@ -2835,6 +2836,11 @@ function bind() {
     else if (el.classList.contains('thumb') || el.closest('figure.hero')) (el.closest('figure.hero') || el).remove();
   }, true);
 
+  // a picture saved for offline reading whose copy is gone: load the original instead
+  $('#rbody').addEventListener('error', e => {
+    const el = e.target;
+    if (el.tagName === 'IMG' && el.dataset.src && !el.src.startsWith('http')) el.src = el.dataset.src;
+  }, true);
   $('#rbody').addEventListener('click', e => {
     const b = e.target.closest('[data-act]'); if (!b) return;
     if (b.dataset.act === 'full') toggleFull();

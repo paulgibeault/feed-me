@@ -59,13 +59,14 @@ final class AudioEngine: NSObject {
     func load(url u: URL, key: String, gen g: Int, at: Double, rate r: Float, restore: Bool) -> [String: Any] {
         rate = r
         gen = g
-        if u == url, let item = player.currentItem, item.status != .failed {
+        // the same episode, even if its feed has handed out a new address since
+        if u == url || key == currentKey, let item = player.currentItem, item.status != .failed {
             own = true
             if ready { emit("loadedmetadata") }
             emit(isPaused ? "pause" : "play") // so the page's buttons match
             return ["kept": true]
         }
-        let saved = restore ? Self.saved()[u.absoluteString] : nil
+        let saved = restore ? Self.saved()[key] : nil
         own = saved != nil
         startAt = saved ?? at
         url = u
@@ -171,7 +172,7 @@ final class AudioEngine: NSObject {
     func unload() {
         sleepWork?.cancel(); sleepWork = nil
         player.pause()
-        if let url { var s = Self.saved(); s[url.absoluteString] = nil; UserDefaults.standard.set(s, forKey: Self.savedKey) }
+        if let currentKey { var s = Self.saved(); s[currentKey] = nil; UserDefaults.standard.set(s, forKey: Self.savedKey) }
         player.replaceCurrentItem(with: nil)
         url = nil; currentKey = nil; ready = false
         Downloads.shared.playerReleased()
@@ -236,7 +237,7 @@ final class AudioEngine: NSObject {
         // <audio> order: pause, then ended (the page saves the position on pause, then marks the episode played)
         atEnd = true
         if !lastPaused { lastPaused = true; emit("pause") }
-        if let url { var s = Self.saved(); s[url.absoluteString] = nil; UserDefaults.standard.set(s, forKey: Self.savedKey) }
+        if let currentKey { var s = Self.saved(); s[currentKey] = nil; UserDefaults.standard.set(s, forKey: Self.savedKey) }
         updateNowPlaying()
         emit("ended")
     }
@@ -318,12 +319,12 @@ final class AudioEngine: NSObject {
     }
 
     private func save(force: Bool = false) {
-        guard ready, !atEnd, let url, force || Date().timeIntervalSince(lastSave) > 5 else { return }
+        guard ready, !atEnd, let currentKey, force || Date().timeIntervalSince(lastSave) > 5 else { return }
         let t = player.currentTime().seconds
         guard t.isFinite else { return }
         lastSave = Date()
         var s = Self.saved()
-        s[url.absoluteString] = t
+        s[currentKey] = t
         if s.count > 50 { s = Dictionary(uniqueKeysWithValues: s.suffix(40)) } // a dictionary has no order; just keep it small
         UserDefaults.standard.set(s, forKey: Self.savedKey)
     }

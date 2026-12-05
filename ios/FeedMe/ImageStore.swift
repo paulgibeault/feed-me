@@ -1,17 +1,20 @@
 import CryptoKit
+import ImageIO
 import UIKit
 import WebKit
 
 /// Pictures from articles saved for offline reading. The app fetches each one, shrinks it to a JPEG at most 1000
-/// pixels wide and keeps it in Caches/Pictures; the article only holds a short `feedme-img://p/<hash>.jpg` address,
+/// pixels wide and keeps it in Application Support/Pictures (not Caches: iOS may empty that); the article only holds a short `feedme-img://p/<hash>.jpg` address,
 /// which this scheme handler serves. Nothing large goes through the bridge or into the page's article store.
 final class ImageStore: NSObject, WKURLSchemeHandler, @unchecked Sendable {
     static let shared = ImageStore()
     static let scheme = "feedme-img"
 
     private let dir: URL = {
-        let d = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("Pictures", isDirectory: true)
+        let d = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Pictures", isDirectory: true)
         try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        var v = URLResourceValues(); v.isExcludedFromBackup = true
+        var dd = d; try? dd.setResourceValues(v)
         return d
     }()
 
@@ -22,7 +25,11 @@ final class ImageStore: NSObject, WKURLSchemeHandler, @unchecked Sendable {
     /// Fetch, shrink and keep a picture → its feedme-img address.
     func save(_ url: URL) async throws -> String {
         let n = name(url.absoluteString), file = dir.appendingPathComponent(n)
-        if FileManager.default.fileExists(atPath: file.path) { return "\(Self.scheme)://p/\(n)" }
+        if FileManager.default.fileExists(atPath: file.path) {
+            // another article uses it too: keep it as long as the newest of them
+            try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: file.path)
+            return "\(Self.scheme)://p/\(n)"
+        }
         var req = URLRequest(url: url, timeoutInterval: 20)
         req.httpShouldHandleCookies = false
         req.setValue("Mozilla/5.0 (compatible; FeedMe/1.0; +RSS reader)", forHTTPHeaderField: "User-Agent")
@@ -30,7 +37,18 @@ final class ImageStore: NSObject, WKURLSchemeHandler, @unchecked Sendable {
         guard (response as? HTTPURLResponse)?.statusCode ?? 0 < 300, response.mimeType?.hasPrefix("image/") == true else { throw NativeFetch.FetchError("Not a picture") }
         guard data.count < 15_000_000 else { throw NativeFetch.FetchError("Picture too large") }
         let jpeg = try await Task.detached(priority: .utility) { () throws -> Data in
-            guard let img = UIImage(data: data), img.size.width >= 120 else { throw NativeFetch.FetchError("Too small or unreadable") }
+            // decode straight to at most 1000 px: a full decode of a huge photo can take hundreds of MB
+            guard let src = CGImageSourceCreateWithData(data as CFData, nil),
+                  let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
+                  let pw = props[kCGImagePropertyPixelWidth] as? Double, let ph = props[kCGImagePropertyPixelHeight] as? Double,
+                  pw >= 120, pw > 0, ph > 0,
+                  let thumb = CGImageSourceCreateThumbnailAtIndex(src, 0, [
+                      kCGImageSourceCreateThumbnailFromImageAlways: true,
+                      kCGImageSourceCreateThumbnailWithTransform: true,
+                      kCGImageSourceThumbnailMaxPixelSize: Int(max(1000, 1000 * ph / pw).rounded()),
+                  ] as CFDictionary)
+            else { throw NativeFetch.FetchError("Too small or unreadable") }
+            let img = UIImage(cgImage: thumb)
             let w = min(1000, img.size.width), size = CGSize(width: w, height: (img.size.height * w / img.size.width).rounded())
             let fmt = UIGraphicsImageRendererFormat(); fmt.scale = 1; fmt.opaque = true
             let out = UIGraphicsImageRenderer(size: size, format: fmt).image { ctx in

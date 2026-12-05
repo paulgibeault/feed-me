@@ -122,6 +122,18 @@ final class Downloads: NSObject {
         }
     }
 
+    /// Some hosts label real audio as text: look at the first bytes before refusing it.
+    nonisolated private static func sniff(_ file: URL) -> String? {
+        guard let h = try? FileHandle(forReadingFrom: file), let b = try? h.read(upToCount: 12), b.count >= 12 else { return nil }
+        try? h.close()
+        let bytes = [UInt8](b)
+        if bytes.starts(with: Array("ID3".utf8)) || (bytes[0] == 0xFF && bytes[1] & 0xE0 == 0xE0) { return "mp3" }
+        if Array(bytes[4..<8]) == Array("ftyp".utf8) { return "m4a" }
+        if bytes.starts(with: Array("OggS".utf8)) { return "ogg" }
+        if bytes.starts(with: Array("RIFF".utf8)) { return "wav" }
+        return nil
+    }
+
     // MARK: commands from the page
 
     /// `wifiOnly` waits for Wi-Fi rather than using mobile data.
@@ -200,7 +212,7 @@ extension Downloads: URLSessionDownloadDelegate {
         // the temporary file is gone once this returns: move it synchronously (delegate queue is main)
         guard let key = downloadTask.taskDescription else { return }
         let status = (downloadTask.response as? HTTPURLResponse)?.statusCode ?? 200
-        let ext = Self.audioExtension(downloadTask.response, url: downloadTask.originalRequest?.url)
+        let ext = Self.audioExtension(downloadTask.response, url: downloadTask.originalRequest?.url) ?? Self.sniff(location)
         MainActor.assumeIsolated {
             progress[key] = nil
             if cancelled.remove(key) != nil { return } // cancelled while it finished

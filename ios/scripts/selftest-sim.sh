@@ -14,6 +14,7 @@ APP_PORT=8093; MEDIA_PORT=8094
 
 # a second episode, and an article page with a picture, for the auto-download / offline-saving step
 [ -f "$WORK/media/episode2.m4a" ] || cp "$WORK/media/episode.m4a" "$WORK/media/episode2.m4a"
+cp "$WORK/media/episode.m4a" "$WORK/media/audio-labelled-as-text.txt" # served as text/plain
 cp ios/FeedMe/Assets.xcassets/AppIcon.appiconset/icon-1024.png "$WORK/media/pic.png"
 { echo "<!doctype html><html><head><title>Self-test article</title></head><body><article><h1>Self-test article</h1>"
   echo "<img src=\"http://127.0.0.1:$MEDIA_PORT/pic.png\" alt=\"\">"
