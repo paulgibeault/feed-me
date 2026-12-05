@@ -45,6 +45,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
 
         AudioEngine.shared.onEvent = { [weak self] type, state in self?.emit("audio", ["type": type].merging(state) { a, _ in a }) }
         Downloads.shared.onEvent = { [weak self] state in self?.emit("download", state) }
+        _ = NetState.shared // start watching the network now, so the first answer isn't a guess
     }
 
     override func viewDidLoad() {
@@ -63,7 +64,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
     private static func bridgeScript() -> String {
         let url = Bundle.main.url(forResource: "bridge", withExtension: "js")!
         let info: [String: Any] = [
-            "caps": ["audio", "fetch", "download"],
+            "caps": ["audio", "fetch", "download", "net"],
             "bridge": 1,
             "app": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "",
         ]
@@ -104,8 +105,10 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         case "audio.state": replyHandler(audio.state(), nil)
         case "download.start", "download.remove":
             guard let s = args["url"] as? String else { return replyHandler(nil, "Bad URL") }
-            if method == "download.start" { Downloads.shared.start(s) } else { Downloads.shared.remove(s) }
+            if method == "download.start" { Downloads.shared.start(s, wifiOnly: args["wifiOnly"] as? Bool ?? false) } else { Downloads.shared.remove(s) }
             replyHandler(true, nil)
+        case "download.all": replyHandler(Downloads.shared.all(), nil)
+        case "net": replyHandler(NetState.shared.state, nil)
         case "download.list":
             let urls = args["urls"] as? [String] ?? []
             Task { replyHandler(await Downloads.shared.list(urls), nil) }
@@ -113,7 +116,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
             guard let s = args["url"] as? String, let u = URL(string: s) else { return replyHandler(nil, "Bad URL") }
             let timeout = num("timeout") > 0 ? num("timeout") : 20
             Task {
-                do { replyHandler(try await NativeFetch.fetch(u, timeout: timeout), nil) }
+                do { replyHandler(try await NativeFetch.fetch(u, timeout: timeout, binary: args["binary"] as? Bool ?? false), nil) }
                 catch { replyHandler(nil, (error as NSError).code == NSURLErrorTimedOut ? "Timed out" : error.localizedDescription) }
             }
         default: replyHandler(nil, "Unknown method \(method)")

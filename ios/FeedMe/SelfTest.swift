@@ -96,6 +96,35 @@ enum SelfTest {
             _ = try? await web.evaluateJavaScript("document.querySelector('#mini-close').click(); true", contentWorld: .page)
             try? await Task.sleep(for: .seconds(1))
             await log(web, "closed")
+            // auto-download the newest episode of a show, save a teaser article in full, clear a played download
+            let base = (audioURL ?? "").replacingOccurrences(of: "episode.m4a", with: "")
+            let curateJS = """
+            const base = \(json(base));
+            S.feeds.push({ id: 'st-show', url: base + 'feed.xml', title: 'Self-test show' }); buildFeedMap();
+            const others = [...S.articles.values()].filter(a => !a.fullTried); others.forEach(a => a.fullTried = Date.now());
+            S.articles.set('st-new', { id: 'st-new', feedId: 'st-show', title: 'Newest', audio: base + 'episode.m4a', date: Date.now() - 1000, pos: 0 });
+            S.articles.set('st-old', { id: 'st-old', feedId: 'st-show', title: 'Older', audio: base + 'episode2.m4a', date: Date.now() - 864e5, pos: 0 });
+            S.articles.set('st-art', { id: 'st-art', feedId: 'st-show', title: 'Teaser', link: base + 'article.html', date: Date.now(), words: 20, html: '<p>Teaser</p>' });
+            S.settings.dlAuto = 1; S.settings.offlineDays = 3;
+            await curate();
+            for (let i = 0; i < 40 && DL.get(epUrl(base + 'episode.m4a'))?.state !== 'done'; i++) await new Promise(r => setTimeout(r, 250));
+            const art = S.articles.get('st-art');
+            const out = { newest: DL.get(epUrl(base + 'episode.m4a'))?.state || null, older: DL.get(epUrl(base + 'episode2.m4a'))?.state || null,
+              saved: { offline: !!art.offline, words: art.fullWords, pictures: (art.full || '').split('src="data:image/jpeg').length - 1, shown: fullShown(art) } };
+            S.articles.get('st-new').done = true;
+            await curate(); await new Promise(r => setTimeout(r, 1000));
+            out.afterPlayed = DL.get(epUrl(base + 'episode.m4a'))?.state || null;
+            out.nextUnplayed = DL.get(epUrl(base + 'episode2.m4a'))?.state || null; // newest unplayed is now the older one
+            out.usage = document.querySelector('#s-dl-usage').textContent.slice(0, 40);
+            others.forEach(a => delete a.fullTried);
+            for (let i = 0; i < 40 && DL.get(epUrl(base + 'episode2.m4a'))?.state === 'progress'; i++) await new Promise(r => setTimeout(r, 250));
+            ['st-new', 'st-old', 'st-art'].forEach(id => S.articles.delete(id)); S.feeds = S.feeds.filter(f => f.id !== 'st-show'); buildFeedMap();
+            await curate(); // downloads whose episode is gone are removed
+            out.testFilesLeft = (await window.native.call('download.all')).filter(d => d.url.startsWith(base)).length;
+            return JSON.stringify(out);
+            """
+            let curated = (try? await web.callAsyncJavaScript(curateJS, contentWorld: .page)) as? String ?? "null"
+            NSLog("SELFTEST curate %@", curated)
             NSLog("SELFTEST done")
         }
     }

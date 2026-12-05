@@ -17,6 +17,11 @@ final class Downloads: NSObject {
 
     private static let sessionID = "dev.garage.feedme.downloads"
     private static let pendingKey = "feedme.downloads.pendingDelete"
+    private static let indexKey = "feedme.downloads.index" // url → [finished at (ms), bytes], for clean-up and space
+    private var index: [String: [Double]] {
+        get { UserDefaults.standard.dictionary(forKey: Self.indexKey) as? [String: [Double]] ?? [:] }
+        set { UserDefaults.standard.set(newValue, forKey: Self.indexKey) }
+    }
     private lazy var session: URLSession = {
         let c = URLSessionConfiguration.background(withIdentifier: Self.sessionID)
         c.sessionSendsLaunchEvents = true
@@ -70,6 +75,7 @@ final class Downloads: NSObject {
 
     private func deleteFiles(_ url: String) {
         for f in files(for: url) { try? FileManager.default.removeItem(at: f) }
+        index[url] = nil
     }
 
     /// The downloaded file for an episode, if there is one.
@@ -101,14 +107,18 @@ final class Downloads: NSObject {
 
     // MARK: commands from the page
 
-    func start(_ url: String) {
+    /// `wifiOnly` waits for Wi-Fi rather than using mobile data.
+    func start(_ url: String, wifiOnly: Bool = false) {
         if pendingDelete.contains(url) && AudioEngine.shared.currentKey == url && !files(for: url).isEmpty {
             pendingDelete.remove(url) // removed and re-added while playing: the file is still there
             return send(url, "done", p: 1)
         }
         guard localFile(for: url) == nil, progress[url] == nil, let u = URL(string: url), u.scheme?.hasPrefix("http") == true else { return }
         cancelled.remove(url)
-        let task = session.downloadTask(with: u)
+        var req = URLRequest(url: u)
+        req.allowsCellularAccess = !wifiOnly
+        req.allowsExpensiveNetworkAccess = !wifiOnly
+        let task = session.downloadTask(with: req)
         task.taskDescription = url
         progress[url] = 0
         task.resume()
@@ -146,6 +156,18 @@ final class Downloads: NSObject {
         }
     }
 
+    /// Every finished download (for clean-up and the space limit): url, at (ms), bytes.
+    func all() -> [[String: Any]] {
+        var idx = index, out: [[String: Any]] = []
+        for (url, v) in idx {
+            guard !pendingDelete.contains(url), let f = files(for: url).first else { idx[url] = nil; continue }
+            let bytes = (try? f.resourceValues(forKeys: [.fileSizeKey]).fileSize).flatMap { $0 } ?? Int(v.last ?? 0)
+            out.append(["url": url, "at": v.first ?? 0, "bytes": bytes])
+        }
+        if idx.count != index.count { index = idx }
+        return out
+    }
+
     private func send(_ url: String, _ state: String, p: Double? = nil, error: String? = nil) {
         var d: [String: Any] = ["url": url, "state": state]
         if let p { d["p"] = p }
@@ -170,7 +192,10 @@ extension Downloads: URLSessionDownloadDelegate {
             if AudioEngine.shared.currentKey == url, localFile(for: url) != nil { return send(url, "done", p: 1) }
             deleteFiles(url)
             do {
-                try FileManager.default.moveItem(at: location, to: dir.appendingPathComponent(hash(url) + "." + ext))
+                let dest = dir.appendingPathComponent(hash(url) + "." + ext)
+                try FileManager.default.moveItem(at: location, to: dest)
+                let bytes = (try? dest.resourceValues(forKeys: [.fileSizeKey]).fileSize).flatMap { $0 } ?? 0
+                index[url] = [Date().timeIntervalSince1970 * 1000, Double(bytes)]
                 send(url, "done", p: 1)
             } catch {
                 send(url, "error", error: error.localizedDescription)
