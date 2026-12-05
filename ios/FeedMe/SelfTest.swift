@@ -55,6 +55,16 @@ enum SelfTest {
             """
             let fetched = (try? await web.callAsyncJavaScript(fetchJS, contentWorld: .page)) as? String ?? "null"
             NSLog("SELFTEST fetch %@", fetched)
+            // download the episode first: it must then play from the file, and finishing it removes the file
+            let dlJS = """
+            S.articles.set('selftest', { id: 'selftest', title: 'Self-test episode', audio: \(json(audio)), feedId: null, pos: 0 });
+            await window.native.call('download.start', { url: epUrl(\(json(audio))) });
+            DL.set(epUrl(\(json(audio))), { state: 'progress', p: 0 });
+            for (let i = 0; i < 40 && DL.get(epUrl(\(json(audio))))?.state !== 'done'; i++) await new Promise(r => setTimeout(r, 250));
+            return JSON.stringify(DL.get(epUrl(\(json(audio)))) || null);
+            """
+            let dl = (try? await web.callAsyncJavaScript(dlJS, contentWorld: .page)) as? String ?? "null"
+            NSLog("SELFTEST download %@", dl)
             let js = """
             S.articles.set('selftest', { id: 'selftest', title: 'Self-test episode', audio: \(json(audio)), feedId: null, pos: 0 });
             playEpisode('selftest', { at: 2 });
@@ -92,7 +102,7 @@ enum SelfTest {
           t: P.el && Math.round(P.el.currentTime * 10) / 10, d: P.el && Math.round(P.el.duration), paused: P.el && P.el.paused,
           mini: document.body.classList.contains('has-mini'), miniTitle: document.querySelector('#mini-title')?.textContent,
           miniSub: document.querySelector('#mini-sub')?.textContent, btn: document.querySelector('#mini-play')?.getAttribute('aria-label'),
-          done: !!S.articles.get('selftest')?.done, pos: S.articles.get('selftest')?.pos, ms: MS })
+          dl: (DL.get(epUrl(S.articles.get('selftest')?.audio || '')) || {}).state || null, done: !!S.articles.get('selftest')?.done, pos: S.articles.get('selftest')?.pos, ms: MS })
         """
         let page = (try? await web.evaluateJavaScript(js, contentWorld: .page)) as? String ?? "null"
         let native = AudioEngine.shared.state()

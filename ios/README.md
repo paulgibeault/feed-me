@@ -13,6 +13,8 @@ else (Safari, the Home Screen web app, desktop) `NATIVE` is null and nothing cha
 | --- | --- |
 | `FeedMe/WebViewController.swift` | The web view, the bridge, which links stay in the app (Feed Me and HA sign-in) and which open in a Safari sheet, cached-page fallback away from home |
 | `FeedMe/AudioEngine.swift` | AVPlayer, lock screen info, remote commands (AirPods toggle, ±15/30 s, scrubbing), saved positions |
+| `FeedMe/NativeFetch.swift` | Feeds and pages fetched by the app (no proxy, works away from home) |
+| `FeedMe/Downloads.swift` | Background episode downloads, played from the file |
 | `FeedMe/bridge.js` | The `window.native` object the page sees |
 | `FeedMe/SelfTest.swift` | Debug-only self-test driven by `scripts/selftest-sim.sh` |
 
@@ -24,6 +26,9 @@ else (Safari, the Home Screen web app, desktop) `NATIVE` is null and nothing cha
 | `audio.play` / `audio.pause` / `audio.seek {t}` / `audio.rate {r}` / `audio.unload` | Player controls |
 | `audio.meta {title, artist, art}` | Lock screen title, show, artwork |
 | `audio.state` | Current state |
+| `audio.sleep {secs}` | Sleep timer (0 cancels); runs while the page is frozen |
+| `fetch {url, timeout}` | Read a feed or page without CORS → `{status, url, text}` |
+| `download.start` / `download.remove {url}`, `download.list {urls}` | Episode downloads; events on `native.on('download', …)` with `url, state, p` |
 
 The app answers with `native.on('audio', s => …)` events: `s.type` is an `<audio>` event name
 (loadedmetadata, timeupdate, play, pause, ended, error) and `s` carries `url, t, d, paused, rate`.

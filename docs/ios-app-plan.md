@@ -297,7 +297,7 @@ The app opens the bundled Feed Me, and podcasts play through native audio.
 Decided 2026-12-05: the app reads, adds, refreshes and downloads on its own; Home Assistant stays for per-person sync, the Home feed, Play on TV and starter feeds, all optional. The web app keeps using HA as today.
 
 - [x] `native.fetch` (URLSession) is the first route inside the app; feeds and Full article work with the proxy turned off. Plain-http feeds need `NSAllowsArbitraryLoads`.
-- [ ] Offline episode downloads: download button, background downloads, playback from the file when there is one
+- [x] Offline episode downloads: Download button beside Play (app only), background session, playback from the file, the file removed once the episode is played
 - [ ] Native HA sign-in through `ASWebAuthenticationSession`; tokens in the Keychain, refreshed by native
 - [ ] `index.html` on HA declares the `feedme://auth-callback` redirect
 - [ ] Page bundled in the app (custom scheme); the app starts with no HA at all

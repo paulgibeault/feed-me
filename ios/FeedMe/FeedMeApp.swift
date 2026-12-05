@@ -2,11 +2,19 @@ import SwiftUI
 
 @main
 struct FeedMeApp: App {
+    @UIApplicationDelegateAdaptor private var delegate: AppDelegate
     var body: some Scene {
         WindowGroup {
             ShellView()
                 .ignoresSafeArea()
         }
+    }
+}
+
+final class AppDelegate: NSObject, UIApplicationDelegate {
+    /// iOS relaunched the app to finish episode downloads in the background.
+    func application(_ application: UIApplication, handleEventsForBackgroundURLSession identifier: String, completionHandler: @escaping () -> Void) {
+        Downloads.shared.backgroundCompletion = completionHandler
     }
 }
 
