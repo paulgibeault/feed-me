@@ -4,7 +4,8 @@ import UIKit
 
 /// Episode downloads for listening without a connection. A background session keeps them going after the app
 /// leaves the screen (iOS finishes them and wakes the app). Files live in Application Support/Episodes, named by
-/// a hash of the episode URL, so the page only ever deals in episode URLs.
+/// a hash of the episode URL plus the extension of what the server actually sent, so the page only ever deals in
+/// episode URLs.
 @MainActor
 final class Downloads: NSObject {
     static let shared = Downloads()
@@ -15,6 +16,7 @@ final class Downloads: NSObject {
     var backgroundCompletion: (() -> Void)?
 
     private static let sessionID = "dev.garage.feedme.downloads"
+    private static let pendingKey = "feedme.downloads.pendingDelete"
     private lazy var session: URLSession = {
         let c = URLSessionConfiguration.background(withIdentifier: Self.sessionID)
         c.sessionSendsLaunchEvents = true
@@ -23,8 +25,14 @@ final class Downloads: NSObject {
         return URLSession(configuration: c, delegate: self, delegateQueue: .main)
     }()
     private var progress: [String: Double] = [:]  // url → 0…1 while downloading
+    private var cancelled: Set<String> = []       // a finish that races a cancel is thrown away
     private var lastSent: [String: Date] = [:]
-    private var pendingDelete: Set<String> = []    // removed while playing: deleted when the player lets go
+    /// Removed while the player had them open: deleted once it lets go. Kept on disk, so a kill doesn't resurrect them.
+    private var pendingDelete: Set<String> {
+        get { Set(UserDefaults.standard.stringArray(forKey: Self.pendingKey) ?? []) }
+        set { UserDefaults.standard.set(Array(newValue), forKey: Self.pendingKey) }
+    }
+    private var tasksLoaded: Task<Void, Never>?
 
     private let dir: URL = {
         let d = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Episodes", isDirectory: true)
@@ -36,33 +44,70 @@ final class Downloads: NSObject {
 
     private override init() {
         super.init()
-        // pick up downloads that were running when the app last quit
-        session.getAllTasks { tasks in
-            Task { @MainActor in
-                for t in tasks { if let u = t.taskDescription { self.progress[u] = t.progress.fractionCompleted } }
+        // nothing is playing at launch: finish deletions a kill interrupted
+        for url in pendingDelete { deleteFiles(url) }
+        pendingDelete = []
+        // pick up downloads that were running when the app last quit (answers to the page wait for this)
+        tasksLoaded = Task {
+            let tasks = await session.allTasks
+            for t in tasks where t.state == .running || t.state == .suspended {
+                if let u = t.taskDescription { progress[u] = t.progress.fractionCompleted }
             }
         }
     }
 
     // MARK: files
 
-    private func file(for url: String) -> URL {
-        let hash = SHA256.hash(data: Data(url.utf8)).prefix(16).map { String(format: "%02x", $0) }.joined()
-        let ext = URL(string: url)?.pathExtension.lowercased() ?? ""
-        return dir.appendingPathComponent(hash + "." + (["mp3", "m4a", "mp4", "aac", "wav", "ogg", "opus", "m4b"].contains(ext) ? ext : "mp3"))
+    private func hash(_ url: String) -> String {
+        SHA256.hash(data: Data(url.utf8)).prefix(16).map { String(format: "%02x", $0) }.joined()
+    }
+
+    private func files(for url: String) -> [URL] {
+        let h = hash(url) + "."
+        return ((try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? [])
+            .filter { $0.lastPathComponent.hasPrefix(h) }
+    }
+
+    private func deleteFiles(_ url: String) {
+        for f in files(for: url) { try? FileManager.default.removeItem(at: f) }
     }
 
     /// The downloaded file for an episode, if there is one.
     func localFile(for url: String) -> URL? {
-        let f = file(for: url)
-        return !pendingDelete.contains(url) && FileManager.default.fileExists(atPath: f.path) ? f : nil
+        pendingDelete.contains(url) ? nil : files(for: url).first
+    }
+
+    /// AVFoundation goes by a local file's extension, so it comes from what the server sent, not the episode URL.
+    /// nil = not audio (an error or login page answered with 200).
+    nonisolated private static func audioExtension(_ r: URLResponse?, url: String) -> String? {
+        let known = ["mp3", "m4a", "mp4", "aac", "wav", "ogg", "opus", "m4b", "mov"]
+        switch r?.mimeType?.lowercased() ?? "" {
+        case "audio/mpeg", "audio/mp3", "audio/mpeg3", "audio/x-mpeg": return "mp3"
+        case "audio/mp4", "audio/x-m4a", "audio/m4a", "audio/aac", "audio/x-aac", "audio/aacp": return "m4a"
+        case "audio/x-m4b": return "m4b"
+        case "video/mp4": return "mp4"
+        case "video/quicktime": return "mov"
+        case "audio/wav", "audio/x-wav", "audio/wave": return "wav"
+        case "audio/ogg", "application/ogg": return "ogg"
+        case "audio/opus": return "opus"
+        case let m where m.hasPrefix("text/") || m.contains("html") || m.contains("json") || m.contains("xml"): return nil
+        default: // application/octet-stream and friends: trust a file name that says what it is
+            for name in [r?.suggestedFilename, URL(string: url)?.lastPathComponent] {
+                if let e = name.map({ ($0 as NSString).pathExtension.lowercased() }), known.contains(e) { return e }
+            }
+            return "mp3"
+        }
     }
 
     // MARK: commands from the page
 
     func start(_ url: String) {
+        if pendingDelete.contains(url) && AudioEngine.shared.currentKey == url && !files(for: url).isEmpty {
+            pendingDelete.remove(url) // removed and re-added while playing: the file is still there
+            return send(url, "done", p: 1)
+        }
         guard localFile(for: url) == nil, progress[url] == nil, let u = URL(string: url), u.scheme?.hasPrefix("http") == true else { return }
-        pendingDelete.remove(url)
+        cancelled.remove(url)
         let task = session.downloadTask(with: u)
         task.taskDescription = url
         progress[url] = 0
@@ -70,34 +115,31 @@ final class Downloads: NSObject {
         send(url, "progress", p: 0)
     }
 
-    func cancel(_ url: String) {
-        session.getAllTasks { tasks in
-            Task { @MainActor in
-                tasks.filter { $0.taskDescription == url }.forEach { $0.cancel() }
-                self.progress[url] = nil
-                self.send(url, "removed")
-            }
-        }
-    }
-
     func remove(_ url: String) {
-        if progress[url] != nil { return cancel(url) }
-        if AudioEngine.shared.currentKey == url { pendingDelete.insert(url) } // playing from it
-        else { try? FileManager.default.removeItem(at: file(for: url)) }
+        if progress[url] != nil {
+            cancelled.insert(url)
+            progress[url] = nil
+            session.getAllTasks { tasks in tasks.filter { $0.taskDescription == url }.forEach { $0.cancel() } }
+        } else if AudioEngine.shared.currentKey == url {
+            pendingDelete.insert(url) // playing from it
+        } else {
+            deleteFiles(url)
+        }
         send(url, "removed")
     }
 
     /// The player moved on: delete files that were removed while it was playing them.
     func playerReleased() {
         for url in pendingDelete where AudioEngine.shared.currentKey != url {
-            try? FileManager.default.removeItem(at: file(for: url))
+            deleteFiles(url)
             pendingDelete.remove(url)
         }
     }
 
     /// Everything downloaded or downloading, for the page to show.
-    func list(_ urls: [String]) -> [[String: Any]] {
-        urls.compactMap { url in
+    func list(_ urls: [String]) async -> [[String: Any]] {
+        await tasksLoaded?.value
+        return urls.compactMap { url in
             if let p = progress[url] { return ["url": url, "state": "progress", "p": p] }
             if localFile(for: url) != nil { return ["url": url, "state": "done", "p": 1] }
             return nil
@@ -114,17 +156,25 @@ final class Downloads: NSObject {
 
 extension Downloads: URLSessionDownloadDelegate {
     nonisolated func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
-        // the temporary file is gone once this returns: move it synchronously
+        // the temporary file is gone once this returns: move it synchronously (delegate queue is main)
         guard let url = downloadTask.taskDescription else { return }
-        let ok = ((downloadTask.response as? HTTPURLResponse)?.statusCode ?? 200) < 400
-        let dest = MainActor.assumeIsolated { self.file(for: url) }
-        if ok {
-            try? FileManager.default.removeItem(at: dest)
-            try? FileManager.default.moveItem(at: location, to: dest)
-        }
+        let status = (downloadTask.response as? HTTPURLResponse)?.statusCode ?? 200
+        let ext = Self.audioExtension(downloadTask.response, url: url)
         MainActor.assumeIsolated {
-            self.progress[url] = nil
-            if ok { self.send(url, "done", p: 1) } else { self.send(url, "error", error: "HTTP \((downloadTask.response as? HTTPURLResponse)?.statusCode ?? 0)") }
+            progress[url] = nil
+            if cancelled.remove(url) != nil { return } // cancelled while it finished
+            guard status < 400, let ext else {
+                return send(url, "error", error: status >= 400 ? "HTTP \(status)" : "Not an audio file")
+            }
+            // never swap a file out from under the player
+            if AudioEngine.shared.currentKey == url, localFile(for: url) != nil { return send(url, "done", p: 1) }
+            deleteFiles(url)
+            do {
+                try FileManager.default.moveItem(at: location, to: dir.appendingPathComponent(hash(url) + "." + ext))
+                send(url, "done", p: 1)
+            } catch {
+                send(url, "error", error: error.localizedDescription)
+            }
         }
     }
 
@@ -132,28 +182,29 @@ extension Downloads: URLSessionDownloadDelegate {
         guard let url = downloadTask.taskDescription, totalBytesExpectedToWrite > 0 else { return }
         let p = Double(totalBytesWritten) / Double(totalBytesExpectedToWrite)
         MainActor.assumeIsolated {
-            self.progress[url] = p
+            guard !cancelled.contains(url) else { return }
+            progress[url] = p
             // a few updates a second at most: the page may be frozen and these would queue up
-            if Date().timeIntervalSince(self.lastSent[url] ?? .distantPast) > 0.5, UIApplication.shared.applicationState == .active {
-                self.lastSent[url] = Date()
-                self.send(url, "progress", p: p)
+            if Date().timeIntervalSince(lastSent[url] ?? .distantPast) > 0.5, UIApplication.shared.applicationState == .active {
+                lastSent[url] = Date()
+                send(url, "progress", p: p)
             }
         }
     }
 
     nonisolated func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         guard let error, let url = task.taskDescription else { return }
-        let cancelled = (error as NSError).code == NSURLErrorCancelled
+        let wasCancel = (error as NSError).code == NSURLErrorCancelled
         MainActor.assumeIsolated {
-            self.progress[url] = nil
-            if !cancelled { self.send(url, "error", error: error.localizedDescription) }
+            progress[url] = nil
+            if cancelled.remove(url) == nil, !wasCancel { send(url, "error", error: error.localizedDescription) }
         }
     }
 
     nonisolated func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {
         MainActor.assumeIsolated {
-            self.backgroundCompletion?()
-            self.backgroundCompletion = nil
+            backgroundCompletion?()
+            backgroundCompletion = nil
         }
     }
 }

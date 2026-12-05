@@ -106,7 +106,9 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
             guard let s = args["url"] as? String else { return replyHandler(nil, "Bad URL") }
             if method == "download.start" { Downloads.shared.start(s) } else { Downloads.shared.remove(s) }
             replyHandler(true, nil)
-        case "download.list": replyHandler(Downloads.shared.list(args["urls"] as? [String] ?? []), nil)
+        case "download.list":
+            let urls = args["urls"] as? [String] ?? []
+            Task { replyHandler(await Downloads.shared.list(urls), nil) }
         case "fetch":
             guard let s = args["url"] as? String, let u = URL(string: s) else { return replyHandler(nil, "Bad URL") }
             let timeout = num("timeout") > 0 ? num("timeout") : 20

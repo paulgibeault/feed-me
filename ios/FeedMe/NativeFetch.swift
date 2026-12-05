@@ -28,8 +28,10 @@ enum NativeFetch {
         return ["status": http.statusCode, "url": http.url?.absoluteString ?? url.absoluteString, "text": decode(data, http)]
     }
 
-    /// The charset the server names, else UTF-8 (what fetch().text() in the page would use).
+    /// UTF-8 when the bytes are valid UTF-8 (servers often name the wrong charset, and the page's fetch().text()
+    /// always reads UTF-8), else the charset the server names, else UTF-8 with replacements.
     private static func decode(_ data: Data, _ r: HTTPURLResponse) -> String {
+        if let s = String(data: data, encoding: .utf8) { return s }
         if let name = r.textEncodingName {
             let cf = CFStringConvertIANACharSetNameToEncoding(name as CFString)
             if cf != kCFStringEncodingInvalidId {

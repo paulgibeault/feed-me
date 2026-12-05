@@ -914,7 +914,9 @@ const feedOnlyProxy = p => /rss2json/i.test(p || '');
 // from home. The usual routes stay behind it.
 const APP_FETCH = !!window.native?.caps?.includes('fetch');
 async function appFetch(url) {
-  const r = await window.native.call('fetch', { url, timeout: 20 });
+  // the app's timeout only counts idle time: a server that trickles bytes mustn't hold up the other routes
+  const r = await Promise.race([window.native.call('fetch', { url, timeout: 20 }),
+    new Promise((_, no) => setTimeout(() => no(Object.assign(new Error('Timed out'), { name: 'TimeoutError' })), 25000))]);
   return { ok: r.status >= 200 && r.status < 300, status: r.status, headers: new Headers(), text: async () => r.text };
 }
 // Episode downloads, in the app only. url → { state: 'progress' | 'done', p }; the app keeps the files.
@@ -1693,7 +1695,8 @@ async function refreshFeed(feed) {
     catch (e) { if (!yt || i >= 3 || !/^HTTP (404|5\d\d)/.test(e.message)) throw e; await new Promise(res => setTimeout(res, 1500 * 2 ** i)); }
   }
   const { result, via } = r;
-  feed.via = via; feed.error = ''; feed.lastFetched = Date.now();
+  if (via !== 'app') feed.via = via; // 'app' means nothing on other devices, and subscriptions sync
+  feed.error = ''; feed.lastFetched = Date.now();
   if (!feed.title && result.title) feed.title = result.title;
   if (!feed.siteUrl && result.link) feed.siteUrl = result.link;
   return mergeItems(feed, result.items);
@@ -1817,7 +1820,7 @@ async function discoverAndAdd(input, folder) {
   }
   if (!parsed) throw new Error("Couldn't find a feed at that address");
   if (S.feeds.some(f => f.url === url)) throw new Error("You're already subscribed to that feed");
-  const feed = { id: hash(url), url, title: parsed.title || host(url), siteUrl: parsed.link || new URL(url).origin, folder: folder.trim(), via, lastFetched: Date.now(), error: '' };
+  const feed = { id: hash(url), url, title: parsed.title || host(url), siteUrl: parsed.link || new URL(url).origin, folder: folder.trim(), via: via === 'app' ? undefined : via, lastFetched: Date.now(), error: '' };
   S.feeds.push(feed); saveFeeds();
   const n = mergeItems(feed, parsed.items); flush();
   return { feed, n };

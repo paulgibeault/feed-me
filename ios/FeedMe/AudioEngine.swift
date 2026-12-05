@@ -74,7 +74,14 @@ final class AudioEngine: NSObject {
         ready = false
         artwork = nil; artURL = nil; title = ""; artist = ""
         // a downloaded episode plays from the file; it's still known by its web address
-        let item = AVPlayerItem(url: Downloads.shared.localFile(for: key) ?? u)
+        setItem(Downloads.shared.localFile(for: key) ?? u)
+        Downloads.shared.playerReleased()
+        updateNowPlaying()
+        return ["kept": false, "at": startAt]
+    }
+
+    private func setItem(_ source: URL) {
+        let item = AVPlayerItem(url: source)
         itemObservers = [item.observe(\.status, options: [.new]) { [weak self] item, _ in
             Task { @MainActor in self?.itemStatusChanged(item) }
         }]
@@ -83,9 +90,6 @@ final class AudioEngine: NSObject {
             MainActor.assumeIsolated { self?.ended() }
         }
         player.replaceCurrentItem(with: item)
-        Downloads.shared.playerReleased()
-        updateNowPlaying()
-        return ["kept": false, "at": startAt]
     }
 
     func play() {
@@ -200,6 +204,13 @@ final class AudioEngine: NSObject {
             }
         case .failed:
             NSLog("FeedMe audio: failed %@", item.error?.localizedDescription ?? "?")
+            // a download that won't open: stream it instead of giving up
+            if (item.asset as? AVURLAsset)?.url.isFileURL == true, let url, !ready {
+                let resume = player.rate > 0 || player.timeControlStatus == .waitingToPlayAtSpecifiedRate
+                setItem(url)
+                if resume { player.playImmediately(atRate: rate) }
+                return
+            }
             emit("error")
         default: break
         }

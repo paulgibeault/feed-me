@@ -49,7 +49,7 @@ enum SelfTest {
             await refreshAll(S.feeds, { quiet: true });
             out.feeds = S.feeds.length;
             out.failed = S.feeds.filter(f => f.error).map(f => host(f.url) + ': ' + f.error);
-            out.viaApp = S.feeds.filter(f => f.via === 'app').length;
+            out.refreshed = S.feeds.filter(f => !f.error).length; out.storedApp = S.feeds.filter(f => f.via === 'app').length;
             S.settings.proxies = keep;
             return JSON.stringify(out);
             """
@@ -61,7 +61,12 @@ enum SelfTest {
             await window.native.call('download.start', { url: epUrl(\(json(audio))) });
             DL.set(epUrl(\(json(audio))), { state: 'progress', p: 0 });
             for (let i = 0; i < 40 && DL.get(epUrl(\(json(audio))))?.state !== 'done'; i++) await new Promise(r => setTimeout(r, 250));
-            return JSON.stringify(DL.get(epUrl(\(json(audio)))) || null);
+            // a web page where audio should be is refused, not saved as a "download"
+            const page = \(json(audio)).replace(/[^/]*$/, '');
+            const errs = []; window.native.on('download', x => { if (x.url === page && x.state === 'error') errs.push(x.error); });
+            await window.native.call('download.start', { url: page });
+            for (let i = 0; i < 20 && !errs.length; i++) await new Promise(r => setTimeout(r, 250));
+            return JSON.stringify({ episode: DL.get(epUrl(\(json(audio)))) || null, htmlPage: errs[0] || 'no error?', htmlListed: (await window.native.call('download.list', { urls: [page] })).length });
             """
             let dl = (try? await web.callAsyncJavaScript(dlJS, contentWorld: .page)) as? String ?? "null"
             NSLog("SELFTEST download %@", dl)
