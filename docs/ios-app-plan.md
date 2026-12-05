@@ -242,6 +242,8 @@ Signing out clears the Keychain entry and tells the web code, which already hand
 
 **Private CA.** The phones already trust the household CA for Home Assistant. `URLSession` and `WKWebView` both honour a user-installed root once full trust is enabled in Settings, so the app needs no certificate code. The Mac Studio proxy's certificate comes from the same CA.
 
+**Sync without Home Assistant (iCloud, off by default).** Each person's subscriptions and stars can sync through their own Apple ID with CloudKit's private database, instead of their HA profile. It works anywhere without exposing HA, but the data sits in Apple's cloud and the web app can't see it, so it's opt-in per phone and Home Assistant stays the default. It uses the same merge rules as HA sync (by time per feed and per star, removals as dated markers). **Needs the paid Apple Developer Program:** free personal teams can't use iCloud.
+
 ## Distribution
 
 Ship to the family through TestFlight internal testing, which needs no App Review; decide on the App Store only after the app has been in daily use for a while.
@@ -290,12 +292,18 @@ The app opens the bundled Feed Me, and podcasts play through native audio.
 - [ ] Position saved on pause and restored after the app is force-quit
 - [ ] Installed on every family phone through TestFlight
 
-### M2. Sign-in and direct fetching
+### M2. Home Assistant becomes optional
 
+Decided 2026-12-05: the app reads, adds, refreshes and downloads on its own; Home Assistant stays for per-person sync, the Home feed, Play on TV and starter feeds, all optional. The web app keeps using HA as today.
+
+- [x] `native.fetch` (URLSession) is the first route inside the app; feeds and Full article work with the proxy turned off. Plain-http feeds need `NSAllowsArbitraryLoads`.
+- [ ] Offline episode downloads: download button, background downloads, playback from the file when there is one
 - [ ] Native HA sign-in through `ASWebAuthenticationSession`; tokens in the Keychain, refreshed by native
 - [ ] `index.html` on HA declares the `feedme://auth-callback` redirect
+- [ ] Page bundled in the app (custom scheme); the app starts with no HA at all
+- [ ] One-time migration of read state, settings and cached articles from the HA-origin storage to the bundled origin
+- [ ] Sync setting: Home Assistant (default), iCloud (off by default), or none on this phone
 - [ ] Subscriptions and stars sync in the app exactly as in the web app
-- [ ] `native.fetch` replaces the NGINX proxy inside the app; feeds and Full article work with the proxy turned off
 - [ ] First-launch offer to mark older articles read
 
 ### M3. Home AI plumbing and Summarize
@@ -340,6 +348,8 @@ After M4, decide two things: whether feed storage and refresh move into native (
 | AI away from home | Home only at first, briefings pre-computed | Nothing exposed; add Tailscale if needed |
 | Where AI logic runs | Native tasks with fixed prompts; web asks by task name | Siri and widgets can use the same tasks |
 | Distribution | TestFlight internal | No review, up to 100 people. Until there's a paid developer account, `ios/scripts/install-device.sh` installs directly; free-team installs expire after 7 days |
+| Home Assistant's role in the app | Optional: sync, Home feed, Play on TV; the app fetches, reads and downloads on its own | Feeds refresh away from home; the web app is unchanged |
+| Sync without HA | iCloud (CloudKit), off by default, per phone; needs the paid developer account | Works anywhere; Apple's cloud only for those who opt in |
 | Soft-pause fix in the web app | Skip it if M1 starts soon | Native audio replaces it; build it only if the app is months away |
 
 **Open questions**
