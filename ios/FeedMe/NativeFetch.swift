@@ -1,0 +1,47 @@
+import Foundation
+
+/// Fetches feeds and article pages for the page. A web page can't read most sites (CORS), which is why the web app
+/// goes through the proxy on Home Assistant; the app can read them directly, so feeds refresh away from home too.
+/// Like the proxy: no cookies or credentials are sent, redirects are followed, and the body comes back as text.
+enum NativeFetch {
+    private static let session: URLSession = {
+        let c = URLSessionConfiguration.ephemeral // no cookies, no shared cache
+        c.httpAdditionalHeaders = [
+            "User-Agent": "Mozilla/5.0 (compatible; FeedMe/1.0; +RSS reader)",
+            "Accept": "application/rss+xml, application/atom+xml, application/feed+json, application/xml;q=0.9, text/xml;q=0.9, text/html;q=0.8, */*;q=0.5",
+        ]
+        c.requestCachePolicy = .reloadIgnoringLocalCacheData
+        c.waitsForConnectivity = false
+        return URLSession(configuration: c)
+    }()
+
+    static let maxBytes = 15 * 1024 * 1024
+
+    /// → ["status": Int, "url": final URL, "text": body]
+    static func fetch(_ url: URL, timeout: Double) async throws -> [String: Any] {
+        guard url.scheme == "https" || url.scheme == "http" else { throw FetchError("Only web addresses") }
+        var req = URLRequest(url: url, timeoutInterval: min(max(timeout, 3), 60))
+        req.httpShouldHandleCookies = false
+        let (data, response) = try await session.data(for: req)
+        guard let http = response as? HTTPURLResponse else { throw FetchError("Not a web response") }
+        guard data.count <= maxBytes else { throw FetchError("Response too large") }
+        return ["status": http.statusCode, "url": http.url?.absoluteString ?? url.absoluteString, "text": decode(data, http)]
+    }
+
+    /// The charset the server names, else UTF-8 (what fetch().text() in the page would use).
+    private static func decode(_ data: Data, _ r: HTTPURLResponse) -> String {
+        if let name = r.textEncodingName {
+            let cf = CFStringConvertIANACharSetNameToEncoding(name as CFString)
+            if cf != kCFStringEncodingInvalidId {
+                let enc = String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(cf))
+                if let s = String(data: data, encoding: enc) { return s }
+            }
+        }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    struct FetchError: LocalizedError {
+        let errorDescription: String?
+        init(_ m: String) { errorDescription = m }
+    }
+}

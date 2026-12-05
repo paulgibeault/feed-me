@@ -62,7 +62,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
     private static func bridgeScript() -> String {
         let url = Bundle.main.url(forResource: "bridge", withExtension: "js")!
         let info: [String: Any] = [
-            "caps": ["audio"],
+            "caps": ["audio", "fetch"],
             "bridge": 1,
             "app": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "",
         ]
@@ -101,6 +101,13 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
             replyHandler(true, nil)
         case "audio.unload": audio.unload(); replyHandler(true, nil)
         case "audio.state": replyHandler(audio.state(), nil)
+        case "fetch":
+            guard let s = args["url"] as? String, let u = URL(string: s) else { return replyHandler(nil, "Bad URL") }
+            let timeout = num("timeout") > 0 ? num("timeout") : 20
+            Task {
+                do { replyHandler(try await NativeFetch.fetch(u, timeout: timeout), nil) }
+                catch { replyHandler(nil, (error as NSError).code == NSURLErrorTimedOut ? "Timed out" : error.localizedDescription) }
+            }
         default: replyHandler(nil, "Unknown method \(method)")
         }
     }

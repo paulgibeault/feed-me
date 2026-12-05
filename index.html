@@ -909,18 +909,27 @@ function proxyUrl(tpl, url) {
 // Tries direct, then each proxy. `accept` validates/transforms the body (throw to try the next route).
 // feedOnly proxies (rss2json) turn any URL into feed JSON, so web pages must never go through them.
 const feedOnlyProxy = p => /rss2json/i.test(p || '');
+// Inside the Feed Me iPhone app the app fetches first: it isn't bound by CORS, so it needs no proxy and works away
+// from home. The usual routes stay behind it.
+const APP_FETCH = !!window.native?.caps?.includes('fetch');
+async function appFetch(url) {
+  const r = await window.native.call('fetch', { url, timeout: 20 });
+  return { ok: r.status >= 200 && r.status < 300, status: r.status, headers: new Headers(), text: async () => r.text };
+}
 async function fetchVia(url, prefer, accept = t => t, { page = false } = {}) {
   const direct = location.protocol === 'https:' ? url.replace(/^http:/i, 'https:') : url;
   let routes = [{ via: 'direct', u: direct }, ...S.settings.proxies.filter(p => p && !(page && feedOnlyProxy(p))).map(p => ({ via: p, u: proxyUrl(p, url) }))];
   if (feedOnlyProxy(prefer)) prefer = null; // a last resort stays last, even after it once worked
   if (prefer) routes.sort((a, b) => (b.via === prefer) - (a.via === prefer));
+  if (APP_FETCH) routes.unshift({ via: 'app', u: url });
   let lastErr; const errs = [];
   for (const r of routes) {
     try {
-      const res = await fetch(r.u, { signal: AbortSignal.timeout(r.via === 'direct' ? 8000 : 15000), cache: 'no-cache', credentials: 'omit' });
+      const res = r.via === 'app' ? await appFetch(r.u)
+        : await fetch(r.u, { signal: AbortSignal.timeout(r.via === 'direct' ? 8000 : 15000), cache: 'no-cache', credentials: 'omit' });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       // a relative proxy only counts if it's really serve.py (static hosts may answer with index.html)
-      if (!/^https?:/i.test(r.via) && r.via !== 'direct' && !res.headers.get('X-FeedMe-Proxy')) throw new Error('No local proxy');
+      if (!/^https?:/i.test(r.via) && r.via !== 'direct' && r.via !== 'app' && !res.headers.get('X-FeedMe-Proxy')) throw new Error('No local proxy');
       const text = await res.text();
       if (!text.trim()) throw new Error('Empty response');
       return { result: accept(text), via: r.via };
@@ -2577,7 +2586,7 @@ function pickCount() {
 function renderManage() {
   const rows = S.feeds.map(f => `<tr data-id="${f.id}">
     <td style="width:24px">${favicon(f)}</td>
-    <td><input class="input" data-k="title" value="${esc(f.title)}" aria-label="Name"><div class="url ${f.error ? 'bad' : ''}">${esc(f.url)}${f.error ? ' — ' + esc(f.error) : f.lastFetched ? ' — updated ' + ago(f.lastFetched) + (f.via && f.via !== 'direct' ? ' via ' + esc(host(f.via)) : '') : ''}</div></td>
+    <td><input class="input" data-k="title" value="${esc(f.title)}" aria-label="Name"><div class="url ${f.error ? 'bad' : ''}">${esc(f.url)}${f.error ? ' — ' + esc(f.error) : f.lastFetched ? ' — updated ' + ago(f.lastFetched) + (f.via && f.via !== 'direct' && f.via !== 'app' ? ' via ' + esc(host(f.via)) : '') : ''}</div></td>
     <td style="width:170px"><input class="input" data-k="folder" list="folders" value="${esc(f.folder || '')}" placeholder="No folder" aria-label="Folder"></td>
     <td style="width:80px;white-space:nowrap"><button class="iconbtn" data-act="mrefresh" title="Refresh this feed">${ic('refresh')}</button><button class="iconbtn" data-act="mdel" title="Unsubscribe">${ic('trash')}</button></td>
   </tr>`).join('');

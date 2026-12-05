@@ -36,6 +36,25 @@ enum SelfTest {
         Task {
             try? await Task.sleep(for: .seconds(2))
             await log(web, "start")
+            // the app's own fetch: with no proxies a real feed can only load through it (direct is blocked by CORS)
+            let fetchJS = """
+            const keep = S.settings.proxies; S.settings.proxies = [];
+            const out = {};
+            try { const r = await fetchVia('https://feeds.npr.org/1001/rss.xml', null, t => t.length); out.feed = r; } catch (e) { out.feed = e.message; }
+            try { const r = await fetchVia('https://www.npr.org/', null, t => /<html/i.test(t), { page: true }); out.page = r; } catch (e) { out.page = e.message; }
+            try { await fetchVia('https://www.npr.org/no-such-page-feedme-selftest', null); out.missing = 'loaded?'; } catch (e) { out.missing = e.message; }
+            // a full refresh of every subscribed feed, as away from home: no proxy at all
+            while (S.refreshing) await new Promise(r => setTimeout(r, 300));
+            S.feeds.forEach(f => { delete f.via; delete f.error; });
+            await refreshAll(S.feeds, { quiet: true });
+            out.feeds = S.feeds.length;
+            out.failed = S.feeds.filter(f => f.error).map(f => host(f.url) + ': ' + f.error);
+            out.viaApp = S.feeds.filter(f => f.via === 'app').length;
+            S.settings.proxies = keep;
+            return JSON.stringify(out);
+            """
+            let fetched = (try? await web.callAsyncJavaScript(fetchJS, contentWorld: .page)) as? String ?? "null"
+            NSLog("SELFTEST fetch %@", fetched)
             let js = """
             S.articles.set('selftest', { id: 'selftest', title: 'Self-test episode', audio: \(json(audio)), feedId: null, pos: 0 });
             playEpisode('selftest', { at: 2 });
