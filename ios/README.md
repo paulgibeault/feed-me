@@ -1,0 +1,45 @@
+# Feed Me for iPhone
+
+A native shell around the Feed Me web app. It loads the page Home Assistant serves
+(`https://homeassistant.local/local/feed-me/index.html`), so `../deploy-ha.sh` updates the app's screens too.
+Native code adds what a web page can't do on iOS: podcast audio that AirPods and the lock screen can always
+pause **and resume** (iOS freezes a web page a few seconds after its audio stops).
+
+The page and the app talk through `window.native` (injected by `FeedMe/bridge.js`). In `index.html`,
+`NativeAudio` stands in for the `<audio>` element when `window.native.caps` includes `audio`; everywhere
+else (Safari, the Home Screen web app, desktop) `NATIVE` is null and nothing changes.
+
+| File | What it does |
+| --- | --- |
+| `FeedMe/WebViewController.swift` | The web view, the bridge, which links stay in the app (Feed Me and HA sign-in) and which open in a Safari sheet, cached-page fallback away from home |
+| `FeedMe/AudioEngine.swift` | AVPlayer, lock screen info, remote commands (AirPods toggle, ±15/30 s, scrubbing), saved positions |
+| `FeedMe/bridge.js` | The `window.native` object the page sees |
+| `FeedMe/SelfTest.swift` | Debug-only self-test driven by `scripts/selftest-sim.sh` |
+
+## Bridge v1
+
+| Call (page → app) | |
+| --- | --- |
+| `native.call('audio.load', {url, at, rate})` | Load an episode (kept if already loaded; the app's own saved position wins) |
+| `audio.play` / `audio.pause` / `audio.seek {t}` / `audio.rate {r}` / `audio.unload` | Player controls |
+| `audio.meta {title, artist, art}` | Lock screen title, show, artwork |
+| `audio.state` | Current state |
+
+The app answers with `native.on('audio', s => …)` events: `s.type` is an `<audio>` event name
+(loadedmetadata, timeupdate, play, pause, ended, error) and `s` carries `url, t, d, paused, rate`.
+Only the Feed Me page itself (same scheme, host and port as `FeedMeURL`, main frame) can use the bridge.
+
+## Build, test, install
+
+```sh
+ios/scripts/selftest-sim.sh        # simulator: build, serve this checkout, run the native-audio self-test
+ios/scripts/install-device.sh      # build Release and install on the paired iPhone
+```
+
+- Signing uses the team in the project (`DEVELOPMENT_TEAM`). With a free Apple ID the install expires after
+  **7 days**; rerun `install-device.sh`. A paid developer account allows TestFlight instead.
+- A development build can load another copy of the page: launch with `-FeedMeURL http://<mac>.local:8080/index.html`
+  (`python3 serve.py` serves one; plain http is allowed only for local-network names).
+- Debug builds are inspectable from Safari → Develop → *iPhone* → Feed Me.
+
+The plan for later milestones (sign-in, direct fetching, home AI) is in `../docs/ios-app-plan.md`.

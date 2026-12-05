@@ -1,0 +1,312 @@
+import AVFoundation
+import MediaPlayer
+import UIKit
+
+/// Plays podcast episodes natively so AirPods, the lock screen and Control Center keep working after a pause.
+/// A web page can't do this on iOS: the system freezes it a few seconds after its audio stops.
+///
+/// The page drives it through the bridge (`audio.*`) and hears back through `onEvent`, which carries the same
+/// event names as an `<audio>` element (loadedmetadata, timeupdate, play, pause, ended, error).
+@MainActor
+final class AudioEngine: NSObject {
+    static let shared = AudioEngine()
+
+    /// (type, state) → the page. State: url, t (seconds), d (duration), paused, rate.
+    var onEvent: ((String, [String: Any]) -> Void)?
+
+    private let player = AVPlayer()
+    private var url: URL?
+    private var rate: Float = 1
+    private var title = "", artist = ""
+    private var artwork: MPMediaItemArtwork?
+    private var artURL: String?
+    private var startAt: Double = 0
+    private var gen = 0          // the page's number for the current load; every event carries it
+    private var own = false      // the app chose the start position (already loaded, or its saved place on restore)
+    private var atEnd = false    // played to the end: don't save a position, and Play starts over
+    private var sleepWork: DispatchWorkItem?
+    private var ready = false
+    private var lastPaused = true
+    private var lastSave = Date.distantPast
+    private var itemObservers: [NSKeyValueObservation] = []
+    private var statusObserver: NSKeyValueObservation?
+    private var endObserver: NSObjectProtocol?
+
+    private static let savedKey = "feedme.audio.saved" // [url: position], survives the app being killed
+
+    private override init() {
+        super.init()
+        player.automaticallyWaitsToMinimizeStalling = true
+        statusObserver = player.observe(\.timeControlStatus, options: [.new]) { [weak self] _, _ in
+            Task { @MainActor in self?.playStateChanged() }
+        }
+        player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.5, preferredTimescale: 600), queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.tick() }
+        }
+        setUpRemoteCommands()
+        let nc = NotificationCenter.default
+        nc.addObserver(self, selector: #selector(interrupted(_:)), name: AVAudioSession.interruptionNotification, object: nil)
+        nc.addObserver(self, selector: #selector(foreground), name: UIApplication.willEnterForegroundNotification, object: nil)
+    }
+
+    // MARK: commands from the page
+
+    /// Loads an episode, or keeps it if it's the one already loaded (the page reloaded; playback shouldn't stop).
+    /// Starts from `at`, except when the page is reopening its episode at launch (`restore`): then the app's own
+    /// saved position wins, since it kept counting while the page was frozen in the background.
+    func load(url u: URL, gen g: Int, at: Double, rate r: Float, restore: Bool) -> [String: Any] {
+        rate = r
+        gen = g
+        if u == url, let item = player.currentItem, item.status != .failed {
+            own = true
+            if ready { emit("loadedmetadata") }
+            emit(isPaused ? "pause" : "play") // so the page's buttons match
+            return ["kept": true]
+        }
+        let saved = restore ? Self.saved()[u.absoluteString] : nil
+        own = saved != nil
+        startAt = saved ?? at
+        url = u
+        atEnd = false
+        ready = false
+        artwork = nil; artURL = nil; title = ""; artist = ""
+        let item = AVPlayerItem(url: u)
+        itemObservers = [item.observe(\.status, options: [.new]) { [weak self] item, _ in
+            Task { @MainActor in self?.itemStatusChanged(item) }
+        }]
+        if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
+        endObserver = NotificationCenter.default.addObserver(forName: AVPlayerItem.didPlayToEndTimeNotification, object: item, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.ended() }
+        }
+        player.replaceCurrentItem(with: item)
+        updateNowPlaying()
+        return ["kept": false, "at": startAt]
+    }
+
+    func play() {
+        guard let item = player.currentItem else { return }
+        if atEnd || (ready && item.duration.seconds.isFinite && player.currentTime().seconds >= item.duration.seconds - 0.5) {
+            atEnd = false
+            player.seek(to: .zero) // like <audio>: play after the end starts over
+        }
+        activateSession()
+        player.defaultRate = rate
+        player.playImmediately(atRate: rate)
+        updateNowPlaying()
+    }
+
+    func pause() {
+        player.pause()
+        save()
+        updateNowPlaying()
+    }
+
+    /// What an AirPods stem click does.
+    func toggle() {
+        if isPaused { play() } else { pause() }
+    }
+
+    func seek(to t: Double) {
+        guard player.currentItem != nil else { return }
+        atEnd = false
+        if !ready { startAt = max(0, t); return }
+        player.seek(to: CMTime(seconds: max(0, t), preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
+            Task { @MainActor in
+                self?.save(force: true)
+                self?.updateNowPlaying()
+                self?.emit("timeupdate")
+            }
+        }
+    }
+
+    func setRate(_ r: Float) {
+        rate = r
+        player.defaultRate = r
+        if player.timeControlStatus != .paused { player.rate = r }
+        updateNowPlaying()
+    }
+
+    func setMeta(title t: String, artist a: String, art: String?) {
+        title = t; artist = a
+        updateNowPlaying()
+        guard let art, let artURL = URL(string: art), art != self.artURL else { return }
+        self.artURL = art
+        Task {
+            guard let (data, _) = try? await URLSession.shared.data(from: artURL), let image = UIImage(data: data) else { return }
+            await MainActor.run {
+                guard self.artURL == art else { return }
+                self.artwork = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
+                self.updateNowPlaying()
+            }
+        }
+    }
+
+    /// Sleep timer: pause after `secs` (0 cancels). The page has its own, but it's frozen while the phone is locked.
+    func sleep(after secs: Double) {
+        sleepWork?.cancel(); sleepWork = nil
+        guard secs > 0 else { return }
+        let w = DispatchWorkItem { [weak self] in self?.sleepWork = nil; self?.pause() }
+        sleepWork = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + secs, execute: w)
+    }
+
+    /// At the end AVPlayer still reports "playing" for a moment; the page must hear paused.
+    private var isPaused: Bool { atEnd || player.timeControlStatus == .paused }
+
+    /// Where playback is, or where it will start before the episode is ready.
+    private var position: Double {
+        let t = player.currentTime().seconds
+        return ready && t.isFinite ? t : startAt
+    }
+
+    func unload() {
+        sleepWork?.cancel(); sleepWork = nil
+        player.pause()
+        if let url { var s = Self.saved(); s[url.absoluteString] = nil; UserDefaults.standard.set(s, forKey: Self.savedKey) }
+        player.replaceCurrentItem(with: nil)
+        url = nil; ready = false
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    }
+
+    func state() -> [String: Any] {
+        var s: [String: Any] = ["url": url?.absoluteString ?? "", "gen": gen, "own": own,
+                                "paused": isPaused, "rate": rate]
+        s["t"] = position
+        if let d = player.currentItem?.duration.seconds, d.isFinite, d > 0 { s["d"] = d }
+        return s
+    }
+
+    // MARK: player events
+
+    private func itemStatusChanged(_ item: AVPlayerItem) {
+        guard item == player.currentItem else { return }
+        switch item.status {
+        case .readyToPlay where !ready:
+            ready = true
+            if startAt > 1 {
+                player.seek(to: CMTime(seconds: startAt, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
+                    Task { @MainActor in self?.emit("loadedmetadata"); self?.updateNowPlaying() }
+                }
+            } else {
+                emit("loadedmetadata"); updateNowPlaying()
+            }
+        case .failed:
+            NSLog("FeedMe audio: failed %@", item.error?.localizedDescription ?? "?")
+            emit("error")
+        default: break
+        }
+    }
+
+    private func playStateChanged() {
+        let paused = isPaused
+        guard paused != lastPaused else { return }
+        lastPaused = paused
+        if paused { save(force: true) }
+        updateNowPlaying()
+        emit(paused ? "pause" : "play")
+    }
+
+    private func tick() {
+        guard ready, player.timeControlStatus != .paused else { return }
+        save()
+        // only while the page can hear it: calls queued to a suspended page would pile up for the whole episode
+        if UIApplication.shared.applicationState == .active { emit("timeupdate") }
+    }
+
+    private func ended() {
+        // <audio> order: pause, then ended (the page saves the position on pause, then marks the episode played)
+        atEnd = true
+        if !lastPaused { lastPaused = true; emit("pause") }
+        if let url { var s = Self.saved(); s[url.absoluteString] = nil; UserDefaults.standard.set(s, forKey: Self.savedKey) }
+        updateNowPlaying()
+        emit("ended")
+    }
+
+    /// Back from the background: the page was frozen, so tell it where things stand now.
+    @objc private func foreground() {
+        guard url != nil else { return }
+        emit("timeupdate")
+        emit(isPaused ? "pause" : "play")
+    }
+
+    @objc private func interrupted(_ n: Notification) {
+        guard let info = n.userInfo, let raw = info[AVAudioSessionInterruptionTypeKey] as? UInt,
+              let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }
+        if type == .ended, let o = info[AVAudioSessionInterruptionOptionKey] as? UInt,
+           AVAudioSession.InterruptionOptions(rawValue: o).contains(.shouldResume) {
+            play()
+        }
+    }
+
+    private func emit(_ type: String) { onEvent?(type, state()) }
+
+    // MARK: lock screen and remote commands
+
+    private func setUpRemoteCommands() {
+        let c = MPRemoteCommandCenter.shared()
+        c.playCommand.addTarget { [weak self] _ in self?.play(); return .success }
+        c.pauseCommand.addTarget { [weak self] _ in self?.pause(); return .success }
+        c.togglePlayPauseCommand.addTarget { [weak self] _ in self?.toggle(); return .success } // AirPods
+        c.skipBackwardCommand.preferredIntervals = [15]
+        c.skipBackwardCommand.addTarget { [weak self] e in
+            guard let self else { return .commandFailed }
+            let d = (e as? MPSkipIntervalCommandEvent)?.interval ?? 15
+            self.seek(to: max(0, self.position - d)); return .success
+        }
+        c.skipForwardCommand.preferredIntervals = [30]
+        c.skipForwardCommand.addTarget { [weak self] e in
+            guard let self else { return .commandFailed }
+            let d = (e as? MPSkipIntervalCommandEvent)?.interval ?? 30
+            var t = self.position + d
+            if let dur = self.player.currentItem?.duration.seconds, dur.isFinite { t = min(t, dur - 1) }
+            self.seek(to: t); return .success
+        }
+        c.changePlaybackPositionCommand.addTarget { [weak self] e in
+            guard let self, let e = e as? MPChangePlaybackPositionCommandEvent else { return .commandFailed }
+            self.seek(to: e.positionTime); return .success
+        }
+        c.nextTrackCommand.isEnabled = false
+        c.previousTrackCommand.isEnabled = false
+    }
+
+    private func updateNowPlaying() {
+        guard url != nil else { MPNowPlayingInfoCenter.default().nowPlayingInfo = nil; return }
+        let s = state()
+        var info: [String: Any] = [
+            MPMediaItemPropertyTitle: title.isEmpty ? "Feed Me" : title,
+            MPMediaItemPropertyArtist: artist,
+            MPMediaItemPropertyAlbumTitle: artist,
+            MPNowPlayingInfoPropertyElapsedPlaybackTime: s["t"] as? Double ?? 0,
+            MPNowPlayingInfoPropertyPlaybackRate: isPaused ? 0.0 : Double(rate),
+            MPNowPlayingInfoPropertyDefaultPlaybackRate: Double(rate),
+            MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue,
+        ]
+        if let d = s["d"] as? Double { info[MPMediaItemPropertyPlaybackDuration] = d }
+        if let artwork { info[MPMediaItemPropertyArtwork] = artwork }
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+    }
+
+    private func activateSession() {
+        let s = AVAudioSession.sharedInstance()
+        try? s.setCategory(.playback, mode: .spokenAudio)
+        try? s.setActive(true)
+    }
+
+    // MARK: positions
+
+    private static func saved() -> [String: Double] {
+        UserDefaults.standard.dictionary(forKey: savedKey) as? [String: Double] ?? [:]
+    }
+
+    private func save(force: Bool = false) {
+        guard ready, !atEnd, let url, force || Date().timeIntervalSince(lastSave) > 5 else { return }
+        let t = player.currentTime().seconds
+        guard t.isFinite else { return }
+        lastSave = Date()
+        var s = Self.saved()
+        s[url.absoluteString] = t
+        if s.count > 50 { s = Dictionary(uniqueKeysWithValues: s.suffix(40)) } // a dictionary has no order; just keep it small
+        UserDefaults.standard.set(s, forKey: Self.savedKey)
+    }
+}
