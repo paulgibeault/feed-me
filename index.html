@@ -946,7 +946,7 @@ const APP_HTTPS = !!window.native?.caps?.includes('auth');
 const LOCAL_HOST = /^(\[.*\]|[^.]+|.*\.local|\d+\.\d+\.\d+\.\d+)$/i;
 function toHttps(u) {
   if (!APP_HTTPS || !/^http:\/\//i.test(u || '')) return u;
-  try { return LOCAL_HOST.test(new URL(u).hostname) ? u : 'https:' + u.slice(5); } catch { return u; }
+  try { const x = new URL(u); if (LOCAL_HOST.test(x.hostname)) return u; x.protocol = 'https:'; if (x.port === '80') x.port = ''; return x.href; } catch { return u; }
 }
 // the picture and media addresses in an article's (sanitized) HTML
 const httpsHtml = h => APP_HTTPS && h ? h.replace(/(\s(?:src|srcset|poster|data-src)=")([^"]*)"/g, (m, a, v) => a + v.replace(/http:\/\/[^\s,"]+/gi, toHttps) + '"') : h;
@@ -1187,12 +1187,14 @@ const YT_WRAP_ORIGIN = YT_WRAP && new URL(YT_WRAP).origin;
 const ytWrapUrl = (id, start) => YT_WRAP + '?v=' + encodeURIComponent(id) + (start > 0 ? '&start=' + Math.floor(start) : '');
 // the picture that opens the video in a browser sheet: where there's no player page (offline, or YouTube said no)
 const ytLink = id => `<a class="player ext" href="https://www.youtube.com/watch?v=${encodeURIComponent(id)}" target="_blank" rel="noopener" aria-label="Play on YouTube"><img src="https://i.ytimg.com/vi/${encodeURIComponent(id)}/hqdefault.jpg" alt="" referrerpolicy="no-referrer"><span>&#9654;&#xFE0E;</span></a>`;
+// YouTube start times: 90, 90s, 1m30s, 1h2m3s
+const ytSecs = v => { const m = /^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s?)?$/.exec(String(v || '').trim()); return m ? (+m[1] || 0) * 3600 + (+m[2] || 0) * 60 + (+m[3] || 0) : 0; };
 const YT_ALLOW = 'autoplay; encrypted-media; picture-in-picture; fullscreen';
 // in the app, a YouTube iframe in an article's (sanitized) HTML plays through the player page too
 const ytWrapHtml = h => YT_WRAP && h ? h.replace(/<iframe\b([^>]*)>/g, (m, at) => {
   const src = /\ssrc="([^"]*)"/.exec(at)?.[1]?.replace(/&amp;/g, '&') || '';
   const id = ytId(src); if (!id) return m;
-  let start = 0; try { const u = new URL(src); start = parseInt(u.searchParams.get('start') || u.searchParams.get('t') || '0', 10) || 0; } catch {}
+  let start = 0; try { const u = new URL(src); start = ytSecs(u.searchParams.get('start') || u.searchParams.get('t')); } catch {}
   return `<iframe${at.replace(/\s(src|allow)="[^"]*"/g, '')} src="${esc(ytWrapUrl(id, start))}" allow="${YT_ALLOW}" data-ytw="${id}">`;
 }) : h;
 const YTW = { frames: new Map() }; // player page window → { el, state, t, d, error }
@@ -3355,11 +3357,15 @@ async function haCallback() {
 }
 async function haToken(force) {
   const d = AC.auth; if (!d) throw authErr('Not signed in');
-  if (NAUTH) { const t = await nCall('auth.token', { force: !!force }); AC.auth = { ...AC.auth, access_token: t.access_token, expires: t.expires }; return t.access_token; }
+  // Signed out while a token request was out: its answer must not sign this page back in. (Not an auth error: nothing
+  // to tell the person, they signed out.)
+  const gone = () => { if (!AC.auth) throw new Error('Signed out'); };
+  if (NAUTH) { const t = await nCall('auth.token', { force: !!force }); gone(); AC.auth = { ...AC.auth, access_token: t.access_token, expires: t.expires }; return t.access_token; }
   if (d.llat) return d.access_token;
   if (force || Date.now() > (d.expires || 0) - 60e3) {
     if (!d.refresh_token) throw authErr('Your Home Assistant sign-in expired');
-    haSave({ ...d, ...await haTokenRequest({ grant_type: 'refresh_token', refresh_token: d.refresh_token, client_id: d.clientId || haClientId() }) });
+    const t = await haTokenRequest({ grant_type: 'refresh_token', refresh_token: d.refresh_token, client_id: d.clientId || haClientId() });
+    gone(); if (AC.auth.refresh_token === d.refresh_token) haSave({ ...AC.auth, ...t }); // else someone signed in meanwhile
   }
   return AC.auth.access_token;
 }
@@ -3699,7 +3705,7 @@ async function sync() {
       AC.last = Date.now(); AC.err = '';
     } catch (e) {
       AC.err = e.message;
-      if (e.auth) { haSave(null); AC.user = null; toast('Sign in again to keep your feeds with your account', 'Sign in', haLogin); }
+      if (e.auth) { if (NAUTH && AC.auth) nCall('auth.signOut').catch(() => {}); haSave(null); AC.user = null; toast('Sign in again to keep your feeds with your account', 'Sign in', haLogin); }
     } finally {
       AC.busy = null; renderAccount();
       if (AC.again) { AC.again = false; syncSoon(); }
