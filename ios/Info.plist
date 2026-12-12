@@ -3,8 +3,6 @@
 <plist version="1.0">
 <dict>
 	<!-- Merged with the keys Xcode generates (GENERATE_INFOPLIST_FILE). -->
-	<key>FeedMeURL</key>
-	<string>https://homeassistant.local/local/feed-me/index.html</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>

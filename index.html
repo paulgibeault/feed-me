@@ -940,7 +940,9 @@ async function appFetch(url) {
 // The app allows no plain http to the internet (App Transport Security; ios/README.md): in the app, http addresses
 // are asked for over https, which nearly every site serves too. Local-network names (dev servers) are left alone,
 // as the app's own HTTPS.swift does. Outside the app these return what they're given.
-const APP_HTTPS = !!window.native;
+// Only the https-only app build (it also has the 'auth' capability); older app builds that load the HA-served page
+// still allow http, and must keep storing the addresses that worked.
+const APP_HTTPS = !!window.native?.caps?.includes('auth');
 const LOCAL_HOST = /^(\[.*\]|[^.]+|.*\.local|\d+\.\d+\.\d+\.\d+)$/i;
 function toHttps(u) {
   if (!APP_HTTPS || !/^http:\/\//i.test(u || '')) return u;
@@ -3305,9 +3307,9 @@ async function haToken(force) {
 // of this storage), handed to the app once and removed from here. Refreshes keep using the client_id it was issued to.
 async function haNativeLoad() {
   const old = lsGet('feedme.ha', null);
-  localStorage.removeItem('feedme.ha');
   try {
     let st = await nCall('auth.state');
+    if (st.signedIn) localStorage.removeItem('feedme.ha'); // the app's own sign-in wins
     if (!st.signedIn && old?.refresh_token) {
       // An entry without clientId was issued to the page's own origin, which the migrated data came from (the web
       // app's haClientId() fallback); hassUrl, when present, says the same.
@@ -3315,6 +3317,11 @@ async function haNativeLoad() {
       let ha = haBase(); try { ha = old.hassUrl || new URL(clientId).origin; } catch {}
       const r = await nCall('auth.adopt', { refresh_token: old.refresh_token, access_token: old.access_token || '', expires: old.expires || 0,
         clientId, ha, revoke: old.from === 'feedme' }).catch(() => ({}));
+      if (r.adopted) {
+        // Kept until it's safely in the Keychain. A web "Use on this device only" from before that sign-in isn't the
+        // app's "Don't sync on this phone": the account was syncing.
+        localStorage.removeItem('feedme.ha'); localStorage.removeItem('feedme.local');
+      }
       if (r.reload) return new Promise(() => {}); // the app reloads this page with Home Assistant's address
       st = await nCall('auth.state');
     }
@@ -3717,7 +3724,7 @@ async function accountAction(act) {
   if (act === 'signin') return haLogin();
   if (act === 'connect') {
     const b = $('#s-account [data-acct="connect"]'); b.disabled = true; b.textContent = 'Connecting…';
-    try { await nCall('ha.set', { url: $('#s-ha-url').value }); flush(); savePlace(); } // the app reloads the page
+    try { flush(); savePlace(); await nCall('ha.set', { url: $('#s-ha-url').value }); } // the app reloads the page as it answers
     catch (e) { toast(e.message); renderAccount(); }
     return;
   }
@@ -3754,7 +3761,7 @@ async function init() {
   for (const a of await DB.all()) { delete a.showFull; if (a.full && /\{"status":"ok","feed"/.test(a.full)) { delete a.full; delete a.fullWords; } if (isShort(a)) shorts.push(a.id); else S.articles.set(a.id, a); }
   if (shorts.length) DB.write([], shorts); // stored before Shorts were filtered out
   try { S.feeds = JSON.parse(localStorage.getItem('feedme.feeds') || 'null'); } catch { S.feeds = null; }
-  if (window.native && localStorage.getItem('feedme.feeds') === null) localStorage.setItem('feedme.offerOld', '1'); // a new install
+  if (window.native?.caps?.includes('auth') && localStorage.getItem('feedme.feeds') === null) localStorage.setItem('feedme.offerOld', '1'); // a new install
   // On Home Assistant a new device waits for the person's account (or their pick) instead of the built-in list.
   if (!Array.isArray(S.feeds)) { S.feeds = []; if (!haHosted()) importOPML(DEFAULT_OPML); }
   saveFeeds();

@@ -222,7 +222,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Feed Me";
-				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Feed Me loads your feeds and sign-in from Home Assistant on your home network.";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Feed Me connects to your Home Assistant on your home network, if you set one up, to sync your subscriptions.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
@@ -244,7 +244,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Feed Me";
-				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Feed Me loads your feeds and sign-in from Home Assistant on your home network.";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Feed Me connects to your Home Assistant on your home network, if you set one up, to sync your subscriptions.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
