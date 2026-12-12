@@ -1,0 +1,72 @@
+#!/bin/bash
+# The App Store screenshots, from made-up demo content only (guideline 5.2: no publishers' names, logos or pictures).
+# store-demo.py writes the demo feeds, pictures (store-art.swift), episodes (`say`) and steps; they're served on
+# 127.0.0.1; a Debug build with the widgets on runs the steps (FeedMe/StoreShots.swift, -FeedMeStoreShots), and this
+# script takes a screenshot at each, with a clean status bar (9:41, full battery and signal).
+# Out: ios/build/store-shots/<size>/NN-name.png (git-ignored) and ios/build/store-shots/<size>/contact-sheet.png.
+# Usage: ios/scripts/store-shots.sh ["iPhone 16 Pro Max"]   (NOBUILD=1 reuses the last build; DEMO_PORT, WORK)
+#   iPhone 16 Pro Max → 6.9" (1320 × 2868), the size App Store Connect requires; it scales those down for smaller phones.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+SIM=${1:-iPhone 16 Pro Max}
+WORK=${WORK:-${TMPDIR:-/tmp}/feedme-store}; mkdir -p "$WORK"
+PORT=${DEMO_PORT:-8595}
+BASE="http://127.0.0.1:$PORT/"
+APP="$WORK/dd/Build/Products/Debug-iphonesimulator/FeedMe.app"
+
+python3 ios/scripts/store-demo.py "$WORK/demo" "$BASE"
+python3 ios/scripts/range_serve.py "$WORK/demo" "$PORT" & SRV=$!
+trap 'kill $SRV 2>/dev/null || true' EXIT
+
+# by its id: a name alone means the newest iOS, and some simulators only have an older one
+UDID=$(xcrun simctl list devices available -j | python3 -c 'import json, sys; print(next(d["udid"] for r in json.load(sys.stdin)["devices"].values() for d in r if d["name"] == sys.argv[1]))' "$SIM")
+[ "${NOBUILD:-0}" = 1 ] || xcodebuild -project ios/FeedMe.xcodeproj -scheme FeedMe -destination "id=$UDID" \
+  -derivedDataPath "$WORK/dd" FEEDME_EXTENSIONS=YES build -quiet
+xcrun simctl boot "$UDID" 2>/dev/null || true
+xcrun simctl bootstatus "$UDID" -b >/dev/null
+xcrun simctl ui "$UDID" appearance light
+xcrun simctl status_bar "$UDID" override --time 9:41 --dataNetwork wifi --wifiMode active --wifiBars 3 \
+  --cellularMode active --cellularBars 4 --operatorName '' --batteryState discharging --batteryLevel 100
+xcrun simctl uninstall "$UDID" dev.garage.feedme 2>/dev/null || true
+xcrun simctl install "$UDID" "$APP"
+
+# the size class, from a first screenshot
+xcrun simctl io "$UDID" screenshot "$WORK/probe.png" >/dev/null 2>&1
+DIMS=$(sips -g pixelWidth -g pixelHeight "$WORK/probe.png" | awk '/pixelWidth/{w=$2} /pixelHeight/{h=$2} END{print w "x" h}')
+case "$DIMS" in
+  1320x2868|1290x2796|1260x2736) SIZE=6.9in ;; # all three are accepted in the 6.9" slot
+  1284x2778|1242x2688) SIZE=6.5in ;;
+  1242x2208) SIZE=5.5in ;;
+  *) SIZE="other-$DIMS" ;;
+esac
+OUT=ios/build/store-shots/$SIZE; rm -rf "$OUT"; mkdir -p "$OUT"
+
+LOG="$WORK/store-shots.log"
+xcrun simctl launch --console-pty --terminate-running-process "$UDID" dev.garage.feedme -FeedMeStoreShots "$BASE" > "$LOG" 2>&1 &
+L=$!
+trap 'kill $SRV $L 2>/dev/null || true' EXIT
+seen=""
+for _ in $(seq 1 1200); do
+  for name in $(grep -o "SELFTEST shot [A-Za-z0-9-]*" "$LOG" | awk '{print $3}'); do
+    case " $seen " in *" $name "*) continue ;; esac
+    seen="$seen $name"
+    xcrun simctl io "$UDID" screenshot "$OUT/$name.png" >/dev/null 2>&1 && echo "$OUT/$name.png"
+  done
+  grep -q "SELFTEST shots-done" "$LOG" && break
+  sleep 0.2
+done
+grep -o "SELFTEST shot-log.*\|SELFTEST shot-error.*" "$LOG" || true
+xcrun simctl terminate "$UDID" dev.garage.feedme 2>/dev/null || true
+xcrun simctl status_bar "$UDID" clear
+grep -q "SELFTEST shots-done" "$LOG" || { echo "the steps did not finish; see $LOG"; exit 1; }
+
+shopt -s nullglob; shots=("$OUT"/[0-9][0-9]-*.png)
+[ ${#shots[@]} -gt 0 ] || { echo "no screenshots"; exit 1; }
+swift ios/scripts/store-art.swift sheet "$OUT/contact-sheet.png" "${shots[@]}"
+bad=0
+for f in "${shots[@]}"; do
+  d=$(sips -g pixelWidth -g pixelHeight "$f" | awk '/pixelWidth/{w=$2} /pixelHeight/{h=$2} END{print w "x" h}')
+  [ "$d" = "$DIMS" ] || { echo "wrong size: $f is $d"; bad=1; }
+done
+echo "${#shots[@]} screenshots, $DIMS ($SIZE): $OUT; contact sheet: $OUT/contact-sheet.png"
+exit $bad
