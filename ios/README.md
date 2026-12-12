@@ -104,7 +104,7 @@ stored addresses; one added in the app by an `http://` address is stored as http
 | `auth.adopt {refresh_token, access_token, expires, clientId, ha, revoke}` | Take over the web app's own earlier sign-in (`feedme.ha`) when the Keychain is empty; refreshes keep its `clientId`. → `{adopted, reload}` |
 | `ha.api {path, method, body}` | An HA REST call (`/api/…`) with the bearer token, from the app (the bundled page can't: CORS) → `{status, json}` |
 | `intents.ready` | The page has registered `native.on('intent', …)` → the intents that arrived before it was ready; later ones come as events |
-| `widget.snapshot {unread, starred, headlines, latest, rate}` | What the widgets, Siri and Shortcuts know of the page: counts, the newest unread headlines `{id, title, source, date}`, the newest unplayed episode `{id, title, show, url, art, position, duration}` |
+| `widget.snapshot {unread, starred, headlines, latest, next, rate}` | What the widgets, Siri and Shortcuts know of the page: counts, the newest unread headlines `{id, title, source, date}`, the newest unplayed episode and the one after it `{id, title, show, url, art, position, duration}` (`next` is what Play Latest takes when `latest` was just played to the end while the page was frozen) |
 
 Bridge info: `native.ha` is Home Assistant's address (`https://homeassistant.local`), or null until it's connected
 (UserDefaults `haURL`); `caps` includes `auth`, and `intents` (the two calls above and the `intent` event). Errors that mean "signed out" start with `AUTH: `.
@@ -154,8 +154,8 @@ These give the app things a web page can't do (App Review guideline 4.2), all in
   when either changes.
 - **"Add to Feed Me"** in the share sheet (`Share/`), for a web page or link. A share extension can't open its app, so
   the link waits in the App Group, one small file per link (written whole, removed once the app has it: no shared list
-  two processes could both rewrite), and the app adds it with the page's usual feed discovery: at once if it's open
-  (the extension posts a Darwin notification, e.g. sharing from Feed Me's own share sheet), else when it next comes to
+  two processes could both rewrite; a link already waiting isn't added again), and the app adds it with the page's usual feed discovery: at once if it's open
+  (the extension posts a Darwin notification named after the App Group, e.g. sharing from Feed Me's own share sheet), else when it next comes to
   the front. Without an App Group it copies the link and says to paste it into Add.
 
 **The free personal team can't have the widgets or the share extension.** They share data with the app through an

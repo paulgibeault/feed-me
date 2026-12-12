@@ -106,9 +106,11 @@ enum Podcasts {
 
     /// The newest episode the page knows of that hasn't been played.
     static func playLatest() -> Bool {
-        guard let page = SharedStore.read(PageSnapshot.self, SharedStore.pageKey), let latest = page.latest,
-              // the one just played to the end, before the page has said so: not "new"
-              !(latest.id == AudioEngine.shared.currentKey && AudioEngine.shared.isAtEnd) else { return false }
+        guard let page = SharedStore.read(PageSnapshot.self, SharedStore.pageKey) else { return false }
+        // not the one just played to the end, which a page frozen in the background hasn't marked played yet
+        let engine = AudioEngine.shared, last = SharedStore.read(PlayerSnapshot.self, SharedStore.playerKey)
+        let finished = engine.isAtEnd ? engine.currentKey : last?.finished == true ? last?.episode.id : nil
+        guard let latest = [page.latest, page.next].compactMap({ $0 }).first(where: { $0.id != finished }) else { return false }
         start(latest, rate: page.rate)
         return true
     }
@@ -208,6 +210,7 @@ enum Shortcuts {
     /// Listens for "Add to Feed Me" (a Darwin notification from the share extension), so a link shared while the app is
     /// on screen (from its own share sheet) is added at once, not only when the app next comes to the front.
     static func listen() {
+        guard SharedStore.appGroup != nil else { return } // no share extension without one
         CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), nil, { _, _, _, _, _ in
             Task { @MainActor in Shortcuts.becameActive() }
         }, SharedStore.sharedNotification as CFString, nil, .deliverImmediately)

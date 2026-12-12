@@ -4022,7 +4022,8 @@ function appIntent(x) {
     if (S.articles.get(x.id)?.audio) playEpisode(x.id, { autoplay: false });
     return;
   }
-  $$('dialog[open]').forEach(d => { if (d.id !== 'dlg-add' || !intentAdds.length) d.close(); });
+  // (not the first-launch topics: they wait for a choice)
+  $$('dialog[open]').forEach(d => { if (d.id !== 'dlg-welcome' && (d.id !== 'dlg-add' || !intentAdds.length)) d.close(); });
   if (x.action === 'open') {
     closeReader();
     // Unread and All Articles are the two sides of the Unread only switch: they set it as a tap would, and it stays.
@@ -4053,10 +4054,12 @@ function widgetSnapshot() {
 function sendSnapshot() {
   snapTimer = 0;
   const c = counts(), arts = [...S.articles.values()].filter(a => S.feedMap.has(a.feedId)).sort((a, b) => (b.date || 0) - (a.date || 0));
-  const ep = arts.find(a => a.audio && !a.done), f = ep && S.feedMap.get(ep.feedId), art = ep && (ep.image || f?.image);
+  const episode = ep => { if (!ep) return null; const f = S.feedMap.get(ep.feedId), art = ep.image || f?.image;
+    return { id: ep.id, title: ep.title || '', show: f?.title || '', url: epUrl(ep.audio), art: art ? epUrl(art) : null, position: ep.pos || 0, duration: ep.dur || 0 }; };
+  const [ep1, ep2] = arts.filter(a => a.audio && !a.done).slice(0, 2); // `next`: for when the newest ends while this page is frozen
   const snap = { unread: c.total, starred: c.starred, rate: S.settings.speed || 1,
     headlines: arts.filter(a => !a.read && !a.home).slice(0, 6).map(a => ({ id: a.id, title: a.title || '', source: S.feedMap.get(a.feedId)?.title || '', date: a.date || 0 })),
-    latest: ep ? { id: ep.id, title: ep.title || '', show: f?.title || '', url: epUrl(ep.audio), art: art ? epUrl(art) : null, position: ep.pos || 0, duration: ep.dur || 0 } : null };
+    latest: episode(ep1), next: episode(ep2) };
   const j = JSON.stringify(snap);
   if (j === snapLast) return;
   snapLast = j;

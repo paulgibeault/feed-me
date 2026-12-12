@@ -105,9 +105,9 @@ check(re.search(r'native-launch played latest=true', log) and playing('cold', Fa
 check(re.search(r'native-launch resumed=true', log) and playing('cold-resume', False), 'Resume at launch: the last episode, from the app')
 ra = get('resume-after-end'); e, a = ra.get('ended', {}), ra.get('after', {})
 check(e.get('page', {}).get('id') == newest and e.get('page', {}).get('done') and e.get('native', {}).get('paused')
-      and ra.get('latest') == older and a.get('page', {}).get('id') == older and a.get('page', {}).get('paused') is False
+      and ra.get('latest') == newest and a.get('page', {}).get('id') == older and a.get('page', {}).get('paused') is False
       and a.get('nativeKey') == older and a.get('native', {}).get('paused') is False,
-      'Resume after the episode ended: the newest unplayed one, not the same one over again')
+      'Resume after the episode ended with the page frozen (snapshot still naming it): the next one, not the same over again')
 u = get('cold-unknown'); up = u.get('page', {})
 check(re.search(r'native-launch started unknown', log) and up.get('id') == 'st-gone' and up.get('title') == 'Episode with no article'
       and up.get('paused') is False and u.get('nativeKey') == 'st-gone' and u.get('native', {}).get('paused') is False,

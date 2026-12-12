@@ -46,21 +46,28 @@ enum SharedStore {
     static var inbox: URL? { container?.appendingPathComponent("Library/Shared links", isDirectory: true) }
     static let inboxLimit = 10
     /// Posted (Darwin notification) by the extension after it shares a link, so an app on screen adds it at once.
-    static let sharedNotification = "dev.garage.feedme.shared-link"
+    static var sharedNotification: String { (appGroup ?? "feedme") + ".shared-link" }
 
     /// Returns false when there's nowhere to keep it (no App Group).
     static func share(_ url: URL) -> Bool {
         guard let dir = inbox else { return false }
         let fm = FileManager.default
         try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        // shared twice before the app took it: once is enough
+        let pending = inboxFiles(dir).compactMap { try? String(contentsOf: $0, encoding: .utf8) }
+        if pending.contains(url.absoluteString) { notifyShared(); return true }
         let name = String(format: "%013.0f-%@.txt", Date().timeIntervalSince1970 * 1000, UUID().uuidString)
         guard (try? Data(url.absoluteString.utf8).write(to: dir.appendingPathComponent(name), options: .atomic)) != nil else { return false }
         // keep the newest few, should the app not be opened for a long time
         let old = inboxFiles(dir).dropLast(inboxLimit)
         old.forEach { try? fm.removeItem(at: $0) }
+        notifyShared()
+        return true
+    }
+
+    private static func notifyShared() {
         CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
                                              CFNotificationName(sharedNotification as CFString), nil, nil, true)
-        return true
     }
 
     /// The links waiting, oldest first; each is removed as it's taken.
@@ -111,6 +118,9 @@ struct PageSnapshot: Codable, Equatable, Sendable {
     var headlines: [Headline] = []
     /// The newest episode not played yet.
     var latest: EpisodeInfo?
+    /// The one after it, for when `latest` has just been played to the end while the page was frozen (its snapshot
+    /// still names it).
+    var next: EpisodeInfo?
     /// The page's playback speed.
     var rate: Double = 1
 }

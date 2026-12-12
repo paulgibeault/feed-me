@@ -120,7 +120,8 @@ enum NativeSelfTest {
 
         // a link shared with "Add to Feed Me" while the app is open (from its own share sheet): the extension's
         // notification has the app add it at once
-        let shared = SharedStore.share(URL(string: feed2)!)
+        // (twice before the app takes it: added once, or the second would stop in Add with "already subscribed")
+        let shared = SharedStore.share(URL(string: feed2)!) && SharedStore.share(URL(string: feed2)!)
         log("share", await js(web, """
             for (let i = 0; i < 80 && !S.feeds.some(f => f.url === feed2); i++) await new Promise(r => setTimeout(r, 250));
             await new Promise(r => setTimeout(r, 1000));
@@ -139,7 +140,9 @@ enum NativeSelfTest {
         try? await Task.sleep(for: .seconds(5))
         log(phase ?? "cold", await playerState(web))
         if phase == "cold-resume" {
-            // played to the end (the page marks it played, and its snapshot's newest unplayed episode moves on)
+            // played to the end while the page is frozen in the background: its snapshot still names this one as the
+            // newest, so Resume must play the one after it (`next`)
+            _ = await js(web, "clearTimeout(snapTimer); widgetSnapshot = () => {}; return 1;")
             AudioEngine.shared.seek(to: (AudioEngine.shared.state()["d"] as? Double ?? 90) - 2)
             try? await Task.sleep(for: .seconds(6))
             let ended = await playerState(web)
