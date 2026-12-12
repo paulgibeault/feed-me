@@ -10,11 +10,19 @@ import WebKit
 /// removed. Writes never replace anything already in the new origin (localStorage keys that exist are kept,
 /// IndexedDB records use `add`), so running it again is harmless. Done is remembered in UserDefaults.
 ///
+/// The export is a JS string (UTF-16) cut into chunks for the bridge. A chunk never ends between the two halves of a
+/// surrogate pair (an emoji, say): a lone half can't cross into a Swift String and would arrive as U+FFFD. The import
+/// side doesn't cut anything: each Swift chunk is appended whole.
+///
 /// One exception: if the person chose "Continue without them" after a failed move, the page ran on empty storage and
 /// wrote its own defaults (the starter feed list). Skipping lasts for that launch only; the next launch tries again,
 /// and that run lets the old localStorage values win over what the skipped launches wrote, keeping each value it
-/// replaces under `feedme.beforeMove.<key>` (IndexedDB stays add-only). Without that the retry would keep the starter
-/// feeds and never bring the person's own over.
+/// replaces under `feedme.beforeMove.<key>`. IndexedDB records that exist in both (an article the skipped launch
+/// fetched again, fresh and unread) get the old record's fields on top of the new one's: the old read, done, played
+/// position, starred and saved full text win, as the old settings do, and a field only the new copy has stays. (A
+/// plain `put` of the old record would do the same for the person's state but drop anything newer the fetch added;
+/// copying named fields would tie this file to the page's article format.) Without that the retry would keep the
+/// starter feeds and never bring the person's own over, and would lose what they had read.
 ///
 /// A run that was cancelled (timed out, see WebViewController) checks before every step and stops: it never writes
 /// into the new origin after that and never marks itself done.
@@ -47,7 +55,13 @@ final class Migration: NSObject, WKNavigationDelegate {
     private var waiting: CheckedContinuation<Void, Error>?
     private(set) var cancelled = false
     private(set) var importing = false // writing into the new origin (can't be taken back half way)
-    private static let chunk = 1 << 20 // characters per bridge hop
+    private static var chunk: Int { // UTF-16 code units per bridge hop
+        #if DEBUG
+        let n = UserDefaults.standard.integer(forKey: "FeedMeMigrationChunk") // self-test: many boundaries, some inside emoji
+        if n > 1 { return n }
+        #endif
+        return 1 << 20
+    }
 
     init(in parent: UIView) {
         let config = WKWebViewConfiguration() // the default website data store, shared with the main web view
@@ -93,13 +107,17 @@ final class Migration: NSObject, WKNavigationDelegate {
             return "nothing"
         }
         var parts: [String] = []
-        var at = 0
+        var at = 0, shortened = 0
+        let n = Self.chunk
         while at < size {
-            guard let s = try await web.callAsyncJavaScript("return window.__mig.slice(at, at + n)", arguments: ["at": at, "n": Self.chunk], contentWorld: .page) as? String,
+            guard let s = try await web.callAsyncJavaScript(Self.sliceJS, arguments: ["at": at, "n": n], contentWorld: .page) as? String,
                   !s.isEmpty else { throw NativeFetch.FetchError("Export ended early") }
-            parts.append(s); at += (s as NSString).length
+            let len = (s as NSString).length
+            if len < n && at + len < size { shortened += 1 }
+            parts.append(s); at += len
             try live()
         }
+        if shortened > 0 { NSLog("FeedMe migration: %d chunks ended one short, before a surrogate pair", shortened) }
         // 2. the new origin
         try await load { $0.load(URLRequest(url: AppScheme.blank)) }
         try live()
@@ -142,6 +160,14 @@ final class Migration: NSObject, WKNavigationDelegate {
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { waiting?.resume(throwing: error); waiting = nil }
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { waiting?.resume(throwing: error); waiting = nil }
 
+    /// The next chunk of window.__mig: up to n code units from at, one fewer if the last would be the first half of a
+    /// surrogate pair (JSON.stringify escapes lone surrogates, so every high surrogate here has its low one next).
+    private static let sliceJS = """
+    const s = window.__mig; let end = Math.min(at + n, s.length);
+    if (end < s.length && end - 1 > at && (s.charCodeAt(end - 1) & 0xFC00) === 0xD800) end--;
+    return s.slice(at, end);
+    """
+
     /// Reads localStorage and every IndexedDB database (schema and records) of this origin into window.__mig.
     private static let exportJS = """
     const req = r => new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
@@ -167,10 +193,12 @@ final class Migration: NSObject, WKNavigationDelegate {
     return { any, size: window.__mig.length };
     """
 
-    /// Writes window.__mig into this origin without replacing anything already here.
+    /// Writes window.__mig into this origin without replacing anything already here (after a skip: old values win).
     private static let importJS = """
     const m = JSON.parse(window.__mig); delete window.__mig;
-    let ls = 0, kept = 0, replaced = 0, recs = 0;
+    let ls = 0, kept = 0, replaced = 0, recs = 0, merged = 0;
+    const plain = v => v !== null && typeof v === 'object' && !Array.isArray(v);
+    const keyOf = (v, p) => Array.isArray(p) ? p.map(x => keyOf(v, x)) : p.split('.').reduce((o, k) => o?.[k], v);
     for (const [k, v] of Object.entries(m.ls)) {
       const here = localStorage.getItem(k);
       if (here === null) { localStorage.setItem(k, v); ls++; }
@@ -200,14 +228,26 @@ final class Migration: NSObject, WKNavigationDelegate {
           s.values.forEach((v, i) => {
             const r = s.keys ? st.add(v, s.keys[i]) : st.add(v);
             r.onsuccess = () => recs++;
-            r.onerror = e => { e.preventDefault(); e.stopPropagation(); }; // already here: keep it
+            r.onerror = e => {
+              e.preventDefault(); e.stopPropagation(); // already here: keep it (a normal run)
+              if (!afterSkip || r.error?.name !== 'ConstraintError') return;
+              // after a skip the record here is the skipped launch's fresh copy: the old one's fields win
+              const key = s.keys ? s.keys[i] : keyOf(v, s.keyPath);
+              const g = st.get(key);
+              g.onsuccess = () => {
+                const here = g.result, nv = plain(here) && plain(v) ? { ...here, ...v } : v;
+                const w = s.keys ? st.put(nv, key) : st.put(nv);
+                w.onsuccess = () => merged++;
+                w.onerror = e => { e.preventDefault(); e.stopPropagation(); }; // (a unique index says no): keep this one
+              };
+            };
           });
           tx.oncomplete = ok; tx.onabort = () => no(tx.error || new Error('aborted'));
         });
       }
       db.close();
     }
-    return `${ls} settings (${kept} kept${replaced ? `, ${replaced} replaced after a skip` : ''}), ${recs} records`;
+    return `${ls} settings (${kept} kept${replaced ? `, ${replaced} replaced after a skip` : ''}), ${recs} records${merged ? ` (+${merged} merged after a skip)` : ''}`;
     """
 
     #if DEBUG
@@ -226,6 +266,9 @@ final class Migration: NSObject, WKNavigationDelegate {
           const tx = db.transaction('articles', 'readwrite'), st = tx.objectStore('articles');
           for (let i = 0; i < 300; i++) st.put({ id: 'mig-' + i, feedId: 'mig-feed', title: 'Migrated ' + i, date: now - i * 36e5, lastSeen: now, read: i % 2 === 0, html: '<p>Item ' + i + '</p>' });
           st.put({ id: 'mig-big', feedId: 'mig-feed', title: 'Big cached article', date: now, lastSeen: now, html: '<p>teaser</p>', full: big, offline: true, starred: true });
+          // emoji (UTF-16 surrogate pairs) in a run longer than two export chunks (-FeedMeMigrationChunk, odd): at least
+          // one chunk boundary falls inside a pair and must move off it
+          st.put({ id: 'emoji-1', feedId: 'mig-feed', title: '🍕 Emoji 🍕', date: now, lastSeen: now, html: '<p>🙂</p>', full: '<p>' + '😀🧡'.repeat(35000) + '</p>' });
           tx.oncomplete = ok; tx.onabort = () => no(tx.error);
         });
         db.close();

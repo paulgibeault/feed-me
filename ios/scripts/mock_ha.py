@@ -4,7 +4,13 @@
 Serves, on plain http:
   GET  /auth/providers             what the app checks before connecting
   GET  /auth/authorize             no sign-in form: checks the client_id page declares the redirect (as HA's indieauth.py
-                                   does: first 10 kB, <link rel="redirect_uri">), then redirects to it with a code
+                                   does: first 10 kB, <link rel="redirect_uri">), then redirects to it with a code. If it
+                                   doesn't, the page stays open saying "Invalid redirect URI" (real HA shows its login
+                                   form and says so after the password), so the sheet ends only when it is cancelled
+  POST /auth/login_flow            as in HA: checks only the client_id's form, never the redirect (that comes after the
+                                   password), so it answers every candidate with the same login form
+  DELETE /auth/login_flow/<id>     "Flow aborted"
+  GET  /local/feed-me/             HA's own copy of Feed Me (deploy-ha.sh): declares the feedme:// redirect
   POST /auth/token                 authorization_code (with PKCE) and refresh_token grants; refresh needs the token's
                                    own client_id, as in HA
   POST /auth/revoke
@@ -12,6 +18,8 @@ Serves, on plain http:
                                    todo/item/list, call_service
   POST /api/config/config_entries/flow[/<id>]   bearer-checked REST (the Home feed's list set-up)
   GET  /mock/state                 what happened, for the test to check
+  GET  /mock/config?offline=1|0    offline=1: like an HA firewalled from the internet, it can't fetch any client_id page
+                                   but its own (/local/feed-me/); clears the log
 
 Usage: mock_ha.py PORT [--expires-in SECONDS]
 A refresh token "legacy-rt" exists from the start, issued to client_id http://127.0.0.1:PORT/ (the web app's own
@@ -35,6 +43,8 @@ S = {
         {'id': 'mockfeed', 'url': ME + '/feed.xml', 'title': 'Mock HA feed', 'folder': '', 'siteUrl': '', 'at': 1}]}},
     'system_data': {},
     'todo': False,
+    'offline': False,
+    'flows': set(),
 }
 
 
@@ -57,6 +67,9 @@ def redirect_ok(client_id, redirect_uri):
     c, r = urlparse(client_id), urlparse(redirect_uri)
     if c.scheme == r.scheme and c.netloc == r.netloc:
         return True
+    if S['offline'] and not client_id.startswith(ME + '/'):
+        log('client_id fetch failed (offline)', client_id)
+        return False
     try:
         with urllib.request.urlopen(client_id, timeout=5) as resp:
             body = resp.read(10240)
@@ -112,13 +125,21 @@ class H(BaseHTTPRequestHandler):
             cid, ru = q.get('client_id', ''), q.get('redirect_uri', '')
             if not redirect_ok(cid, ru):
                 log('authorize refused', cid, ru)
-                return self.send(400, b'<h1>Invalid redirect URI</h1>', 'text/html')
+                return self.send(200, b'<!doctype html><title>Home Assistant</title><p>Invalid redirect URI</p>', 'text/html')
             code = secrets.token_urlsafe(8)
             S['codes'][code] = {'client_id': cid, 'challenge': q.get('code_challenge')}
             log('authorize', cid, ru, 'pkce' if q.get('code_challenge') else 'no-pkce')
             return self.send(302, b'', 'text/plain', [('Location', ru + '?' + urlencode({'code': code, 'state': q.get('state', '')}))])
         if u.path == '/api/websocket' and self.headers.get('Upgrade', '').lower() == 'websocket':
             return self.websocket()
+        if u.path == '/local/feed-me/':
+            return self.send(200, b'<!doctype html><html><head><title>Feed Me</title>'
+                             b'<link rel="redirect_uri" href="feedme://auth-callback"></head><body></body></html>', 'text/html')
+        if u.path == '/mock/config':
+            with lock:
+                if 'offline' in q: S['offline'] = q['offline'] == '1'
+                S['log'] = []
+            return self.send(200, {'offline': S['offline']})
         if u.path == '/mock/state':
             with lock:
                 return self.send(200, {'log': S['log'], 'user_data': S['user_data'],
@@ -155,6 +176,16 @@ class H(BaseHTTPRequestHandler):
                 log('token refresh', f.get('client_id'))
                 return self.send(200, {'access_token': new_access(), 'expires_in': EXPIRES, 'token_type': 'Bearer'})
             return self.send(400, {'error': 'unsupported_grant_type'})
+        if u.path == '/auth/login_flow':
+            n = int(self.headers.get('Content-Length') or 0)
+            d = json.loads(self.rfile.read(n) or b'{}')
+            if not urlparse(d.get('client_id', '')).scheme.startswith('http'):
+                return self.send(400, {'message': 'Invalid client id'})
+            fid = secrets.token_hex(16); S['flows'].add(fid)
+            log('login_flow', d.get('client_id'))
+            return self.send(200, {'type': 'form', 'flow_id': fid, 'handler': d.get('handler'), 'step_id': 'init', 'errors': {},
+                                   'data_schema': [{'type': 'string', 'name': 'username', 'required': True},
+                                                   {'type': 'string', 'name': 'password', 'required': True}]})
         if u.path == '/auth/revoke':
             _, f = self.form()
             r = S['refresh'].get(f.get('token', ''))
@@ -172,6 +203,15 @@ class H(BaseHTTPRequestHandler):
             if u.path == '/api/config/config_entries/flow/f1':
                 S['todo'] = True
                 return self.send(200, {'type': 'create_entry'})
+        self.send(404, {'message': 'Not found'})
+
+    def do_DELETE(self):
+        u = urlparse(self.path)
+        if u.path.startswith('/auth/login_flow/'):
+            fid = u.path.rsplit('/', 1)[1]
+            if fid in S['flows']:
+                S['flows'].discard(fid); return self.send(200, {'message': 'Flow aborted'})
+            return self.send(404, {'message': 'Invalid flow specified'})
         self.send(404, {'message': 'Not found'})
 
     # --- WebSocket (text frames only) ---

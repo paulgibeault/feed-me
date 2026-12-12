@@ -11,7 +11,14 @@ import WebKit
 /// Sign-in uses HA's IndieAuth rules (homeassistant/components/auth/indieauth.py): a redirect to `feedme://` is only
 /// accepted if the client_id page, fetched by HA's server (first 10 kB, TLS verified), declares
 /// `<link rel="redirect_uri" href="feedme://auth-callback">`. The public page below works for any HA with internet
-/// access; HA's own copy of Feed Me (`<ha>/local/feed-me/`) also declares it, as a fallback.
+/// access; HA's own copy of Feed Me (`<ha>/local/feed-me/`) also declares it, for an HA without internet, but only
+/// where HA can fetch its own address (plain http, or a certificate HA itself trusts).
+///
+/// Which one this HA accepts can't be asked up front: HA checks the redirect only once the person's credentials are
+/// accepted (`LoginFlowBaseView._async_flow_result_to_response`, the flow's CREATE_ENTRY step); `POST /auth/login_flow`
+/// checks only the client_id's form and answers every candidate with the same login form. So the app tries one, and if
+/// the sheet is cancelled (HA showed "Invalid redirect URI", or the person gave up) it offers the other. The one that
+/// signs in is remembered for that HA and tried first next time.
 @MainActor
 final class HAAuth: NSObject, ASWebAuthenticationPresentationContextProviding {
     static let shared = HAAuth()
@@ -20,6 +27,7 @@ final class HAAuth: NSObject, ASWebAuthenticationPresentationContextProviding {
     static let publicClientID = "https://paulgibeault.github.io/feed-me/"
     private static let haKey = "haURL"
     private static let clientIDKey = "haClientID" // override (development; e.g. -haClientID http://mac.local:8080/index.html)
+    private static let workedKey = "haClientIDWorked" // [HA address: the client_id it last accepted]
     private static let keychainService = "dev.garage.feedme.ha"
 
     /// What the Keychain keeps: enough to get a new access token from the same HA as the same client.
@@ -59,7 +67,9 @@ final class HAAuth: NSObject, ASWebAuthenticationPresentationContextProviding {
     struct AuthError: LocalizedError {
         let errorDescription: String?
         let auth: Bool // the page treats these as "signed out"
+        var cancelled = false // the sign-in sheet closed without signing in
         init(_ m: String, auth: Bool = false) { errorDescription = m; self.auth = auth }
+        static var cancelledSheet: AuthError { var e = AuthError("Sign-in was cancelled"); e.cancelled = true; return e }
     }
 
     // MARK: bridge
@@ -155,12 +165,30 @@ final class HAAuth: NSObject, ASWebAuthenticationPresentationContextProviding {
 
     // MARK: sign-in
 
-    /// The client_id HA will check: an override, else the first candidate whose page (as this phone sees it) declares
-    /// our redirect, else the public page anyway (HA fetches it itself, and may well reach it when we can't).
-    private func clientID(for ha: String) async -> String {
-        if let o = UserDefaults.standard.string(forKey: Self.clientIDKey), !o.isEmpty { return o }
-        for c in [Self.publicClientID, ha + "/local/feed-me/"] where await Self.declaresRedirect(c) { return c }
-        return Self.publicClientID
+    private static var publicCandidate: String {
+        #if DEBUG
+        if let p = UserDefaults.standard.string(forKey: "haPublicClientID"), !p.isEmpty { return p } // self-test stand-in
+        #endif
+        return publicClientID
+    }
+
+    /// The client_ids to try, in order: an override alone; else the one this HA accepted last, then those whose page
+    /// (as this phone sees it) declares our redirect, then the rest (HA fetches the page itself, and may reach it when
+    /// we can't), public before HA-local.
+    private func clientIDs(for ha: String) async -> [String] {
+        if let o = UserDefaults.standard.string(forKey: Self.clientIDKey), !o.isEmpty { return [o] }
+        var declared: [String] = [], rest: [String] = []
+        for c in [Self.publicCandidate, ha + "/local/feed-me/"] {
+            if await Self.declaresRedirect(c) { declared.append(c) } else { rest.append(c) }
+        }
+        var order = declared + rest
+        if let w = Self.worked[ha], let i = order.firstIndex(of: w) { order.insert(order.remove(at: i), at: 0) }
+        return order
+    }
+
+    private static var worked: [String: String] {
+        get { UserDefaults.standard.dictionary(forKey: workedKey) as? [String: String] ?? [:] }
+        set { UserDefaults.standard.set(newValue, forKey: workedKey) }
     }
 
     private static func declaresRedirect(_ page: String) async -> Bool {
@@ -175,7 +203,59 @@ final class HAAuth: NSObject, ASWebAuthenticationPresentationContextProviding {
     func signIn(ha: String?) async throws {
         // the address set in Settings, else (a page Home Assistant serves) the page's own HA
         guard let base = try haURL ?? ha.map({ try Self.normalize($0) }) else { throw AuthError("Connect Home Assistant first") }
-        let client = await clientID(for: base)
+        let clients = await clientIDs(for: base)
+        for (i, client) in clients.enumerated() {
+            do {
+                try await signIn(base, as: client)
+                Self.worked[base] = client
+                return
+            } catch let e as AuthError where e.cancelled && i + 1 < clients.count {
+                // HA may have refused this client_id's redirect (it shows "Invalid redirect URI" after the password)
+                guard await offerOtherMethod(base, next: clients[i + 1]) else { throw e }
+            }
+        }
+    }
+
+    #if DEBUG
+    private(set) var offeredOther = 0 // self-test: how many times "Try the other sign-in method" was offered
+    #endif
+
+    /// After a cancelled sheet: "Try the other sign-in method", or not.
+    private func offerOtherMethod(_ ha: String, next: String) async -> Bool {
+        #if DEBUG
+        offeredOther += 1
+        #endif
+        let local = next.hasPrefix(ha + "/")
+        let alert = UIAlertController(
+            title: "Sign in another way?",
+            message: "If Home Assistant said \"Invalid redirect URI\" after your password, it couldn't open the page that "
+                + "lets Feed Me sign in" + (local ? " (it may have no internet access). Feed Me can use the copy on your Home Assistant instead."
+                                                  : ". Feed Me can use the Feed Me website's page instead."),
+            preferredStyle: .alert)
+        var top: UIViewController?
+        for _ in 0..<30 { // the sign-in sheet may still be closing
+            top = Self.keyWindow?.rootViewController
+            while let p = top?.presentedViewController { top = p }
+            if top?.isBeingDismissed != true { break }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        guard let top, top.isBeingDismissed != true else { return false }
+        return await withCheckedContinuation { (c: CheckedContinuation<Bool, Never>) in
+            var answered = false
+            let answer = { (yes: Bool) in if !answered { answered = true; c.resume(returning: yes) } }
+            alert.addAction(UIAlertAction(title: "Not now", style: .cancel) { _ in answer(false) })
+            alert.addAction(UIAlertAction(title: "Try the other sign-in method", style: .default) { _ in answer(true) })
+            alert.preferredAction = alert.actions.last
+            top.present(alert, animated: true)
+            #if DEBUG
+            if UserDefaults.standard.bool(forKey: "FeedMeAuthTryOther") { // self-test: press it, as the person would
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1) { alert.dismiss(animated: true) { answer(true) } }
+            }
+            #endif
+        }
+    }
+
+    private func signIn(_ base: String, as client: String) async throws {
         let verifier = Self.randomString(64)
         let challenge = Data(SHA256.hash(data: Data(verifier.utf8))).base64URL
         let state = Self.randomString(24)
@@ -217,10 +297,13 @@ final class HAAuth: NSObject, ASWebAuthenticationPresentationContextProviding {
         if let o = authorizeOverride { return try await o(url) }
         #endif
         return try await withCheckedThrowingContinuation { cont in
+            var finished = false
             let done: (URL?, Error?) -> Void = { [weak self] u, e in
+                guard !finished else { return }
+                finished = true
                 self?.authSession = nil
                 if let u { return cont.resume(returning: u) }
-                if (e as? ASWebAuthenticationSessionError)?.code == .canceledLogin { return cont.resume(throwing: AuthError("Sign-in was cancelled")) }
+                if (e as? ASWebAuthenticationSessionError)?.code == .canceledLogin { return cont.resume(throwing: AuthError.cancelledSheet) }
                 cont.resume(throwing: e ?? AuthError("Sign-in failed"))
             }
             let s: ASWebAuthenticationSession
@@ -232,14 +315,31 @@ final class HAAuth: NSObject, ASWebAuthenticationPresentationContextProviding {
             s.presentationContextProvider = self
             s.prefersEphemeralWebBrowserSession = true // nothing to remember, and no "wants to use … to sign in" prompt
             authSession = s
-            if !s.start() { authSession = nil; cont.resume(throwing: AuthError("Couldn't open the sign-in page")) }
+            if !s.start() { finished = true; authSession = nil; return cont.resume(throwing: AuthError("Couldn't open the sign-in page")) }
+            #if DEBUG
+            // self-test (-FeedMeAuthCancelAfter <seconds>): a sheet still open then is cancelled, as the person would
+            // when HA shows "Invalid redirect URI"
+            let after = UserDefaults.standard.double(forKey: "FeedMeAuthCancelAfter")
+            if after > 0 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + after) { [weak self] in
+                    guard !finished, self?.authSession === s else { return }
+                    NSLog("FeedMe self-test: cancelling the sign-in sheet")
+                    s.cancel()
+                    done(nil, ASWebAuthenticationSessionError(.canceledLogin)) // in case cancel() doesn't call back
+                }
+            }
+            #endif
         }
     }
 
     nonisolated func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
         MainActor.assumeIsolated {
-            UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first ?? ASPresentationAnchor()
+            Self.keyWindow ?? ASPresentationAnchor()
         }
+    }
+
+    private static var keyWindow: UIWindow? {
+        UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
     }
 
     /// The web app's own earlier sign-in (localStorage `feedme.ha`, copied over by the migration): its refresh token
@@ -378,6 +478,7 @@ final class HAAuth: NSObject, ASWebAuthenticationPresentationContextProviding {
     func resetForTest() {
         clear()
         UserDefaults.standard.removeObject(forKey: Self.haKey)
+        UserDefaults.standard.removeObject(forKey: Self.workedKey)
     }
     #endif
 

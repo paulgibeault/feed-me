@@ -6,6 +6,9 @@ import WebKit
 /// `-FeedMeAuthTest <mock HA URL>` (see ios/scripts/authtest-sim.sh). Starts with no HA, adopts the web app's old
 /// sign-in, syncs, uses the REST bridge, signs out, signs in with the real sign-in sheet (or, with
 /// `-FeedMeAuthBypass YES`, by following the redirect itself), turns sync off and disconnects.
+/// With `-FeedMeAuthClientTest YES` it instead checks the choice of client_id against a mock HA that can't fetch the
+/// public page (`/mock/config?offline=1`): the first sheet is cancelled, the other method is offered and signs in,
+/// and the next sign-in goes straight to the one that worked.
 /// Logs `SELFTEST-AUTH <step> <json>` lines.
 @MainActor
 enum AuthSelfTest {
@@ -18,6 +21,7 @@ enum AuthSelfTest {
         if UserDefaults.standard.bool(forKey: "FeedMeAuthBypass") {
             HAAuth.shared.authorizeOverride = { url in try await followRedirect(url) }
         }
+        if UserDefaults.standard.bool(forKey: "FeedMeAuthClientTest") { return clientChoice(mock) }
         Task {
             try? await Task.sleep(for: .seconds(2.5))
             switch step {
@@ -101,6 +105,31 @@ enum AuthSelfTest {
         }
     }
 
+    private static var clientStarted = false
+    private static func clientChoice(_ mock: String) {
+        guard !clientStarted else { return }
+        clientStarted = true
+        Task {
+            try? await Task.sleep(for: .seconds(2.5))
+            let auth = HAAuth.shared
+            var out: [String: Any] = [:]
+            @MainActor func attempt(_ n: String) async {
+                do { try await auth.signIn(ha: nil); out[n] = auth.state()["clientId"] } catch { out[n + "Error"] = error.localizedDescription }
+                out[n + "Offered"] = auth.offeredOther
+            }
+            do { out["ha"] = try await auth.setHA(mock) } catch { out["haError"] = error.localizedDescription }
+            await attempt("first")
+            await auth.signOut()
+            await attempt("second") // remembered: straight to the one that worked, nothing more offered
+            await auth.signOut()
+            let state = await mockState()
+            out["mockLog"] = ((try? JSONSerialization.jsonObject(with: Data(state.utf8))) as? [String: Any])?["log"] ?? state
+            let d = (try? JSONSerialization.data(withJSONObject: out)) ?? Data("{}".utf8)
+            NSLog("SELFTEST-AUTH client-choice %@", String(decoding: d, as: UTF8.self))
+            NSLog("SELFTEST-AUTH client-done")
+        }
+    }
+
     private static func run(_ web: WKWebView, _ js: String) async -> String {
         do { return try await web.callAsyncJavaScript(js, contentWorld: .page) as? String ?? "null" }
         catch { return "JS error: \(error)" }
@@ -118,7 +147,7 @@ enum AuthSelfTest {
         }
         let (_, r) = try await URLSession.shared.data(for: URLRequest(url: url), delegate: Stop())
         guard let loc = (r as? HTTPURLResponse)?.value(forHTTPHeaderField: "Location"), let u = URL(string: loc) else {
-            throw HAAuth.AuthError("No redirect from the authorize page")
+            throw HAAuth.AuthError.cancelledSheet // HA kept its page open (refused the redirect): the person would cancel
         }
         return u
     }

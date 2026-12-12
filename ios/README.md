@@ -84,13 +84,16 @@ The page keeps localStorage and IndexedDB under the origin `feedme-app://app` (b
 self-test checks it). Builds before the page was bundled loaded it from Home Assistant, so their data sits under
 `https://homeassistant.local`. On the first launch of a bundled build, before the page starts, `Migration` opens an
 empty page in that origin with `loadHTMLString(_:baseURL:)` (no network), exports localStorage and every IndexedDB
-database as JSON, passes it through native in 1 MB chunks and writes it into the new origin: feeds, settings, read
+database as JSON, passes it through native in 1 MB chunks (never cut inside an emoji's surrogate pair, which would
+arrive as U+FFFD) and writes it into the new origin: feeds, settings, read
 state, the article cache, and the `feedme.ha` sign-in tokens, verbatim. It only adds (nothing already in the new
 origin is replaced), never touches the old data, and is marked done in UserDefaults (`FeedMe.migration.ha`). If it
 fails or takes over a minute the app says so, with Try again and Continue. Only one move runs at a time, and a run
 that timed out is cancelled before it can write anything. Continue starts without the old data for this launch only:
 the move runs again on the next launch, and that run lets the old settings and feed list win over what the skipped
-launch wrote (each value it replaces is kept under `feedme.beforeMove.<key>`).
+launch wrote (each value it replaces is kept under `feedme.beforeMove.<key>`). An article both have (the skipped
+launch fetched it again) gets the old record's fields over the new one's, so its read, done, played position, star and
+saved text come back, and a field only the new copy has stays.
 
 A new install (no data moved over) offers once, after its first feeds load, to mark everything from before today as
 read.
@@ -131,10 +134,14 @@ TV and sync stay hidden. Settings → Home Assistant connects an address, signs 
 HA only redirects a sign-in to `feedme://auth-callback` if the **client_id page** declares it with
 `<link rel="redirect_uri" href="feedme://auth-callback">` in its first 10 kB, and HA's own server fetches that page
 (TLS verified with HA's own trust store; `homeassistant/components/auth/indieauth.py`). The app uses, in order: the
-`haClientID` default (for development, e.g. `-haClientID http://mac.local:8080/index.html`), then the first of
-`https://paulgibeault.github.io/feed-me/` and `<ha>/local/feed-me/` whose page (as the phone sees it) declares the
-redirect, else the public page. `<ha>/local/feed-me/` only works where HA can fetch its own address: plain http, or a
-certificate HA's server trusts (not a household private CA). Existing sign-ins keep their own client_id
+`haClientID` default alone (for development, e.g. `-haClientID http://mac.local:8080/index.html`); else
+`https://paulgibeault.github.io/feed-me/` and `<ha>/local/feed-me/`, the one this HA accepted last first, then those
+whose page (as the phone sees it) declares the redirect, public before HA-local. The public page needs an HA with
+internet access; `<ha>/local/feed-me/` only works where HA can fetch its own address: plain http, or a certificate
+HA's server trusts (not a household private CA). HA can't be asked up front which it accepts: it checks the redirect
+only after the password (`POST /auth/login_flow` answers every client_id with the same login form), then shows
+"Invalid redirect URI". So when the sheet is cancelled the app offers "Try the other sign-in method", and remembers
+the one that signs in for that HA (`haClientIDWorked`). Existing sign-ins keep their own client_id
 (`https://homeassistant.local/`), which HA checks on every refresh.
 
 The plan for later milestones (sign-in, direct fetching, home AI) is in `../docs/ios-app-plan.md`.

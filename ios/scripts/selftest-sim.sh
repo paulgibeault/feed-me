@@ -58,9 +58,11 @@ phase() { # phase <name> [launch args…]
 fresh_install() { xcrun simctl uninstall "$SIM" dev.garage.feedme; xcrun simctl install "$SIM" "$WORK/dd/Build/Products/Debug-iphonesimulator/FeedMe.app"; }
 : > "$WORK/bundle.log"
 fresh_install; phase fresh; phase relaunch
-fresh_install; phase migrated -FeedMeSeedHA YES; phase migrated2
+# small odd-sized export chunks (64 KB + 1): some boundaries fall inside an emoji and must move off it
+fresh_install; phase migrated -FeedMeSeedHA YES -FeedMeMigrationChunk 65537; phase migrated2
 # a move slower than its timeout: the person continues without it, the late run must change nothing, and the next
-# launch moves the data in (the old data winning over the starter feeds the skipped launch wrote)
+# launch moves the data in (the old data winning over the starter feeds the skipped launch wrote, and over the fresh
+# copies of two old articles it wrote)
 fresh_install; phase slow -FeedMeSeedHA YES -FeedMeMigrationDelay 25 -FeedMeMigrationTimeout 15 -FeedMeMigrationContinue YES; phase retried
 python3 - "$WORK/bundle.log" <<'PY'
 import json, re, sys
@@ -82,8 +84,11 @@ check(m.get('firstFeed') == 'Migrated feed' and m.get('fontSize') == 23 and m.ge
       # the web app's sign-in (feedme.ha) is handed to the app's Keychain and removed from page storage
       and m.get('ha') is None and m.get('nativeHA') == 'https://ha.invalid' and m.get('signedIn')
       and str(m.get('migration', '')).startswith('copied'), 'migrated: feeds, settings, read state, cache, HA tokens moved')
+check(m.get('emoji') is True and re.search(r'FeedMe migration: \d+ chunks ended one short', log),
+      'migrated: emoji across chunk boundaries arrived intact')
 check(m2.get('lsMarker') == m.get('wrote') and m2.get('idbMarker') == m.get('wrote') and m2.get('migArticles') == 301, 'migrated2: kept, not copied again')
-check(sl.get('migration') == 'nil' and sl.get('firstFeed') != 'Migrated feed' and sl.get('feeds', 0) > 1 and sl.get('migArticles') == 0,
+check(sl.get('migration') == 'nil' and sl.get('firstFeed') != 'Migrated feed' and sl.get('feeds', 0) > 1 and sl.get('migArticles') == 0
+      and sl.get('wroteOverlap'),
       'slow: timed out, continued on the starter feeds')
 # a reinstall: the Keychain still has the sign-in adopted in 'migrated', UserDefaults (haURL) doesn't: it is dropped
 check(sl.get('signedIn') is False and sl.get('nativeHA') is None and 'dropping a Home Assistant sign-in left from an earlier install' in log,
@@ -94,7 +99,10 @@ check(lt.get('discarded') == 1 and lt.get('migration') == 'nil' and lt.get('skip
       'slow: the late run was discarded (wrote nothing, not marked done)')
 check(rt.get('firstFeed') == 'Migrated feed' and rt.get('fontSize') == 23 and rt.get('migArticles') == 301 and rt.get('migRead') == 150
       and rt.get('beforeMoveFeeds') and str(rt.get('migration', '')).startswith('copied'), 'retried: moved on the next launch, old data won')
-check(len(old) >= 3 and all(o.get('articles') == 301 and o.get('feeds') == 1 for o in old), 'old origin untouched')
+check(rt.get('mig0') == {'read': True, 'title': 'Migrated 0', 'fetchedAgain': True} and rt.get('bigStarred') and rt.get('bigKB', 0) > 4000
+      and rt.get('emoji') is True and '2 merged after a skip' in str(rt.get('migration')),
+      'retried: articles the skipped launch fetched again keep the old read state, star and saved text')
+check(len(old) >= 3 and all(o.get('articles') == 302 and o.get('feeds') == 1 for o in old), 'old origin untouched')
 print('bundle checks: ' + ('all passed' if not bad else 'FAILED: ' + '; '.join(bad)))
 sys.exit(1 if bad else 0)
 PY

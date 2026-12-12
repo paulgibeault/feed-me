@@ -215,6 +215,8 @@ enum SelfTest {
               feeds: S.feeds.length, firstFeed: S.feeds[0]?.title, articles: S.articles.size, fontSize: S.settings.fontSize, theme: S.settings.theme,
               ha: localStorage.getItem('feedme.ha'), nativeHA: window.native.ha || null, signedIn: !!(await window.native.call('auth.state').catch(() => ({}))).signedIn, migArticles: mig.length, migRead: mig.filter(a => a.read).length,
               bigKB: Math.round((S.articles.get('mig-big')?.full || '').length / 1024), bigStarred: !!S.articles.get('mig-big')?.starred,
+              emoji: S.articles.has('emoji-1') ? S.articles.get('emoji-1').full === '<p>' + '😀🧡'.repeat(35000) + '</p>' && S.articles.get('emoji-1').title === '🍕 Emoji 🍕' : null,
+              mig0: S.articles.has('mig-0') ? { read: !!S.articles.get('mig-0').read, title: S.articles.get('mig-0').title, fetchedAgain: S.articles.get('mig-0').fetchedAgain || null } : null,
               offerOld: localStorage.getItem('feedme.offerOld'), beforeMoveFeeds: !!localStorage.getItem('feedme.beforeMove.feedme.feeds'), lsMarker: localStorage.getItem('selftest.marker'),
               idbMarker: (await req(kv.transaction('kv').objectStore('kv').get('marker'))) || null };
             // an http picture (many feeds still use them) from this https-like origin
@@ -224,6 +226,19 @@ enum SelfTest {
               localStorage.setItem('selftest.marker', stamp);
               await new Promise(ok => { const tx = kv.transaction('kv', 'readwrite'); tx.objectStore('kv').put(stamp, 'marker'); tx.oncomplete = ok; });
               out.wrote = stamp;
+            }
+            if (phase === 'slow') {
+              // what the skipped launch would have if it fetched the person's feed again: fresh, unread copies of two of
+              // the old articles (the retry must keep the old read state, star and saved text)
+              const db = await new Promise((ok, no) => { const r = indexedDB.open('feedme'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+              await new Promise(ok => {
+                const tx = db.transaction('articles', 'readwrite'), st = tx.objectStore('articles'), now = Date.now();
+                st.put({ id: 'mig-0', feedId: 'mig-feed', title: 'Fetched again', date: now, lastSeen: now, read: false, html: '<p>fresh</p>', fetchedAgain: true });
+                st.put({ id: 'mig-big', feedId: 'mig-feed', title: 'Big cached article', date: now, lastSeen: now, html: '<p>teaser</p>', starred: false });
+                tx.oncomplete = ok;
+              });
+              db.close();
+              out.wroteOverlap = true;
             }
             kv.close();
             return JSON.stringify(out);
