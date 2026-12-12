@@ -167,6 +167,8 @@ bundled web code, native sign-in, the standalone layer, https-only networking.
       web app is unchanged.
 - [ ] **Starter feeds**: `node scripts/check-starter-feeds.mjs` passes (every first-launch topic feed answers,
       parses, has a recent item and https episodes).
+- [ ] **Accessibility Nutrition Labels** (App Store Connect → the app → Accessibility): the draft below. Before
+      answering, do the on-device checks it lists (VoiceOver and Voice Control can't run in the simulator).
 - [ ] **Age rating**: answer the questionnaire honestly. Feed Me shows whatever web content the feeds a
       person adds contain, and opens links in a Safari view, which the questionnaire may count as
       unrestricted web access and a higher rating. Expect that.
@@ -180,6 +182,25 @@ bundled web code, native sign-in, the standalone layer, https-only networking.
       <https://developer.apple.com/support/unlisted-app-distribution/> (before or after approval). Unlisted apps
       don't appear in search; anyone with the link can install. Public is the default.
 - [ ] Release: manual release after approval, so we pick the day.
+
+### Accessibility Nutrition Labels (draft)
+
+Apple asks, per feature, whether people can complete the app's **common tasks** with it: here, picking topics on
+first launch, adding a feed, reading an article (and the full article), starring, playing a podcast (play, pause,
+skip, speed, sleep timer), and changing settings. Claim a feature only if all of those work with it. What was checked
+is in `ios/README.md` (Accessibility) and in the Phase C pull request.
+
+| Feature | Answer | Why |
+| --- | --- | --- |
+| VoiceOver | **Yes**, after the device check | Every control has a name and state (Star pressed, Play/Pause, the position slider's time), each article is one button that starts with its title, groups are headings, dialogs and the player are modal, toasts are spoken. Xcode's accessibility audit passes on every screen (`ios/scripts/uitest-sim.sh`). Swipe actions on cards are also buttons in the reader. **Check on a phone**: VoiceOver can't run in the simulator. |
+| Voice Control | **Yes**, after the device check | The same names: icon buttons are "Back", "Star", "Share", "Refresh", "Show feeds"… and buttons with text are named by their text, so "Tap Star" or "Show numbers" work. **Check on a phone.** |
+| Larger Text | **Yes** | The whole interface follows the iPhone's text size, up to the largest accessibility size, and the reader's own text size adds to it. Checked in screenshots at the default size, Extra Extra Extra Large and Accessibility XXXL, on iPhone SE and iPhone 16 Pro. |
+| Dark Interface | **Yes** | Theme Auto (the default) follows the system's Dark Mode; the launch screen and the web view's background are dark too. Light, Sepia and Dark can also be chosen in Settings. |
+| Differentiate Without Color | **Yes** | Nothing is told by colour alone: unread articles have a dot *and* a bolder title, starred ones a filled star, a chosen option a filled background *and* VoiceOver state, feed errors an "!" with the message. |
+| Sufficient Contrast | **Yes** | The app's text meets WCAG AA (4.5:1) in Light, Sepia and Dark, icons 3:1; buttons on the accent colour use white (Light, Sepia) or near-black (Dark) text. Publishers' pictures and the text inside articles' own images are theirs. |
+| Reduced Motion | **Yes** | With Reduce Motion on, the page turns off its transitions and animations (sheets, the reader sliding in, the player, spinners); the app's own sheets are the system's, which follow the setting. |
+| Captions | **No** | Podcasts are audio only and feeds rarely include transcripts; YouTube videos play in YouTube's player, whose captions are YouTube's, not Feed Me's. |
+| Audio Descriptions | **No** | Feed Me has no video of its own. |
 
 ### Listing copy (draft)
 

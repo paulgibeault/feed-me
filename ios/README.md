@@ -28,6 +28,7 @@ else (Safari, the Home Screen web app, desktop) `NATIVE` is null and nothing cha
 | `FeedMe/SelfTest.swift` | Debug-only self-test driven by `scripts/selftest-sim.sh` |
 | `FeedMe/AuthSelfTest.swift` | Debug-only Home Assistant self-test driven by `scripts/authtest-sim.sh` against `scripts/mock_ha.py` |
 | `FeedMe/Tour.swift` | Debug-only walk through the screens a new person sees, for screenshots (`scripts/tour-sim.sh`) |
+| `FeedMeUITests/` | XCUITest: Xcode's accessibility audit on each screen, with local fixture feeds (`scripts/uitest-sim.sh`) |
 | `FeedMe/ImageStore.swift` | Pictures saved for offline reading, and each site's icon (`feedme-img://`) |
 | `FeedMe/NativeSelfTest.swift` | Debug-only check of intents, links, sharing and the widgets' data, driven by `scripts/nativetest-sim.sh` |
 | `Shared/SharedStore.swift` | What the app shares with its extensions (App Group, or the app's own defaults without one): page and player snapshots; shared links, one file each |
@@ -62,7 +63,8 @@ In the app (`window.native.caps` has `auth`) the page adds the class `app` to `<
   favicon service, because a web page can't read other sites without a proxy;
 - shares through the system share sheet (`share`) and taps the haptic engine (`haptic`) on swipe thresholds, starring,
   pull to refresh and Mark read;
-- doesn't pinch-zoom (viewport `user-scalable=no`; the reader has its own text size), and buttons, lists and toolbars
+- doesn't pinch-zoom (viewport `user-scalable=no`): the whole interface follows the iPhone's text size instead
+  (Dynamic Type, below), and the reader's own text size adds to it. Buttons, lists and toolbars
   have no text selection or callouts (article text stays selectable). Natively: no link previews, no rubber band of
   the whole page;
 - has an About section in Settings (version, privacy policy, support page, licence) and puts Home Assistant below
@@ -71,6 +73,39 @@ In the app (`window.native.caps` has `auth`) the page adds the class `app` to `<
 
 The first-launch topics show until the device has picked once (`feedme.picked`, set by any non-empty list or by
 "Start with no feeds"), so an empty list saved without a choice (connect Home Assistant, then disconnect) keeps them.
+
+## Accessibility
+
+**Dynamic Type.** The page reads the iPhone's text size from WebKit's `-apple-system-body` font (17 px at the default
+size, 14 to 23 for the standard sizes, up to 53 for the largest accessibility size) with a hidden probe at the top of
+`index.html`, and watches it (a `ResizeObserver`), so a change in Settings or Control Center applies at once. As iOS's
+own text styles do, every size grows by the same number of points (`--fa`, body − 17): list titles, snippets, the
+reader (its own Text size plus `--fa`), settings, dialogs and empty states. Bars, chips, toolbar buttons, the mini
+player and the full player's controls stop growing at the largest standard size (`--fc`, at most +6), as iOS's bars
+do, and their icons and buttons grow with them (`--sc`). From Extra Extra Large (`dt-xl`) the list's title moves under
+its buttons, the first card is no longer a headline over its picture, the mini player keeps only play and close, and
+the reader's previous/next buttons go (Up next stays at the end of each article); at the accessibility sizes (`dt-ax`)
+titles and labels wrap instead of being cut short. The web app has `--fa` = 0 and is unchanged. The native error view
+uses the body text style.
+
+**VoiceOver.** Each article in a list is one button whose label starts with its title (then the source, kind, age,
+unread, starred); group names are headings; counts are read as "12 unread". Toggles carry their state (`aria-pressed`
+on Star, Full article, chips, the settings' choices; `aria-expanded` on groups and folders), the play buttons say
+Play or Pause, the position slider reads "1:23 of 45:00, 43 minutes left" and moves with a swipe up or down. Dialogs
+are named by their titles and modal (`showModal`); the full-screen player, the drawer and the reader on a phone make
+what's behind them `inert`, and focus moves into them and back. Toasts are spoken by iOS (`announce` over the bridge;
+the web app uses a live region, `#announce`). A card's swipe actions (read, star) are the reader's own buttons. A
+checkbox covers its whole row, so the row is one control named by its label.
+
+**Contrast.** Text in `--muted` and `--accent` is at least 4.5:1 on every background of its theme (Light, Sepia,
+Dark), `--faint` is for icons only (3:1), and `--on-accent` is the text on an accent fill (white, dark in Dark).
+
+**Audits.** `scripts/uitest-sim.sh` runs `FeedMeUITests`: a fresh install with fixture feeds served from the Mac (no
+internet), through the first-launch picker, add, list, article, podcast episode, player and settings, with Xcode's
+`performAccessibilityAudit()` on each, at the default text size and the largest accessibility size. It excuses one
+kind of issue (`ignored(_:)`): "hit area too small" on plain text, which WebKit reports as pressable; every other
+issue fails the test. Screenshots land in `$WORK/shots`. XCUITest can't see `aria-pressed`, so the test checks the
+star through the article's label in the list ("…, Starred").
 
 ## https only
 
@@ -94,6 +129,8 @@ stored addresses; one added in the app by an `http://` address is stored as http
 | `icon.save {url}` | Fetch a site's icon, keep it as a PNG of at most 128 px → its `feedme-img://` address (cap `icons`) |
 | `share {url, title}` | The system share sheet for a link (cap `share`) |
 | `haptic {style}` | `light`, `medium`, `success` or `selection` (cap `haptics`) |
+| `announce {text}` | Speak a message with VoiceOver (a toast), if it's running (cap `announce`) |
+| `theme {style}` | `light`, `dark` or `auto`: the page's theme. The window takes it (`overrideUserInterfaceStyle`), so the status bar's text suits the page; `auto` follows the iPhone (cap `theme`) |
 | `fetch {url, timeout}` | Read a feed or page without CORS → `{status, url, text}` |
 | `download.start` / `download.remove {url}`, `download.list {urls}` | Episode downloads; events on `native.on('download', …)` with `url, state, p` |
 | `ha.set {url}` | Connect Home Assistant (checks `/auth/providers` answers), or disconnect with no `url`; a different HA signs out. The page then reloads with the new `native.ha` |
@@ -196,7 +233,9 @@ ios/scripts/selftest-sim.sh        # simulator: build, serve this checkout, run 
                                    # and finally nativetest-sim.sh (EXTENSIONS=NO builds as the free team does)
 ios/scripts/nativetest-sim.sh      # simulator: intents, feedme:// links, sharing, widget data; draws the widgets
 ios/scripts/authtest-sim.sh        # simulator: Home Assistant sign-in, adoption, sync, sign-out against a mock HA
-ios/scripts/tour-sim.sh            # simulator: fresh install, screenshots of every screen a new person sees (APPEARANCE=dark)
+ios/scripts/tour-sim.sh            # simulator: fresh install, screenshots of every screen a new person sees
+                                   # (APPEARANCE=dark, CONTENT_SIZE=accessibility-extra-extra-extra-large)
+ios/scripts/uitest-sim.sh          # simulator: accessibility audits of each screen (XCUITest), default and largest text
 ios/scripts/install-device.sh      # build Release and install on the paired iPhone
 ios/scripts/testflight.sh          # archive Release and upload to App Store Connect for TestFlight
 ios/scripts/testflight.sh --export-only   # archive and export an .ipa locally, no upload
