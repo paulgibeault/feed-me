@@ -1,7 +1,10 @@
 # Feed Me for iPhone
 
-A native shell around the Feed Me web app. It loads the page Home Assistant serves
-(`https://homeassistant.local/local/feed-me/index.html`), so `../deploy-ha.sh` updates the app's screens too.
+A native shell around the Feed Me web app. The page ships inside the app: at build time the "Bundle web page"
+build phase (`scripts/bundle-web.sh`) copies `../index.html` (still the single source), the manifest and icons into
+`FeedMe.app/web/` and stamps the version meta with the app's version and build; `FeedMe/AppScheme.swift` serves them
+as `feedme-app://app/index.html`. The app starts with no Home Assistant at all, and **`../deploy-ha.sh` no longer
+changes the app's screens**: it updates the web app only. A new page reaches the app with a new app build.
 Native code adds what a web page can't do on iOS: podcast audio that AirPods and the lock screen can always
 pause **and resume** (iOS freezes a web page a few seconds after its audio stops).
 
@@ -11,12 +14,29 @@ else (Safari, the Home Screen web app, desktop) `NATIVE` is null and nothing cha
 
 | File | What it does |
 | --- | --- |
-| `FeedMe/WebViewController.swift` | The web view, the bridge, which links stay in the app (Feed Me and HA sign-in) and which open in a Safari sheet, cached-page fallback away from home |
+| `FeedMe/WebViewController.swift` | The web view, the bridge, which links stay in the app (only Feed Me) and which open in a Safari sheet |
+| `FeedMe/AppScheme.swift` | Serves the bundled page from `FeedMe.app/web/` as `feedme-app://app/` |
+| `FeedMe/Migration.swift` | First launch: copies the data the HA-loaded app kept (below) |
 | `FeedMe/AudioEngine.swift` | AVPlayer, lock screen info, remote commands (AirPods toggle, ±15/30 s, scrubbing), saved positions |
 | `FeedMe/NativeFetch.swift` | Feeds and pages fetched by the app (no proxy, works away from home) |
 | `FeedMe/Downloads.swift` | Background episode downloads, played from the file |
+| `FeedMe/HTTPS.swift` | https only: upgrades `http://` addresses, explains sites that have no https |
+| `FeedMe/Auth.swift` | Home Assistant, optional: its address, native sign-in (`ASWebAuthenticationSession`), tokens in the Keychain, REST calls for the page |
 | `FeedMe/bridge.js` | The `window.native` object the page sees |
 | `FeedMe/SelfTest.swift` | Debug-only self-test driven by `scripts/selftest-sim.sh` |
+| `FeedMe/AuthSelfTest.swift` | Debug-only Home Assistant self-test driven by `scripts/authtest-sim.sh` against `scripts/mock_ha.py` |
+| `FeedMe/PrivacyInfo.xcprivacy` | Privacy manifest: no tracking, no data collected, required-reason APIs |
+| `Config/Base.xcconfig` | Team, bundle ID, version, export compliance |
+
+## https only
+
+The app has no App Transport Security exception for the internet (`Info.plist` sets only `NSAllowsLocalNetworking`,
+which covers unqualified names, `*.local` and IP addresses, for development). Feeds still name `http://` addresses, so
+every native path (`fetch`, `image.save`, `audio.load`, `audio.meta` artwork, downloads, and redirects that
+`NativeFetch`/`ImageStore` follow) asks for the same address over https (`URL.upgradedToHTTPS`); in the page,
+`toHttps()` / `httpsHtml()` do the same for article pictures and media, in the app only. A site with no https fails
+with "This site only works over http, which the app doesn't allow", which the page shows. Subscriptions keep their
+stored addresses; one added in the app by an `http://` address is stored as https when that works.
 
 ## Bridge v1
 
@@ -29,22 +49,99 @@ else (Safari, the Home Screen web app, desktop) `NATIVE` is null and nothing cha
 | `audio.sleep {secs}` | Sleep timer (0 cancels); runs while the page is frozen |
 | `fetch {url, timeout}` | Read a feed or page without CORS → `{status, url, text}` |
 | `download.start` / `download.remove {url}`, `download.list {urls}` | Episode downloads; events on `native.on('download', …)` with `url, state, p` |
+| `ha.set {url}` | Connect Home Assistant (checks `/auth/providers` answers), or disconnect with no `url`; a different HA signs out. The page then reloads with the new `native.ha` |
+| `auth.state` | `{ha, signedIn, clientId}` |
+| `auth.signIn {ha}` | Sign in with the system sheet at `<ha>/auth/authorize` (PKCE, redirect `feedme://auth-callback`) → `{access_token, expires}`. `ha` is used only while `native.ha` is unset (the page HA serves) |
+| `auth.token {force}` | A current access token (refreshed by the app within a minute of expiry, or when forced) → `{access_token, expires}` |
+| `auth.signOut` | Forget the session and revoke its refresh token |
+| `auth.adopt {refresh_token, access_token, expires, clientId, ha, revoke}` | Take over the web app's own earlier sign-in (`feedme.ha`) when the Keychain is empty; refreshes keep its `clientId`. → `{adopted, reload}` |
+| `ha.api {path, method, body}` | An HA REST call (`/api/…`) with the bearer token, from the app (the bundled page can't: CORS) → `{status, json}` |
+
+Bridge info: `native.ha` is Home Assistant's address (`https://homeassistant.local`), or null until it's connected
+(UserDefaults `haURL`); `caps` includes `auth`. Errors that mean "signed out" start with `AUTH: `.
 
 The app answers with `native.on('audio', s => …)` events: `s.type` is an `<audio>` event name
 (loadedmetadata, timeupdate, play, pause, ended, error) and `s` carries `url, t, d, paused, rate`.
-Only the Feed Me page itself (same scheme, host and port as `FeedMeURL`, main frame) can use the bridge.
+Only the Feed Me page itself (`feedme-app://app`, or the `-FeedMeURL` copy in a development build; main frame) can
+use the bridge.
+
+## YouTube
+
+YouTube's player won't play in a page with no web address (on `feedme-app://` it shows error 153), so in the app the
+reader's video, and any YouTube iframe in an article, loads `https://paulgibeault.github.io/feed-me/yt.html?v=<id>`
+(`../site/yt.html`, `YT_WRAPPER` in `index.html`) in a frame, and that page embeds youtube-nocookie.com from a real
+https origin. It passes the player's state up (ready, playing/paused/ended, errors) and play/pause/seek down, only
+with a parent whose origin is `feedme-app://app` and only with YouTube's origins; the page uses it to pause a podcast
+when a video starts and the other way round. If the player page doesn't answer (offline, not published) or YouTube
+reports an error, the picture that opens the video in a Safari sheet takes its place. A Debug build can use another
+copy: `python3 -m http.server 8612 --directory site`, launch with `-ytWrapper http://localhost:8612/yt.html`;
+`-FeedMeYTTest <video id>` logs a `SELFTEST yt` line (the direct embed's error 153, then the wrapped player's states).
+The web app and desktop browsers embed YouTube directly, as before.
+
+## Storage and the move from the HA-loaded app
+
+The page keeps localStorage and IndexedDB under the origin `feedme-app://app` (both persist across relaunches; the
+self-test checks it). Builds before the page was bundled loaded it from Home Assistant, so their data sits under
+`https://homeassistant.local`. On the first launch of a bundled build, before the page starts, `Migration` opens an
+empty page in that origin with `loadHTMLString(_:baseURL:)` (no network), exports localStorage and every IndexedDB
+database as JSON, passes it through native in 1 MB chunks (never cut inside an emoji's surrogate pair, which would
+arrive as U+FFFD) and writes it into the new origin: feeds, settings, read
+state, the article cache, and the `feedme.ha` sign-in tokens, verbatim. It only adds (nothing already in the new
+origin is replaced), never touches the old data, and is marked done in UserDefaults (`FeedMe.migration.ha`). If it
+fails or takes over a minute the app says so, with Try again and Continue. Only one move runs at a time, and a run
+that timed out is cancelled before it can write anything. Continue starts without the old data for this launch only:
+the move runs again on the next launch, and that run lets the old settings and feed list win over what the skipped
+launch wrote (each value it replaces is kept under `feedme.beforeMove.<key>`). An article both have (the skipped
+launch fetched it again) gets the old record's fields over the new one's, so its read, done, played position, star and
+saved text come back, and a field only the new copy has stays.
+
+A new install (no data moved over) offers once, after its first feeds load, to mark everything from before today as
+read.
 
 ## Build, test, install
 
 ```sh
-ios/scripts/selftest-sim.sh        # simulator: build, serve this checkout, run the native-audio self-test
+ios/scripts/selftest-sim.sh        # simulator: build, serve this checkout, run the native-audio self-test,
+                                   # then the bundled page: storage across relaunches and the data move
+ios/scripts/authtest-sim.sh        # simulator: Home Assistant sign-in, adoption, sync, sign-out against a mock HA
 ios/scripts/install-device.sh      # build Release and install on the paired iPhone
+ios/scripts/testflight.sh          # archive Release and upload to App Store Connect for TestFlight
+ios/scripts/testflight.sh --export-only   # archive and export an .ipa locally, no upload
 ```
 
-- Signing uses the team in the project (`DEVELOPMENT_TEAM`). With a free Apple ID the install expires after
-  **7 days**; rerun `install-device.sh`. A paid developer account allows TestFlight instead.
-- A development build can load another copy of the page: launch with `-FeedMeURL http://<mac>.local:8080/index.html`
-  (`python3 serve.py` serves one; plain http is allowed only for local-network names).
+- Team, bundle ID and version live in `Config/Base.xcconfig`, not the project file. To sign a fork with your
+  own team, copy `Config/Local.example.xcconfig` to `Config/Local.xcconfig` (git-ignored) and edit it.
+- With a free Apple ID (personal team) a direct install expires after **7 days**; rerun `install-device.sh`.
+  Free teams can't use TestFlight: `testflight.sh` says so and stops.
+- TestFlight needs the paid Apple Developer Program. `testflight.sh` sets a unique build number
+  (`YYYYMMDDHHMM`) and signs in with an App Store Connect API key when `ASC_KEY_ID`, `ASC_ISSUER_ID` and
+  `ASC_KEY_PATH` are set, otherwise with the account in Xcode. Enrollment, the app record, the key, testers and
+  the 90-day build expiry are in `../docs/app-store.md`.
+- `FeedMe/PrivacyInfo.xcprivacy` declares the required-reason APIs the app uses (UserDefaults, file
+  timestamps). Add an entry there when new code uses another one (disk space, boot time, and so on).
+- A Debug build can load another copy of the page instead of the bundled one: launch with
+  `-FeedMeURL http://<mac>.local:8080/index.html` (`python3 serve.py` serves one; plain http is allowed only for
+  local-network names). The self-test uses this for its audio run. Release builds always load the bundled page and
+  ignore the argument.
 - Debug builds are inspectable from Safari → Develop → *iPhone* → Feed Me.
+
+## Home Assistant sign-in
+
+Home Assistant is optional in the app: without it the app starts with the built-in feeds, and the Home feed, Play on
+TV and sync stay hidden. Settings → Home Assistant connects an address, signs in, signs out, and has
+"Don't sync on this phone" (`feedme.local`, the web app's "Use on this device only").
+
+HA only redirects a sign-in to `feedme://auth-callback` if the **client_id page** declares it with
+`<link rel="redirect_uri" href="feedme://auth-callback">` in its first 10 kB, and HA's own server fetches that page
+(TLS verified with HA's own trust store; `homeassistant/components/auth/indieauth.py`). The app uses, in order: the
+`haClientID` default alone (for development, e.g. `-haClientID http://mac.local:8080/index.html`); else
+`https://paulgibeault.github.io/feed-me/` and `<ha>/local/feed-me/`, the one this HA accepted last first, then those
+whose page (as the phone sees it) declares the redirect, public before HA-local. The public page needs an HA with
+internet access; `<ha>/local/feed-me/` only works where HA can fetch its own address: plain http, or a certificate
+HA's server trusts (not a household private CA). HA can't be asked up front which it accepts: it checks the redirect
+only after the password (`POST /auth/login_flow` answers every client_id with the same login form), then shows
+"Invalid redirect URI". So when the sheet is cancelled the app offers "Try the other sign-in method", and remembers
+the one that signs in for that HA (`haClientIDWorked`). Existing sign-ins keep their own client_id
+(`https://homeassistant.local/`), which HA checks on every refresh.
 
 The plan for later milestones (sign-in, direct fetching, home AI) is in `../docs/ios-app-plan.md`.

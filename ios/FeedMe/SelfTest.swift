@@ -10,8 +10,31 @@ import WebKit
 enum SelfTest {
     static var audioURL: String? { UserDefaults.standard.string(forKey: "FeedMeSelfTest") }
     private static var started = false
+    static var discardedMigrations = 0 // migration runs that ended after they were cancelled (WebViewController)
+    /// Feeds the https step reads through the app (one per line; `-FeedMeCheckFeeds "$(cat list)"` checks others):
+    /// by default the http:// feeds in the starter list, which must all work over https.
+    /// Episodes the https step loads into the player (one per line, `-FeedMeCheckEpisodes`).
+    private static var checkEpisodes: String {
+        UserDefaults.standard.string(forKey: "FeedMeCheckEpisodes")
+            ?? "http://sphinx.acast.com/p/open/s/6317334a1d831c0012694122/e/6b03e7e05b787c2d4bede0f7/media.mp3"
+    }
+    private static var checkFeeds: String {
+        UserDefaults.standard.string(forKey: "FeedMeCheckFeeds") ?? """
+        http://feeds.feedburner.com/GiantRobotsSmashingIntoOtherGiantRobots
+        http://feeds.feedburner.com/PSBlog
+        http://feeds.ign.com/ign/games-all
+        http://feeds.wired.com/wired/index
+        http://www.gamespot.com/rss/game_updates.php
+        http://www.hackaday.com/rss.xml
+        http://www.idahopress.com/search/?f=rss&t=article&c=eyeonboise&l=50&s=start_time&sd=desc
+        http://www.idahopress.com/search/?f=rss&t=article&l=50&s=start_time&sd=desc&k%5B%5D=%23topstory
+        http://www.npr.org/rss/rss.php?id=1001
+        """
+    }
 
     static func pageLoaded(_ web: WKWebView) {
+        AuthSelfTest.pageLoaded(web) // Home Assistant sign-in self-test (-FeedMeAuthTest), AuthSelfTest.swift
+        ytCheck(web)
         guard let audio = audioURL else { return }
         if started {
             // the reload step: the page must come back to the same episode, still playing, at the same place
@@ -55,6 +78,40 @@ enum SelfTest {
             """
             let fetched = (try? await web.callAsyncJavaScript(fetchJS, contentWorld: .page)) as? String ?? "null"
             NSLog("SELFTEST fetch %@", fetched)
+            // no http to the internet (ATS): http feeds, redirects, pictures and episodes go over https instead,
+            // and a site with no https says so plainly
+            let httpsJS = """
+            const keep = S.settings.proxies; S.settings.proxies = [];
+            const out = { feeds: {} };
+            const feeds = \(json(checkFeeds)).split('\\n').map(x => x.trim()).filter(Boolean);
+            await Promise.all(feeds.map(async u => { try { const r = await fetchVia(u, null, t => parseFeed(t, u).items.length); out.feeds[u] = r.via + ' ' + r.result + ' items'; } catch (e) { out.feeds[u] = 'FAILED ' + e.message; } }));
+            const r = await window.native.call('fetch', { url: 'http://www.npr.org/rss/rss.php?id=1001' }); out.finalUrl = r.url;
+            const say = async (k, url) => { try { const x = await window.native.call('fetch', { url }); out[k] = x.status + ' ' + x.url; } catch (e) { out[k] = String(e.message || e); } };
+            await say('httpOnly', 'http://httpforever.com/'); // no https at all: must say so
+            await say('redirect', 'https://httpbin.org/redirect-to?url=http%3A%2F%2Fexample.com%2F'); // followed over https
+            try { await fetchVia('http://httpforever.com/', null); out.httpOnlyPage = 'loaded?'; } catch (e) { out.httpOnlyPage = e.message; }
+            out.toHttps = [toHttps('http://example.com/a.jpg'), toHttps('http://127.0.0.1:8/x'), toHttps('http://mac.local/x'), toHttps('http://localhost/x')];
+            const img = new Image(); document.body.append(img);
+            const done = new Promise(res => { img.onload = res; setTimeout(res, 8000); });
+            img.src = 'http://httpbin.org/image/png'; // blocked over http; the page's error handler retries over https
+            await done; out.httpPicture = img.naturalWidth + ' ' + img.src.slice(0, 8); img.remove();
+            out.picture = await window.native.call('image.save', { url: 'http://httpbin.org/image/jpeg' }).catch(e => 'FAILED ' + e);
+            out.reader = httpsHtml('<img src="http://httpbin.org/image/png" srcset="http://a.com/1.jpg 1x, http://192.168.1.2/2.jpg 2x"><video poster="http://b.org/p.jpg"></video>');
+            // an episode on an http address plays over https; one on an http-only site says why it can't
+            const ep = async url => { const p = new Promise(res => { const off = window.native.on('audio', s => { if (s.type === 'loadedmetadata' || s.type === 'error') res(s.type + ' ' + s.url + (s.error ? ' ' + s.error : '')); }); setTimeout(() => res('timeout'), 15000); });
+              await window.native.call('audio.load', { url, dl: 'st-ep', gen: 0, at: 0, rate: 1 }); const r = await p; await window.native.call('audio.unload'); return r; };
+            out.episodes = [];
+            for (const u of \(json(checkEpisodes)).split('\\n').map(x => x.trim()).filter(Boolean)) out.episodes.push((await ep(u)).slice(0, 60));
+            out.episodeHttpOnly = await ep('http://httpforever.com/episode.mp3');
+            // a background download of an http episode runs over https
+            const dl = new Promise(res => { window.native.on('download', x => { if (x.key === 'st-https' && (x.p > 0 || x.state !== 'progress')) res(x.state + ' ' + (x.p || 0).toFixed(2) + (x.error ? ' ' + x.error : '')); }); setTimeout(() => res('timeout'), 20000); });
+            await window.native.call('download.start', { key: 'st-https', url: 'http://sphinx.acast.com/p/open/s/6317334a1d831c0012694122/e/6b03e7e05b787c2d4bede0f7/media.mp3' });
+            out.download = await dl; await window.native.call('download.remove', { key: 'st-https' });
+            S.settings.proxies = keep;
+            return JSON.stringify(out);
+            """
+            let https = (try? await web.callAsyncJavaScript(httpsJS, contentWorld: .page)) as? String ?? "null"
+            NSLog("SELFTEST https %@", https)
             // download the episode first: it must then play from the file, and finishing it removes the file
             let dlJS = """
             S.articles.set('selftest', { id: 'selftest', title: 'Self-test episode', audio: \(json(audio)), feedId: null, pos: 0 });
@@ -140,6 +197,121 @@ enum SelfTest {
             let curated = (try? await web.callAsyncJavaScript(curateJS, contentWorld: .page)) as? String ?? "null"
             NSLog("SELFTEST curate %@", curated)
             NSLog("SELFTEST done")
+        }
+    }
+
+    /// The bundled page (`-FeedMeBundleTest <phase>`, see selftest-sim.sh): where it runs, what it found (data moved
+    /// over from the HA origin, the first-launch offer), and markers that must survive a relaunch.
+    static func bundleCheck(_ web: WKWebView) {
+        guard let phase = UserDefaults.standard.string(forKey: "FeedMeBundleTest") else { return }
+        Task {
+            let js = """
+            for (let i = 0; i < 100 && !S.ready; i++) await new Promise(r => setTimeout(r, 100));
+            const req = r => new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+            const kv = await new Promise((ok, no) => { const r = indexedDB.open('selftest', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+            const mig = [...S.articles.values()].filter(a => a.id.startsWith('mig-'));
+            const out = { phase, href: location.href, origin: location.origin, secure: isSecureContext, ready: !!S.ready,
+              version: document.querySelector('meta[name=feedme-version]').content, sw: !!navigator.serviceWorker?.controller,
+              feeds: S.feeds.length, firstFeed: S.feeds[0]?.title, articles: S.articles.size, fontSize: S.settings.fontSize, theme: S.settings.theme,
+              ha: localStorage.getItem('feedme.ha'), nativeHA: window.native.ha || null, signedIn: !!(await window.native.call('auth.state').catch(() => ({}))).signedIn, migArticles: mig.length, migRead: mig.filter(a => a.read).length,
+              bigKB: Math.round((S.articles.get('mig-big')?.full || '').length / 1024), bigStarred: !!S.articles.get('mig-big')?.starred,
+              emoji: S.articles.has('emoji-1') ? S.articles.get('emoji-1').full === '<p>' + '😀🧡'.repeat(35000) + '</p>' && S.articles.get('emoji-1').title === '🍕 Emoji 🍕' : null,
+              mig0: S.articles.has('mig-0') ? { read: !!S.articles.get('mig-0').read, title: S.articles.get('mig-0').title, fetchedAgain: S.articles.get('mig-0').fetchedAgain || null } : null,
+              offerOld: localStorage.getItem('feedme.offerOld'), beforeMoveFeeds: !!localStorage.getItem('feedme.beforeMove.feedme.feeds'), lsMarker: localStorage.getItem('selftest.marker'),
+              idbMarker: (await req(kv.transaction('kv').objectStore('kv').get('marker'))) || null };
+            // an http picture (many feeds still use them) from this https-like origin
+            if (img) out.httpImage = await new Promise(ok => { const i = new Image(); i.onload = () => ok(i.naturalWidth); i.onerror = () => ok('blocked'); i.src = img + '?' + Date.now(); });
+            if (phase === 'fresh' || phase === 'migrated') {
+              const stamp = phase + ' ' + Date.now();
+              localStorage.setItem('selftest.marker', stamp);
+              await new Promise(ok => { const tx = kv.transaction('kv', 'readwrite'); tx.objectStore('kv').put(stamp, 'marker'); tx.oncomplete = ok; });
+              out.wrote = stamp;
+            }
+            if (phase === 'slow') {
+              // what the skipped launch would have if it fetched the person's feed again: fresh, unread copies of two of
+              // the old articles (the retry must keep the old read state, star and saved text)
+              const db = await new Promise((ok, no) => { const r = indexedDB.open('feedme'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+              await new Promise(ok => {
+                const tx = db.transaction('articles', 'readwrite'), st = tx.objectStore('articles'), now = Date.now();
+                st.put({ id: 'mig-0', feedId: 'mig-feed', title: 'Fetched again', date: now, lastSeen: now, read: false, html: '<p>fresh</p>', fetchedAgain: true });
+                st.put({ id: 'mig-big', feedId: 'mig-feed', title: 'Big cached article', date: now, lastSeen: now, html: '<p>teaser</p>', starred: false });
+                tx.oncomplete = ok;
+              });
+              db.close();
+              out.wroteOverlap = true;
+            }
+            kv.close();
+            return JSON.stringify(out);
+            """
+            let out = (try? await web.callAsyncJavaScript(js, arguments: ["phase": phase, "img": UserDefaults.standard.string(forKey: "FeedMeSelfTestImage") ?? ""], contentWorld: .page)) as? String ?? "null"
+            NSLog("SELFTEST bundle %@ migration=%@", out, UserDefaults.standard.string(forKey: Migration.doneKey) ?? "nil")
+            if phase == "slow" {
+                // the move that timed out is still going: wait for it to end, then the page's storage must be as the
+                // page left it, and the move not marked done (so it runs again next launch)
+                for _ in 0..<40 where discardedMigrations == 0 { try? await Task.sleep(for: .seconds(1)) }
+                let js = "return JSON.stringify({ firstFeed: (JSON.parse(localStorage.getItem('feedme.feeds') || '[]')[0] || {}).title || null, fontSize: (JSON.parse(localStorage.getItem('feedme.settings') || '{}')).fontSize || null })"
+                let page = (try? await web.callAsyncJavaScript(js, contentWorld: .page)) as? String ?? "null"
+                NSLog("SELFTEST bundle-late {\"discarded\":%d,\"migration\":\"%@\",\"skipped\":%@,\"page\":%@}", discardedMigrations,
+                      UserDefaults.standard.string(forKey: Migration.doneKey) ?? "nil", UserDefaults.standard.bool(forKey: Migration.skippedKey) ? "true" : "false", page)
+            }
+            if phase.hasPrefix("migrated") || phase == "retried" {
+                NSLog("SELFTEST bundle-old-origin %@", (try? await Migration(in: web).oldCounts()) ?? "failed")
+            }
+            try? await Task.sleep(for: .seconds(3)) // let WebKit write localStorage to disk before the script quits the app
+            NSLog("SELFTEST bundle-done")
+        }
+    }
+
+    /// `-FeedMeYTTest <video id>` (with `-ytWrapper <copy of site/yt.html>` until the public page is up): first the old
+    /// way, YouTube's player straight in this page (error 153 expected on the bundled page), then the video in the
+    /// reader through the player page, with play and pause sent through it. Logs `SELFTEST yt-…` lines.
+    private static var ytStarted = false
+    static func ytCheck(_ web: WKWebView) {
+        guard let vid = UserDefaults.standard.string(forKey: "FeedMeYTTest"), !ytStarted else { return }
+        ytStarted = true
+        Task {
+            let js = """
+            for (let i = 0; i < 100 && !S.ready; i++) await new Promise(r => setTimeout(r, 100));
+            const wait = ms => new Promise(r => setTimeout(r, ms));
+            const out = { origin: location.origin, wrapper: YT_WRAP };
+            // 1. the old way: YouTube's player as a frame of this page, asked for its events
+            const f = document.createElement('iframe');
+            f.src = 'https://www.youtube-nocookie.com/embed/' + vid + '?rel=0&playsinline=1&enablejsapi=1&autoplay=1&mute=1';
+            f.allow = YT_ALLOW; f.referrerPolicy = 'strict-origin-when-cross-origin'; f.style.cssText = 'position:fixed;left:0;top:0;width:320px;height:180px;z-index:99';
+            const direct = []; const on = e => { if (e.source === f.contentWindow) { try { const m = JSON.parse(e.data); if (m.event !== 'infoDelivery' || m.info?.playerState != null) direct.push(m.event + ':' + JSON.stringify(m.info?.playerState ?? m.info ?? null).slice(0, 40)); } catch {} } };
+            addEventListener('message', on); document.body.append(f);
+            for (let i = 0; i < 60; i++) { await wait(250); f.contentWindow?.postMessage(JSON.stringify({ event: 'listening', id: 1, channel: 'widget' }), '*'); f.contentWindow?.postMessage(JSON.stringify({ event: 'command', func: 'addEventListener', args: ['onError'], id: 1, channel: 'widget' }), '*'); }
+            await wait(6000);
+            out.direct = [...new Set(direct)].slice(0, 12); f.remove(); removeEventListener('message', on);
+            // 2. the reader, through the player page
+            S.articles.set('st-yt', { id: 'st-yt', feedId: S.feeds[0]?.id, title: 'Self-test video', link: 'https://www.youtube.com/watch?v=' + vid, video: vid, date: Date.now(), html: '<p>Video</p>' });
+            selectArticle('st-yt');
+            const fr = () => [...YTW.frames.values()].find(x => x.el.isConnected);
+            const snap = () => { const x = fr(); const el = document.querySelector('#rbody iframe[data-ytw]'); return { ready: !!el?.dataset.ready, state: x?.state ?? null, t: x ? Math.round(x.t * 10) / 10 : null, d: x?.d || null, error: x?.error || 0, fallback: !!document.querySelector('#rbody .player.ext') }; };
+            for (let i = 0; i < 40 && !fr(); i++) await wait(250);
+            out.loaded = snap();
+            // a podcast "playing" (stand-in) must be paused when the video starts
+            const au = P.el, pause = au.pause; let podcastPaused = 0;
+            au.paused = false; au.pause = () => { podcastPaused++; au.paused = true; };
+            ytSend('play'); // as a tap on play would
+            for (let i = 0; i < 60 && fr()?.state !== 1; i++) await wait(250);
+            await wait(4000); out.playing = { ...snap(), podcastPaused }; au.pause = pause; au.paused = true;
+            ytSend('pause'); await wait(2000); out.paused = snap();
+            ytSend('seek', { t: 10 }); ytSend('play'); await wait(3000); out.resumed = snap();
+            au.dispatchEvent(new Event('play')); await wait(2000); out.podcastStarted = snap(); // the video pauses
+            // a YouTube iframe inside an article's own HTML
+            S.articles.set('st-yt2', { id: 'st-yt2', feedId: S.feeds[0]?.id, title: 'Self-test embed', link: 'https://example.com/', date: Date.now(),
+              html: sanitize('<p>Embed</p><iframe src="https://www.youtube.com/embed/' + vid + '?start=5"></iframe>', 'https://example.com/').html });
+            selectArticle('st-yt2'); await wait(6000);
+            if (!document.querySelector('#rbody .content iframe')?.dataset.ready) await wait(15000); // a page that never loads
+            const em = document.querySelector('#rbody .content iframe');
+            out.embed = { src: em?.getAttribute('src') || null, ready: !!em?.dataset.ready, state: [...YTW.frames.values()].find(x => x.el === em)?.state ?? null, fallback: !!document.querySelector('#rbody .content .player.ext') };
+            ['st-yt', 'st-yt2'].forEach(id => S.articles.delete(id));
+            return JSON.stringify(out);
+            """
+            let out = (try? await web.callAsyncJavaScript(js, arguments: ["vid": vid], contentWorld: .page)) as? String ?? "null"
+            NSLog("SELFTEST yt %@", out)
+            NSLog("SELFTEST yt-done")
         }
     }
 

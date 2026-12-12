@@ -2,6 +2,9 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<!-- The iOS app signs in to Home Assistant with this page as its client_id; HA only redirects to the app if the page
+     declares it, and reads just the first 10 kB, so this stays near the top. -->
+<link rel="redirect_uri" href="feedme://auth-callback">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Feed Me</title>
 <meta name="description" content="A calm, fast, offline-friendly RSS reader.">
@@ -221,6 +224,8 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .post .hero{margin:0 0 1.6em}
 .post .player{margin:0 0 1.6em;aspect-ratio:16/9;background:#000;border-radius:10px;overflow:hidden}
 .post .player iframe{width:100%;height:100%;border:0;display:block}
+.post .player.ext{display:block;position:relative}.post .player.ext img{width:100%;height:100%;object-fit:cover;display:block}
+.post .player.ext span{position:absolute;inset:0;margin:auto;width:68px;height:48px;border-radius:12px;background:rgba(0,0,0,.72);color:#fff;display:grid;place-items:center;font-size:24px}
 /* podcast episode header */
 .episode{display:flex;gap:18px;align-items:center;margin:0 0 1.8em;font-family:var(--ui)}
 .episode .ep-art{width:132px;height:132px;border-radius:12px;object-fit:cover;flex:none;background:var(--bg3);box-shadow:var(--cshadow)}
@@ -774,6 +779,8 @@ function fnv(s, seed) { let h = seed; for (let i = 0; i < s.length; i++) { h ^= 
 const hash = s => fnv(s, 0x811c9dc5) + fnv(s, 0x2b8e3f1d);
 const host = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
 const absUrl = (u, base) => { try { return new URL(u, base).href; } catch { return ''; } };
+// false for the page bundled in the iPhone app (feedme-app://app/): no same-origin proxy, no service worker, no hub
+const WEB_PAGE = /^https?:$/.test(location.protocol);
 const isNarrow = () => matchMedia('(max-width:1180px)').matches;
 const isPhone = () => matchMedia('(max-width:760px)').matches;
 const typing = () => { const e = document.activeElement; return e && (e.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(e.tagName)); };
@@ -930,6 +937,19 @@ async function appFetch(url) {
     new Promise((_, no) => setTimeout(() => no(Object.assign(new Error('Timed out'), { name: 'TimeoutError' })), 25000))]);
   return { ok: r.status >= 200 && r.status < 300, status: r.status, headers: new Headers(), text: async () => r.text };
 }
+// The app allows no plain http to the internet (App Transport Security; ios/README.md): in the app, http addresses
+// are asked for over https, which nearly every site serves too. Local-network names (dev servers) are left alone,
+// as the app's own HTTPS.swift does. Outside the app these return what they're given.
+// Only the https-only app build (it also has the 'auth' capability); older app builds that load the HA-served page
+// still allow http, and must keep storing the addresses that worked.
+const APP_HTTPS = !!window.native?.caps?.includes('auth');
+const LOCAL_HOST = /^(\[.*\]|[^.]+|.*\.local|\d+\.\d+\.\d+\.\d+)$/i;
+function toHttps(u) {
+  if (!APP_HTTPS || !/^http:\/\//i.test(u || '')) return u;
+  try { const x = new URL(u); if (LOCAL_HOST.test(x.hostname)) return u; x.protocol = 'https:'; if (x.port === '80') x.port = ''; return x.href; } catch { return u; }
+}
+// the picture and media addresses in an article's (sanitized) HTML
+const httpsHtml = h => APP_HTTPS && h ? h.replace(/(\s(?:src|srcset|poster|data-src)=")([^"]*)"/g, (m, a, v) => a + v.replace(/http:\/\/[^\s,"]+/gi, toHttps) + '"') : h;
 // Episode downloads, in the app only. Keyed by article id (some feeds give an episode a new signed URL on every
 // refresh); DL: id → { state: 'progress' | 'done', p }. The app keeps the files.
 const APP_DL = !!window.native?.caps?.includes('download');
@@ -942,7 +962,7 @@ function dlInit() {
   if (!APP_DL) return;
   window.native.on('download', x => {
     if (x.state === 'progress' || x.state === 'done') DL.set(x.key, x); else DL.delete(x.key);
-    if (x.state === 'error') { dlSkipAdd(x.key); if (x.key === S.selectedId) toast("Couldn't download this episode"); } // no retry loop; Download still works
+    if (x.state === 'error') { dlSkipAdd(x.key); if (x.key === S.selectedId) toast(/only works over http/.test(x.error) ? x.error : "Couldn't download this episode"); } // no retry loop; Download still works
     updateEpisodeUI();
   });
   const keys = [...S.articles.values()].filter(a => a.audio).map(a => a.id);
@@ -1054,7 +1074,7 @@ async function keepPictures(html) {
     if (!/^https?:/i.test(src)) continue;
     try {
       img.setAttribute('src', await window.native.call('image.save', { url: src }));
-      img.setAttribute('data-src', src); // if the saved copy is ever missing, the reader falls back to the web
+      img.setAttribute('data-src', toHttps(src)); // if the saved copy is ever missing, the reader falls back to the web
       img.removeAttribute('srcset');
       if (img.parentElement?.tagName === 'PICTURE') img.parentElement.querySelectorAll('source').forEach(x => x.remove());
     } catch {}
@@ -1062,11 +1082,11 @@ async function keepPictures(html) {
   return doc.body.innerHTML;
 }
 async function fetchVia(url, prefer, accept = t => t, { page = false } = {}) {
-  const direct = location.protocol === 'https:' ? url.replace(/^http:/i, 'https:') : url;
-  let routes = [{ via: 'direct', u: direct }, ...S.settings.proxies.filter(p => p && !(page && feedOnlyProxy(p))).map(p => ({ via: p, u: proxyUrl(p, url) }))];
+  const direct = location.protocol === 'https:' ? url.replace(/^http:/i, 'https:') : toHttps(url);
+  let routes = [{ via: 'direct', u: direct }, ...S.settings.proxies.filter(p => p && !(page && feedOnlyProxy(p)) && (WEB_PAGE || /^https?:/i.test(p))).map(p => ({ via: p, u: proxyUrl(p, url) }))];
   if (feedOnlyProxy(prefer)) prefer = null; // a last resort stays last, even after it once worked
   if (prefer) routes.sort((a, b) => (b.via === prefer) - (a.via === prefer));
-  if (APP_FETCH) routes.unshift({ via: 'app', u: url });
+  if (APP_FETCH) routes.unshift({ via: 'app', u: url }); // the app asks for http addresses over https (and says so when a site has none)
   let lastErr; const errs = [];
   for (const r of routes) {
     try {
@@ -1158,6 +1178,65 @@ function ytId(u) {
   const m = /^https?:\/\/(?:(?:www|m)\.)?(?:youtube(?:-nocookie)?\.com\/(?:watch\?(?:.*&)?v=|shorts\/|embed\/|live\/|v\/)|youtu\.be\/)([\w-]{11})/.exec(u || '');
   return m ? m[1] : '';
 }
+// YouTube won't play in the app's bundled page (feedme-app://, no web address: error 153), so in the app videos play
+// in our small player page on GitHub Pages (site/yt.html), which embeds YouTube from a real https site and passes
+// its state on. A Debug build can point at another copy (-ytWrapper http://localhost:8612/yt.html). Elsewhere: ''.
+const YT_WRAPPER = 'https://paulgibeault.github.io/feed-me/yt.html';
+const YT_WRAP = !WEB_PAGE && APP_HTTPS ? (/^https?:\/\//.test(window.native.ytWrapper || '') ? window.native.ytWrapper : YT_WRAPPER) : '';
+const YT_WRAP_ORIGIN = YT_WRAP && new URL(YT_WRAP).origin;
+const ytWrapUrl = (id, start) => YT_WRAP + '?v=' + encodeURIComponent(id) + (start > 0 ? '&start=' + Math.floor(start) : '');
+// the picture that opens the video in a browser sheet: where there's no player page (offline, or YouTube said no)
+const ytLink = id => `<a class="player ext" href="https://www.youtube.com/watch?v=${encodeURIComponent(id)}" target="_blank" rel="noopener" aria-label="Play on YouTube"><img src="https://i.ytimg.com/vi/${encodeURIComponent(id)}/hqdefault.jpg" alt="" referrerpolicy="no-referrer"><span>&#9654;&#xFE0E;</span></a>`;
+// YouTube start times: 90, 90s, 1m30s, 1h2m3s
+const ytSecs = v => { const m = /^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s?)?$/.exec(String(v || '').trim()); return m ? (+m[1] || 0) * 3600 + (+m[2] || 0) * 60 + (+m[3] || 0) : 0; };
+const YT_ALLOW = 'autoplay; encrypted-media; picture-in-picture; fullscreen';
+// in the app, a YouTube iframe in an article's (sanitized) HTML plays through the player page too
+const ytWrapHtml = h => YT_WRAP && h ? h.replace(/<iframe\b([^>]*)>/g, (m, at) => {
+  const src = /\ssrc="([^"]*)"/.exec(at)?.[1]?.replace(/&amp;/g, '&') || '';
+  const id = ytId(src); if (!id) return m;
+  let start = 0; try { const u = new URL(src); start = ytSecs(u.searchParams.get('start') || u.searchParams.get('t')); } catch {}
+  return `<iframe${at.replace(/\s(src|allow)="[^"]*"/g, '')} src="${esc(ytWrapUrl(id, start))}" allow="${YT_ALLOW}" data-ytw="${id}">`;
+}) : h;
+const YTW = { frames: new Map() }; // player page window → { el, state, t, d, error }
+// a player page that never says it's there (offline, blocked) or a video YouTube won't play: the picture link instead
+function ytFallback(el) {
+  if (!el?.isConnected) return;
+  const tmp = document.createElement('div'); tmp.innerHTML = ytLink(el.dataset.ytw);
+  (el.closest('.player') || el).replaceWith(tmp.firstChild);
+}
+function ytWatch(root) {
+  for (const el of root.querySelectorAll('iframe[data-ytw]')) {
+    if (!navigator.onLine) { ytFallback(el); continue; }
+    const check = () => { if (el.isConnected && !el.dataset.ready) ytFallback(el); };
+    el.addEventListener('load', () => setTimeout(check, 4000)); // something loaded, but not our page (an error)
+    // nothing loaded (a frame that can't connect never fires load); an embed in an article loads once it's near view
+    if (el.getAttribute('loading') !== 'lazy') setTimeout(check, 15000);
+    else { const io = new IntersectionObserver(es => { if (es.some(x => x.isIntersecting)) { io.disconnect(); setTimeout(check, 15000); } }); io.observe(el); }
+  }
+}
+function ytSend(cmd, extra = {}) {
+  for (const [w, f] of YTW.frames) {
+    if (!f.el.isConnected) { YTW.frames.delete(w); continue; }
+    w.postMessage({ feedme: 'yt', cmd, ...extra }, YT_WRAP_ORIGIN);
+  }
+}
+// only our player page, in a frame of this page, is listened to
+if (YT_WRAP) addEventListener('message', e => {
+  if (e.origin !== YT_WRAP_ORIGIN || e.data?.feedme !== 'yt' || !e.source) return;
+  const el = [...document.querySelectorAll('iframe[data-ytw]')].find(f => f.contentWindow === e.source);
+  if (!el) return;
+  const m = e.data;
+  let f = YTW.frames.get(e.source);
+  if (!f || f.el !== el) YTW.frames.set(e.source, f = { el, state: null, t: 0, d: 0, error: 0 });
+  if (m.type === 'ready') el.dataset.ready = '1';
+  else if (m.type === 'error') { f.error = Number(m.code) || -1; ytFallback(el); }
+  else if (m.type === 'state') {
+    if (Number.isFinite(m.t)) f.t = m.t;
+    if (Number.isFinite(m.d)) f.d = m.d;
+    if (m.state === 1 && f.state !== 1 && P.el && !P.el.paused) P.el.pause(); // one thing playing at a time
+    f.state = m.state;
+  }
+});
 // "1:02:03", "62:03" or "3723" → seconds
 function parseDur(v) {
   v = String(v ?? '').trim();
@@ -1350,6 +1429,7 @@ class NativeAudio extends EventTarget {
       try { this.dispatchEvent(new Event('loadedmetadata')); } finally { this._swallow = false; }
       return;
     }
+    this.why = s.error || ''; // e.g. "This site only works over http…"
     this.dispatchEvent(new Event(s.type));
   }
 }
@@ -1378,9 +1458,9 @@ function playerInit() {
     tick();
   });
   au.addEventListener('timeupdate', () => { tick(); if (Date.now() - P.lastSave > 5000) savePos(); });
-  for (const ev of ['play', 'pause']) au.addEventListener(ev, () => { P.lastPlayed = Date.now(); if (ev === 'pause') { savePos(); flush(); } updateMini(); updateEpisodeUI(); });
+  for (const ev of ['play', 'pause']) au.addEventListener(ev, () => { P.lastPlayed = Date.now(); if (ev === 'play' && YT_WRAP) ytSend('pause'); if (ev === 'pause') { savePos(); flush(); } updateMini(); updateEpisodeUI(); });
   au.addEventListener('ended', finishEpisode);
-  au.addEventListener('error', () => { if (au.src && P.id) toast("Couldn't play this episode"); updateMini(); });
+  au.addEventListener('error', () => { if (au.src && P.id) toast(au.why || "Couldn't play this episode"); updateMini(); });
   const persist = () => { savePos(); flush(); };
   addEventListener('pagehide', persist);
   document.addEventListener('visibilitychange', () => { if (document.hidden) persist(); });
@@ -1738,7 +1818,7 @@ function npInit() {
    another (script.feedme_tv_queue in HA, so a locked phone doesn't stop it) and shows how each start is going:
    play/pause, next, stop and the volume all live there now. What has played the hub notes in this origin's storage
    (hv-yt-played: [{ id, at }]); when that's shared with this page (same browser), those videos are marked read here. */
-const HUB = (location.pathname.startsWith('/local/') ? '' : 'https://homeassistant.local') + '/local/hub/index.html';
+const HUB = (location.pathname.startsWith('/local/') ? '' : window.native?.ha || 'https://homeassistant.local') + '/local/hub/index.html';
 // This video, then the unread videos after it in the list as it's shown.
 function tvQueueFrom(id) {
   const ids = [id];
@@ -1796,7 +1876,7 @@ function mergeItems(feed, items) {
     const a = {
       id, feedId: feed.id, title: it.title || s.text.slice(0, 90) || '(untitled)', link: it.link, author: it.author || '',
       date: Math.min(it.date || now, now), raw: it.html || '', html: s.html, text: s.text.slice(0, 400), words: s.words,
-      image: it.image || s.image || '', read: false, starred: false, added: now, lastSeen: now,
+      image: toHttps(it.image || s.image || ''), read: false, starred: false, added: now, lastSeen: now,
       video: it.video || '', audio: it.audio || '', dur: it.dur || 0,
     };
     if (a.audio) applyMark(a);
@@ -1854,6 +1934,16 @@ async function refreshAll(feeds = S.feeds, { quiet = false } = {}) {
   }
   curate();
   if (!quiet) toast((added ? `${added} new article${added === 1 ? '' : 's'}` : 'All caught up') + (failed ? ` · ${failed} feed${failed === 1 ? '' : 's'} failed` : ''));
+  offerOld();
+}
+// A new install of the iPhone app (nothing moved over from before) fills up with every article its feeds still list:
+// once the first feeds have loaded, offer to mark everything from before today as read.
+function offerOld() {
+  if (!localStorage.getItem('feedme.offerOld') || !S.feeds.length) return;
+  localStorage.removeItem('feedme.offerOld');
+  const today = new Date().setHours(0, 0, 0, 0);
+  const old = [...S.articles.values()].filter(a => !a.read && !a.home && (a.date || 0) < today);
+  if (old.length >= 10) toast(`Mark ${old.length} articles from before today as read?`, 'Mark read', () => markRead(old));
 }
 
 function prune() {
@@ -1941,6 +2031,8 @@ async function discoverAndAdd(input, folder) {
   }
   if (!parsed) throw new Error("Couldn't find a feed at that address");
   if (S.feeds.some(f => f.url === url)) throw new Error("You're already subscribed to that feed");
+  // in the app an http address that worked was fetched over https (fetchVia): keep the address that works
+  if (via === 'app' && toHttps(url) !== url) { url = toHttps(url); if (S.feeds.some(f => f.url === url)) throw new Error("You're already subscribed to that feed"); }
   const feed = { id: hash(url), url, title: parsed.title || host(url), siteUrl: parsed.link || new URL(url).origin, folder: folder.trim(), via: via === 'app' ? undefined : via, lastFetched: Date.now(), error: '' };
   S.feeds.push(feed); saveFeeds();
   const n = mergeItems(feed, parsed.items); flush();
@@ -2401,7 +2493,7 @@ function renderReader() {
   }
   const f = S.feedMap.get(a.feedId);
   const showFull = fullShown(a);
-  const content = showFull ? a.full : a.html;
+  const content = ytWrapHtml(httpsHtml(showFull ? a.full : a.html));
   const words = showFull ? a.fullWords : a.words;
   const mins = Math.max(1, Math.round((words || 0) / 230));
   const vid = a.video;
@@ -2409,13 +2501,18 @@ function renderReader() {
   const aud = !vid && a.audio;
   const hm = a.home;
   const thin = !hm && !vid && !aud && !showFull && a.link && (a.words || 0) < 150;
-  const player = vid ? `<div class="player"><iframe src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(vid)}?rel=0&amp;playsinline=1" title="${esc(a.title)}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>` : '';
+  // YouTube refuses to embed in a page with no web address (the app's bundled page: error 153): there it plays in our
+  // player page (YT_WRAP), or else the picture opens the video in a browser sheet
+  const player = !vid ? ''
+    : YT_WRAP ? `<div class="player"><iframe src="${esc(ytWrapUrl(vid))}" data-ytw="${esc(vid)}" title="${esc(a.title)}" allow="${YT_ALLOW}" allowfullscreen></iframe></div>`
+    : !WEB_PAGE ? ytLink(vid)
+    : `<div class="player"><iframe src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(vid)}?rel=0&amp;playsinline=1" title="${esc(a.title)}" allow="${YT_ALLOW}" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>`;
   const nx = nextIn(1, a.id, true) || nextIn(1, a.id);
   body.innerHTML = `<article class="post">
     ${hm ? `<span class="kicker">${favicon(f)} ${esc(f?.title || '')}</span>` : `<a class="kicker" href="${esc(f?.siteUrl || a.link)}" target="_blank" rel="noopener">${favicon(f)} ${esc(f?.title || '')}</a>`}
     <h1>${hm ? esc(a.title) : `<a href="${esc(a.link)}" target="_blank" rel="noopener">${esc(a.title)}</a>`}</h1>
     <div class="byline">${a.author ? `<span>${esc(a.author)}</span>` : ''}<span title="${esc(fullDate(a.date))}">${esc(shortDate(a.date))}</span>${aud ? (a.dur ? `<span>${fmtDur(a.dur)}</span>` : '') : words && !vid ? `<span>${mins} min read</span>` : ''}</div>
-    ${player}${vid ? tvRow(a) : ''}${aud ? `<div class="episode">${a.image ? `<img class="ep-art" src="${esc(a.image)}" alt="" referrerpolicy="no-referrer">` : ''}<div class="ep-ctl">${APP_DL ? `<div class="ep-btns"><button class="btn primary" data-act="play"></button><button class="btn" data-act="dl"></button></div>` : `<button class="btn primary" data-act="play"></button>`}<span class="ep-time"></span><div class="ep-bar"><i></i></div></div></div>` : ''}${heroNeeded ? `<figure class="hero"><img src="${esc(a.image)}" alt="" referrerpolicy="no-referrer"></figure>` : ''}
+    ${player}${vid && (WEB_PAGE || haHosted()) ? tvRow(a) : ''}${aud ? `<div class="episode">${a.image ? `<img class="ep-art" src="${esc(a.image)}" alt="" referrerpolicy="no-referrer">` : ''}<div class="ep-ctl">${APP_DL ? `<div class="ep-btns"><button class="btn primary" data-act="play"></button><button class="btn" data-act="dl"></button></div>` : `<button class="btn primary" data-act="play"></button>`}<span class="ep-time"></span><div class="ep-bar"><i></i></div></div></div>` : ''}${heroNeeded ? `<figure class="hero"><img src="${esc(a.image)}" alt="" referrerpolicy="no-referrer"></figure>` : ''}
     ${thin ? `<div class="notice">${ic('doc')}<span>This feed only includes a preview.</span><button class="btn" data-act="full">Load full article</button></div>` : ''}
     ${showFull ? `<div class="notice">${ic('doc')}<span>Showing text extracted from the original page.</span><button class="btn" data-act="full">Show feed version</button></div>` : ''}
     <div class="content">${content || `<p>${esc(a.text)}</p>`}</div>
@@ -2425,6 +2522,7 @@ function renderReader() {
     </div>
   </article>`;
   if (aud) { linkTimestamps($('.content', body), a.dur); updateEpisodeUI(); }
+  if (YT_WRAP) ytWatch(body);
   updateReaderBar();
 }
 
@@ -2763,7 +2861,7 @@ function syncSettingsUI() {
     else el.value = s[k];
   });
   $('#fs-val').textContent = s.fontSize + 'px';
-  $('#s-version').textContent = 'Version ' + $('meta[name=feedme-version]').content + (matchMedia('(display-mode: standalone)').matches ? ' · installed app' : ' · browser');
+  $('#s-version').textContent = 'Version ' + $('meta[name=feedme-version]').content + (window.native ? ' · iPhone app' : matchMedia('(display-mode: standalone)').matches ? ' · installed app' : ' · browser');
   $('#s-proxies').value = s.proxies.join('\n');
 }
 function setSetting(k, v) {
@@ -2831,6 +2929,8 @@ function bind() {
   // broken images: favicons → letter, thumbnails/heroes → hide
   document.addEventListener('error', e => {
     const el = e.target; if (el.tagName !== 'IMG') return;
+    // in the app an http picture can't load (e.g. an artwork address saved before toHttps): try it over https once
+    if (toHttps(el.src) !== el.src) { el.removeAttribute('srcset'); el.src = toHttps(el.src); return; }
     if (el.classList.contains('fav')) el.outerHTML = `<span class="fav-l">${esc(el.dataset.l || '?')}</span>`;
     else if (el.classList.contains('cimg')) { const it = el.closest('.item'); el.closest('.media')?.remove(); it?.classList.remove('hero'); it?.classList.add('noimg'); }
     else if (el.classList.contains('thumb') || el.closest('figure.hero')) (el.closest('figure.hero') || el).remove();
@@ -3191,15 +3291,26 @@ function onKey(e) {
 // and the newest change wins, so two phones never undo each other. Each write reads the profile first.
 const AC = { auth: null, user: null, starter: null, sig: null, applying: false, busy: null, again: false, last: 0, err: '', welcome: null };
 const SYNC_KEY = 'feed_me';
-const haHosted = () => location.pathname.startsWith('/local/');
+// Where Home Assistant is: the page's own origin when HA serves it; in the iOS app (bundled page) the address the
+// app reports as native.ha, or none (no HA features). Every HA request goes through haBase().
+const haBase = () => window.native?.ha || location.origin;
+const haHosted = () => location.pathname.startsWith('/local/') || !!window.native?.ha;
 const haClientId = () => location.origin + '/';
 const lsGet = (k, d) => { try { return JSON.parse(localStorage.getItem(k) || 'null') ?? d; } catch { return d; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
 const authErr = msg => Object.assign(new Error(msg), { auth: true });
+// In the iOS app (caps 'auth') the app holds the session: it signs in with a system sheet, keeps the refresh token in
+// the Keychain and hands this page a current access token for the WebSocket; REST calls go through it too (a page
+// on the app's own origin can't call HA: CORS). The hub hand-over and HA's stored tokens stay web-only.
+// "Don't sync on this phone" is feedme.local ("Use on this device only").
+const NAUTH = window.native?.caps?.includes('auth') ? window.native : null;
+const nCall = (m, a) => NAUTH.call(m, a).catch(e => { const t = String(e?.message || e); throw t.startsWith('AUTH: ') ? authErr(t.slice(6)) : new Error(t); });
+const noSync = () => !!NAUTH && !!localStorage.getItem('feedme.local');
+const haRel = () => NAUTH ? haBase() + '/' : location.href; // what Home feed links are relative to
 
-function haSave(d) { AC.auth = d; d ? lsSet('feedme.ha', d) : localStorage.removeItem('feedme.ha'); if (!d) homeUser = null; buildFeedMap(); }
+function haSave(d) { AC.auth = d; if (!NAUTH) d ? lsSet('feedme.ha', d) : localStorage.removeItem('feedme.ha'); if (!d) homeUser = null; buildFeedMap(); }
 function haLoad() {
-  if (!haHosted()) return;
+  if (!haHosted() || NAUTH) return; // the app: haNativeLoad
   const m = location.hash.match(/[#&]hv-signin=([^&]+)/);
   if (m) {
     const rest = location.hash.replace(m[0], '').replace(/^&/, '#');
@@ -3221,13 +3332,14 @@ function haLoad() {
   AC.auth = null;
 }
 function haLogin() {
+  if (NAUTH) { flush(); savePlace(); localStorage.removeItem('feedme.signedout'); return haNativeSignIn(); }
   try { sessionStorage.setItem('feedme.resume', JSON.stringify({ sel: S.selectedId, reading: document.body.classList.contains('reading'), rs: $('#rscroll').scrollTop })); } catch {}
   flush(); savePlace(); localStorage.removeItem('feedme.signedout');
   location.href = `/auth/authorize?response_type=code&client_id=${encodeURIComponent(haClientId())}`
     + `&redirect_uri=${encodeURIComponent(location.origin + location.pathname + '?auth_callback=1')}&state=feedme`;
 }
 async function haTokenRequest(body) {
-  const r = await fetch('/auth/token', { method: 'POST', body: new URLSearchParams(body) });
+  const r = await fetch(haBase() + '/auth/token', { method: 'POST', body: new URLSearchParams(body) });
   if (r.status === 400 || r.status === 403) throw authErr('Your Home Assistant sign-in expired');
   if (!r.ok) throw new Error(`Home Assistant answered ${r.status}`);
   const t = await r.json();
@@ -3235,6 +3347,7 @@ async function haTokenRequest(body) {
 }
 // Back from HA's sign-in page with ?auth_callback=1&code=…
 async function haCallback() {
+  if (NAUTH) return haNativeLoad();
   const q = new URLSearchParams(location.search);
   if (!q.has('auth_callback') || !haHosted()) return;
   history.replaceState(history.state, '', location.pathname);
@@ -3244,19 +3357,58 @@ async function haCallback() {
 }
 async function haToken(force) {
   const d = AC.auth; if (!d) throw authErr('Not signed in');
+  // Signed out while a token request was out: its answer must not sign this page back in. (Not an auth error: nothing
+  // to tell the person, they signed out.)
+  const gone = () => { if (!AC.auth) throw new Error('Signed out'); };
+  if (NAUTH) { const t = await nCall('auth.token', { force: !!force }); gone(); AC.auth = { ...AC.auth, access_token: t.access_token, expires: t.expires }; return t.access_token; }
   if (d.llat) return d.access_token;
   if (force || Date.now() > (d.expires || 0) - 60e3) {
     if (!d.refresh_token) throw authErr('Your Home Assistant sign-in expired');
-    haSave({ ...d, ...await haTokenRequest({ grant_type: 'refresh_token', refresh_token: d.refresh_token, client_id: d.clientId || haClientId() }) });
+    const t = await haTokenRequest({ grant_type: 'refresh_token', refresh_token: d.refresh_token, client_id: d.clientId || haClientId() });
+    gone(); if (AC.auth.refresh_token === d.refresh_token) haSave({ ...AC.auth, ...t }); // else someone signed in meanwhile
   }
   return AC.auth.access_token;
+}
+// The app: the session it already holds, else the web app's own earlier sign-in (feedme.ha, copied over with the rest
+// of this storage), handed to the app once and removed from here. Refreshes keep using the client_id it was issued to.
+async function haNativeLoad() {
+  const old = lsGet('feedme.ha', null);
+  try {
+    let st = await nCall('auth.state');
+    if (st.signedIn) localStorage.removeItem('feedme.ha'); // the app's own sign-in wins
+    if (!st.signedIn && old?.refresh_token) {
+      // An entry without clientId was issued to the page's own origin, which the migrated data came from (the web
+      // app's haClientId() fallback); hassUrl, when present, says the same.
+      let clientId = old.clientId; try { clientId ||= new URL(old.hassUrl || 'https://homeassistant.local').origin + '/'; } catch {}
+      let ha = haBase(); try { ha = old.hassUrl || new URL(clientId).origin; } catch {}
+      const r = await nCall('auth.adopt', { refresh_token: old.refresh_token, access_token: old.access_token || '', expires: old.expires || 0,
+        clientId, ha, revoke: old.from === 'feedme' }).catch(() => ({}));
+      if (r.adopted) {
+        // Kept until it's safely in the Keychain. A web "Use on this device only" from before that sign-in isn't the
+        // app's "Don't sync on this phone": the account was syncing.
+        localStorage.removeItem('feedme.ha'); localStorage.removeItem('feedme.local');
+      }
+      if (r.reload) return new Promise(() => {}); // the app reloads this page with Home Assistant's address
+      st = await nCall('auth.state');
+    }
+    AC.auth = st.signedIn ? { native: 1 } : null;
+  } catch { AC.auth = null; }
+}
+async function haNativeSignIn() {
+  try {
+    const t = await nCall('auth.signIn', { ha: haBase() });
+    localStorage.removeItem('feedme.local'); // signing in here means syncing here
+    AC.user = null; AC.last = 0; AC.err = '';
+    haSave({ native: 1, access_token: t.access_token, expires: t.expires });
+    renderAccount(); render(); sync(); homeTick();
+  } catch (e) { toast(e.message); renderAccount(); }
 }
 // A short-lived WebSocket to HA (user data is only reachable there); it closes itself after a quiet spell.
 let wsP = null, wsIdle;
 function wsOpen(force) {
   if (wsP) return wsP;
   wsP = haToken(force).then(token => new Promise((res, rej) => {
-    const ws = new WebSocket(location.origin.replace(/^http/, 'ws') + '/api/websocket'), pend = new Map(); let id = 1;
+    const ws = new WebSocket(haBase().replace(/^http/, 'ws') + '/api/websocket'), pend = new Map(); let id = 1;
     const conn = {
       send: msg => new Promise((ok, no) => { const i = id++; pend.set(i, { ok, no }); ws.send(JSON.stringify({ ...msg, id: i })); }),
       close: () => ws.close(),
@@ -3321,7 +3473,9 @@ function homeHtml(body) {
 async function homeCreate() {
   if (Date.now() - homeCreated < 6e4) return; homeCreated = Date.now();
   const token = await haToken();
-  const api = (path, body) => fetch(path, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+  const api = NAUTH ? (path, body) => nCall('ha.api', { path, method: 'POST', body })
+    .then(r => { if (r.status < 200 || r.status > 299) throw new Error(`Home Assistant answered ${r.status}`); return r.json; })
+    : (path, body) => fetch(haBase() + path, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
     .then(r => { if (!r.ok) throw new Error(`Home Assistant answered ${r.status}`); return r.json(); });
   const flow = await api('/api/config/config_entries/flow', { handler: 'local_todo' });
   const done = await api(`/api/config/config_entries/flow/${flow.flow_id}`, { todo_list_name: 'Home Feed' });
@@ -3356,12 +3510,12 @@ async function refreshHome() {
     }
     const sig = JSON.stringify(ev);
     if (a.hsig !== sig) {
-      const c = sanitize(homeHtml(ev.body), location.href);
+      const c = sanitize(homeHtml(ev.body), haRel());
       Object.assign(a, {
-        hsig: sig, title: (ev.icon ? ev.icon + ' ' : '') + ev.title, link: ev.link ? absUrl(ev.link, location.href) : '',
+        hsig: sig, title: (ev.icon ? ev.icon + ' ' : '') + ev.title, link: ev.link ? absUrl(ev.link, haRel()) : '',
         author: ev.srcName + (ev.by ? ' · ' + ev.by : ''), html: c.html, words: 0,
         text: String(ev.body || '').split('\n').map(l => l.replace(/^\s*[-•]\s+/, '').trim()).filter(Boolean).join('; ').slice(0, 400),
-        image: ev.image ? absUrl(ev.image, location.href) : '', home: { src: ev.src, srcName: ev.srcName, kind: ev.kind, actions: ev.actions || [] },
+        image: ev.image ? absUrl(ev.image, haRel()) : '', home: { src: ev.src, srcName: ev.srcName, kind: ev.kind, actions: ev.actions || [] },
       });
       if (!ev.hand && ev.kind !== 'nudge') a.date = Math.min(now, ev.t || a.date);
       markDirty(a);
@@ -3394,9 +3548,9 @@ async function homeTick() {
 // browser view that doesn't share Feed Me's storage. Only on the link that's opened, never stored.
 function homeOpen(url) {
   if (!url) return;
-  let u; try { u = new URL(url, location.href); } catch { return; }
+  let u; try { u = new URL(url, haRel()); } catch { return; }
   const d = AC.auth;
-  if (u.origin === location.origin && u.pathname.startsWith('/local/') && d?.access_token) {
+  if (!NAUTH && u.origin === new URL(haBase()).origin && u.pathname.startsWith('/local/') && d?.access_token) {
     const t = { access_token: d.access_token, refresh_token: d.refresh_token || null, expires: d.expires || 0, llat: !!d.llat, clientId: d.clientId || haClientId() };
     u.hash = (u.hash.length > 1 ? u.hash + '&' : '#') + 'hv-signin=' + encodeURIComponent(btoa(JSON.stringify(t)));
   }
@@ -3516,7 +3670,7 @@ async function offerStarter() {
 const pushSync = v => haCall({ type: 'frontend/set_user_data', key: SYNC_KEY, value: { ...v, at: Date.now() } });
 
 async function sync() {
-  if (!AC.auth || AC.welcome) return;
+  if (!AC.auth || AC.welcome || noSync()) return;
   if (AC.busy) { AC.again = true; return AC.busy; }
   AC.busy = (async () => {
     try {
@@ -3524,6 +3678,12 @@ async function sync() {
       const me = { userId: AC.user.id, name: AC.user.name }, acct = lsGet('feedme.acct', {});
       if (acct.userId && acct.userId !== me.userId) { forgetLocal(); localStorage.removeItem('feedme.acct'); render(); toast(`Showing ${me.name}'s feeds`); }
       const { value } = await haCall({ type: 'frontend/get_user_data', key: SYNC_KEY });
+      // The app started without Home Assistant, on the built-in list: an account that already has feeds replaces it.
+      if (NAUTH && value?.v && acct.userId !== me.userId && !customized()) {
+        const keep = new Set((Array.isArray(value.feeds) ? value.feeds : []).map(f => f?.id));
+        AC.applying = true;
+        try { for (const f of [...S.feeds]) if (!keep.has(f.id)) removeFeed(f.id); } finally { AC.applying = false; }
+      }
       if (!value?.v) {
         // Nothing in this profile yet: this device's own subscriptions become theirs (the phone in use before accounts),
         // otherwise they pick from the starter list.
@@ -3545,7 +3705,7 @@ async function sync() {
       AC.last = Date.now(); AC.err = '';
     } catch (e) {
       AC.err = e.message;
-      if (e.auth) { haSave(null); AC.user = null; toast('Sign in again to keep your feeds with your account', 'Sign in', haLogin); }
+      if (e.auth) { if (NAUTH && AC.auth) nCall('auth.signOut').catch(() => {}); haSave(null); AC.user = null; toast('Sign in again to keep your feeds with your account', 'Sign in', haLogin); }
     } finally {
       AC.busy = null; renderAccount();
       if (AC.again) { AC.again = false; syncSoon(); }
@@ -3555,7 +3715,7 @@ async function sync() {
 }
 let syncTimer = null;
 function syncSoon(ms = 2000) {
-  if (!AC.auth || AC.welcome) return;
+  if (!AC.auth || AC.welcome || noSync()) return;
   clearTimeout(syncTimer); syncTimer = setTimeout(() => { syncTimer = null; sync(); }, ms);
 }
 
@@ -3600,6 +3760,7 @@ function welcomeDone() {
 
 function renderAccount() {
   const el = $('#s-account'); if (!el) return;
+  if (NAUTH) return renderAppAccount(el);
   if (!haHosted()) { el.innerHTML = ''; return; }
   const u = AC.user;
   el.innerHTML = `<div class="sect">Account</div>` + (AC.auth
@@ -3608,12 +3769,46 @@ function renderAccount() {
     : `<div class="setrow"><span>Not signed in<br><span class="hint">Sign in with your Home Assistant account and your subscriptions and starred articles follow you to every device. Opening Feed Me from Home View's Apps signs you in by itself.</span></span><button class="btn primary" data-acct="signin">Sign in</button></div>`);
   $('#s-local').textContent = AC.auth ? 'Subscriptions and starred articles are kept in your Home Assistant profile; everything else stays on this device.' : 'Everything is stored on this device only.';
 }
+// The app: Home Assistant is optional (address, sign-in, or keep this phone to itself); without it nothing asks for it.
+function renderAppAccount(el) {
+  const ha = window.native.ha || (haHosted() ? location.origin : ''), u = AC.user, off = noSync();
+  const sect = `<div class="sect">Home Assistant</div>`;
+  if (!ha) {
+    el.innerHTML = sect + `<div class="setrow"><span>Not connected<br><span class="hint">Optional. Connect your Home Assistant and your subscriptions and starred articles follow you to every device, with the Home feed and Play on TV too.</span></span></div>
+      <div class="setrow"><input class="input" id="s-ha-url" type="url" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="https://homeassistant.local" value="https://homeassistant.local" aria-label="Home Assistant address" style="flex:1;min-width:0"><button class="btn primary" data-acct="connect">Connect</button></div>`;
+  } else {
+    el.innerHTML = sect + (AC.auth
+      ? `<div class="setrow"><span>${u ? `Signed in as <b>${esc(u.name)}</b>` : 'Signed in'}<br><span class="hint">${off ? 'Not syncing on this phone' : AC.err ? `Couldn't sync: ${esc(AC.err)}` : AC.last ? `Your subscriptions and starred articles follow you to every device · synced ${AC.last > Date.now() - 60e3 ? 'just now' : ago(AC.last) + ' ago'}` : 'Syncing…'}</span></span><button class="btn" data-acct="signout">Sign out</button></div>`
+        + (u?.is_admin ? `<div class="setrow"><span>Starter feeds for new accounts<br><span class="hint">${AC.starter ? `${AC.starter.starter.length} feeds from ${esc(AC.starter.by || 'an admin')}, all ticked; each person unticks what they don't want` : 'Not set: new accounts start from the built-in list'}</span></span><button class="btn" data-acct="starter">Use my ${S.feeds.length}</button></div>` : '')
+      : `<div class="setrow"><span>Not signed in<br><span class="hint">Sign in with your Home Assistant account and your subscriptions and starred articles follow you to every device.</span></span><button class="btn primary" data-acct="signin">Sign in</button></div>`)
+      + `<div class="setrow"><label for="s-ha-nosync">Don't sync on this phone<br><span class="hint">Subscriptions and stars stay on this phone only.</span></label><input type="checkbox" id="s-ha-nosync" data-acct="nosync"${off ? ' checked' : ''}></div>`
+      + `<div class="setrow"><span>${esc(ha)}</span>${window.native.ha ? `<button class="btn" data-acct="disconnect">Disconnect</button>` : ''}</div>`;
+  }
+  $('#s-local').textContent = AC.auth && !off ? 'Subscriptions and starred articles are kept in your Home Assistant profile; everything else stays on this device.' : 'Everything is stored on this device only.';
+}
 async function accountAction(act) {
   if (act === 'signin') return haLogin();
+  if (act === 'connect') {
+    const b = $('#s-account [data-acct="connect"]'); b.disabled = true; b.textContent = 'Connecting…';
+    try { flush(); savePlace(); await nCall('ha.set', { url: $('#s-ha-url').value }); } // the app reloads the page as it answers
+    catch (e) { toast(e.message); renderAccount(); }
+    return;
+  }
+  if (act === 'disconnect') {
+    if (!confirm('Disconnect Home Assistant on this phone? Your feeds stay here, and stay in your Home Assistant profile.')) return;
+    flush(); savePlace(); AC.auth = null;
+    return nCall('ha.set', { url: null }).catch(e => toast(e.message));
+  }
+  if (act === 'nosync') {
+    if ($('#s-ha-nosync').checked) localStorage.setItem('feedme.local', '1');
+    else { localStorage.removeItem('feedme.local'); sync(); }
+    return renderAccount();
+  }
   if (act === 'signout') {
     if (!confirm('Sign out of Feed Me on this device? Your feeds stay here, and stay in your Home Assistant profile.')) return;
     const d = AC.auth; haSave(null); AC.user = null; AC.last = 0; localStorage.setItem('feedme.signedout', '1');
-    if (d?.from === 'feedme' && d.refresh_token) fetch('/auth/revoke', { method: 'POST', body: new URLSearchParams({ token: d.refresh_token }) }).catch(() => {});
+    if (NAUTH) nCall('auth.signOut').catch(() => {});
+    else if (d?.from === 'feedme' && d.refresh_token) fetch(haBase() + '/auth/revoke', { method: 'POST', body: new URLSearchParams({ token: d.refresh_token }) }).catch(() => {});
     return renderAccount();
   }
   if (act === 'starter') {
@@ -3632,6 +3827,7 @@ async function init() {
   for (const a of await DB.all()) { delete a.showFull; if (a.full && /\{"status":"ok","feed"/.test(a.full)) { delete a.full; delete a.fullWords; } if (isShort(a)) shorts.push(a.id); else S.articles.set(a.id, a); }
   if (shorts.length) DB.write([], shorts); // stored before Shorts were filtered out
   try { S.feeds = JSON.parse(localStorage.getItem('feedme.feeds') || 'null'); } catch { S.feeds = null; }
+  if (window.native?.caps?.includes('auth') && localStorage.getItem('feedme.feeds') === null) localStorage.setItem('feedme.offerOld', '1'); // a new install
   // On Home Assistant a new device waits for the person's account (or their pick) instead of the built-in list.
   if (!Array.isArray(S.feeds)) { S.feeds = []; if (!haHosted()) importOPML(DEFAULT_OPML); }
   saveFeeds();
@@ -3677,7 +3873,7 @@ async function init() {
   if (S.feeds.some(f => !f.lastFetched || f.error) || Date.now() - S.lastRefresh > 60e3) refreshAll(S.feeds, { quiet: true });
   else homeTick();
   if (AC.auth) { sync(); renderList(); }
-  else if (haHosted() && S.feeds.length && Date.now() - (+localStorage.getItem('feedme.nudged') || 0) > 3 * 864e5 && !localStorage.getItem('feedme.signedout')) {
+  else if (haHosted() && S.feeds.length && Date.now() - (+localStorage.getItem('feedme.nudged') || 0) > 3 * 864e5 && !localStorage.getItem('feedme.signedout') && !noSync()) {
     localStorage.setItem('feedme.nudged', Date.now());
     toast('Sign in to keep your feeds with your Home Assistant account', 'Sign in', haLogin);
   }

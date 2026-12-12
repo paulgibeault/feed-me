@@ -16,6 +16,7 @@ final class AudioEngine: NSObject {
 
     private let player = AVPlayer()
     private var url: URL?
+    private var upgraded = false // asked for over https in place of an http address
     /// The episode loaded now, as the page names it (its web address, even when it plays from a download).
     private(set) var currentKey: String?
     private var rate: Float = 1
@@ -56,7 +57,8 @@ final class AudioEngine: NSObject {
     /// Loads an episode, or keeps it if it's the one already loaded (the page reloaded; playback shouldn't stop).
     /// Starts from `at`, except when the page is reopening its episode at launch (`restore`): then the app's own
     /// saved position wins, since it kept counting while the page was frozen in the background.
-    func load(url u: URL, key: String, gen g: Int, at: Double, rate r: Float, restore: Bool) -> [String: Any] {
+    func load(url original: URL, key: String, gen g: Int, at: Double, rate r: Float, restore: Bool) -> [String: Any] {
+        let u = original.upgradedToHTTPS // no plain http to the internet (HTTPS.swift)
         rate = r
         gen = g
         // the same episode, even if its feed has handed out a new address since
@@ -70,6 +72,7 @@ final class AudioEngine: NSObject {
         own = saved != nil
         startAt = saved ?? at
         url = u
+        upgraded = u != original
         currentKey = key
         atEnd = false
         ready = false
@@ -139,10 +142,10 @@ final class AudioEngine: NSObject {
     func setMeta(title t: String, artist a: String, art: String?) {
         title = t; artist = a
         updateNowPlaying()
-        guard let art, let artURL = URL(string: art), art != self.artURL else { return }
+        guard let art, let artURL = URL(string: art)?.upgradedToHTTPS, art != self.artURL else { return }
         self.artURL = art
         Task {
-            guard let (data, _) = try? await URLSession.shared.data(from: artURL), let image = UIImage(data: data) else { return }
+            guard let (data, _) = try? await URLSession.shared.data(from: artURL, delegate: UpgradeRedirects.shared), let image = UIImage(data: data) else { return }
             await MainActor.run {
                 guard self.artURL == art else { return }
                 self.artwork = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
@@ -212,7 +215,8 @@ final class AudioEngine: NSObject {
                 if resume { player.playImmediately(atRate: rate) }
                 return
             }
-            emit("error")
+            // the page can say why: an http-only site needs saying, a generic failure doesn't
+            emit("error", ["error": HTTPSOnly.message(for: item.error, upgraded: upgraded) ?? ""])
         default: break
         }
     }
@@ -258,7 +262,7 @@ final class AudioEngine: NSObject {
         }
     }
 
-    private func emit(_ type: String) { onEvent?(type, state()) }
+    private func emit(_ type: String, _ extra: [String: Any] = [:]) { onEvent?(type, state().merging(extra) { a, _ in a }) }
 
     // MARK: lock screen and remote commands
 

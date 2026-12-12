@@ -3,18 +3,17 @@
 <plist version="1.0">
 <dict>
 	<!-- Merged with the keys Xcode generates (GENERATE_INFOPLIST_FILE). -->
-	<key>FeedMeURL</key>
-	<string>https://homeassistant.local/local/feed-me/index.html</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>
 	</array>
 	<key>NSAppTransportSecurity</key>
 	<dict>
-		<!-- A feed reader reads whatever addresses publishers use, and many feeds are still plain http (the
-		     web app's proxy had no such limit). This also covers serve.py on the LAN while developing.
-		     NSAllowsLocalNetworking would switch this off, so it isn't set. -->
-		<key>NSAllowsArbitraryLoads</key>
+		<!-- No exception for the internet: every remote load is https. Feeds, pictures and episodes named with
+		     http:// addresses are asked for over https instead (HTTPS.swift natively, toHttps() in index.html);
+		     nearly every site serves the same thing there. Local-network names (unqualified, *.local, IP addresses)
+		     may still use plain http: serve.py on the LAN while developing, and the self-test's localhost servers. -->
+		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
 </dict>

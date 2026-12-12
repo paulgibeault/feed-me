@@ -91,7 +91,7 @@ Each native component has one outside partner; the Mac Studio's proxy asks Home 
 **Components**
 
 - **App shell (SwiftUI).** Launches the web view, the native player bar, settings for Home AI, and handles deep links (`feedme://`).
-- **Web UI (`index.html`).** M1 loads the page Home Assistant serves (`FeedMeURL`), so sign-in, sync, the feed proxy and `deploy-ha.sh` updates work unchanged; away from home it falls back to the web view's cached copy. Bundling the page in the app (served through a custom scheme handler such as `app://feedme/`) waits until native sign-in and fetching (M2) remove its dependence on HA's origin, and is required before any App Store review.
+- **Web UI (`index.html`).** M1 loaded the page Home Assistant serves. Since M2 the page is bundled in the app and served through a custom scheme handler (`feedme-app://app/`), copied from the same `index.html` at build time; `deploy-ha.sh` updates the web app only. Required for App Store review (no downloaded code; works without the house).
 - **Bridge.** JavaScript calls `window.native.<method>(args)`, which posts to a `WKScriptMessageHandlerWithReply` and returns a Promise. Native pushes events back with `evaluateJavaScript` into `window.native.on(event, fn)` listeners.
 - **Audio engine.** `AVPlayer` with `AVAudioSession` category `.playback` and the background-audio mode; `MPRemoteCommandCenter` for play, pause, toggle, skip and scrub; `MPNowPlayingInfoCenter` for the lock screen.
 - **Network.** `URLSession` fetches feeds and full-article pages directly; it trusts the household's private CA when the device has it installed, same as Safari today.
@@ -224,8 +224,8 @@ The native app keeps today's account model unchanged: each person signs in with 
 **Sign-in flow**
 
 1. The web code calls `native.auth.signIn()`.
-2. Native opens `ASWebAuthenticationSession` at HA's `/auth/authorize`, with `client_id` = `https://homeassistant.local/local/feed-me/` and `redirect_uri` = `feedme://auth-callback`.
-3. HA only accepts a redirect to a different scheme if the `client_id` page declares it, so the deployed `index.html` gains `<link rel="redirect_uri" href="feedme://auth-callback">`. This is the same mechanism HA's own Companion app uses.
+2. Native opens `ASWebAuthenticationSession` at HA's `/auth/authorize`, with `client_id` = `https://paulgibeault.github.io/feed-me/` and `redirect_uri` = `feedme://auth-callback` (PKCE S256).
+3. HA only accepts a redirect to a different scheme if the `client_id` page declares it (`<link rel="redirect_uri" href="feedme://auth-callback">`), which HA's server fetches itself: first 10 kB, TLS verified against HA's own trust store. A public page works for any HA with internet access; the HA-served `index.html` declares it too, but HA can't verify its own address when that has a household private-CA certificate, so it's only a fallback (used when the phone can't see the public page).
 4. Native exchanges the code at `/auth/token`, stores the refresh token in the Keychain (shared with the widget extension through a Keychain access group), and refreshes the access token before its 30-minute expiry.
 5. The web code gets a current access token from `native.auth.token()` for its WebSocket calls (`frontend/get_user_data`, `set_user_data`, the Home feed). The AI proxy gets the same token.
 
@@ -246,7 +246,7 @@ Signing out clears the Keychain entry and tells the web code, which already hand
 
 ## Distribution
 
-Ship to the family through TestFlight internal testing, which needs no App Review; decide on the App Store only after the app has been in daily use for a while.
+Ship to the family through TestFlight internal testing, which needs no App Review; decide on the App Store only after the app has been in daily use for a while. The step-by-step runbook (enrollment, app record, API key, `ios/scripts/testflight.sh`, testers, the 90-day routine, and the later App Store checklist with draft listing copy) is `docs/app-store.md`.
 
 | Route | Review | Who can install | Build lifetime | Use it for |
 | --- | --- | --- | --- | --- |
@@ -267,7 +267,7 @@ Ship to the family through TestFlight internal testing, which needs no App Revie
 - The standalone layer must be complete without HA or the Mac Studio: starter podcasts, native playback, downloads, widgets.
 - Review notes explain the optional HA sign-in and Home AI, with a short screen recording; reviewers can't reach the house.
 - Web code stays bundled; remote updates are limited to content and fixes, not new features.
-- A privacy policy page and App Privacy answers: no data collected by us; sync goes to the user's own server.
+- A privacy policy page and App Privacy answers: no data collected by us; sync goes to the user's own server. Drafted: `site/privacy.html`, `ios/FeedMe/PrivacyInfo.xcprivacy`.
 - The reviewer's AI path is on-device: on an Apple Intelligence phone, summaries work without the Mac Studio.
 
 ## Milestones
@@ -277,7 +277,7 @@ Seven milestones, each shippable to the family over TestFlight on its own; the A
 ### M0. Confirm and prepare
 
 - [ ] Timed AirPods test on the web app: resume within 2 s of pausing, and after 30 s, both locked
-- [ ] Apple Developer Program membership and App Store Connect app record
+- [ ] Apple Developer Program membership and App Store Connect app record. Enroll as an individual; the paid team has a new team ID, which goes in `ios/Config/Base.xcconfig`. Everything else is ready: `ios/scripts/testflight.sh`, export compliance, privacy manifest, and the support and privacy pages in `site/` (not yet published). Steps in `docs/app-store.md`.
 - [ ] Record the Mac Studio facts: Qwen model name and size, Ollama version, memory, LAN name
 - [ ] Answer how Home Assistant is reached away from home today
 
@@ -296,16 +296,16 @@ The app opens the bundled Feed Me, and podcasts play through native audio.
 
 Decided 2026-12-05: the app reads, adds, refreshes and downloads on its own; Home Assistant stays for per-person sync, the Home feed, Play on TV and starter feeds, all optional. The web app keeps using HA as today.
 
-- [x] `native.fetch` (URLSession) is the first route inside the app; feeds and Full article work with the proxy turned off. Plain-http feeds need `NSAllowsArbitraryLoads`.
+- [x] `native.fetch` (URLSession) is the first route inside the app; feeds and Full article work with the proxy turned off. No ATS exception: `http://` feeds, pictures and episodes are fetched over https (`HTTPS.swift`, `toHttps()` in the page); only local-network names may use plain http (`NSAllowsLocalNetworking`).
 - [x] Offline episode downloads: Download button beside Play (app only), background session, playback from the file, the file removed once the episode is played
 - [x] Auto-download (newest N unplayed per podcast, Wi-Fi only, within a space limit) and clean-up (played, stale, orphaned, over the limit); recent teaser articles saved in full with pictures (app-side picture store, `feedme-img://`) for offline reading. Settings → Offline, app only.
-- [ ] Native HA sign-in through `ASWebAuthenticationSession`; tokens in the Keychain, refreshed by native
-- [ ] `index.html` on HA declares the `feedme://auth-callback` redirect
-- [ ] Page bundled in the app (custom scheme); the app starts with no HA at all
-- [ ] One-time migration of read state, settings and cached articles from the HA-origin storage to the bundled origin
-- [ ] Sync setting: Home Assistant (default), iCloud (off by default), or none on this phone
-- [ ] Subscriptions and stars sync in the app exactly as in the web app
-- [ ] First-launch offer to mark older articles read
+- [x] Native HA sign-in through `ASWebAuthenticationSession`; tokens in the Keychain, refreshed by native (`Auth.swift`; client_id `https://paulgibeault.github.io/feed-me/`, see ios/README.md; adopts the web app's `feedme.ha` sign-in)
+- [x] `index.html` on HA declares the `feedme://auth-callback` redirect (in the first 10 kB, which is all HA reads; live once deployed)
+- [x] Page bundled in the app (custom scheme `feedme-app://app/`, copied from `index.html` at build time); the app starts with no HA at all
+- [x] One-time migration of read state, settings and cached articles from the HA-origin storage to the bundled origin (no network; simulator self-test)
+- [x] Sync setting: Home Assistant (default), iCloud (off by default), or none on this phone — Home Assistant or none ("Don't sync on this phone") done; iCloud deferred
+- [x] Subscriptions and stars sync in the app exactly as in the web app (the app's WebSocket uses the app's token; a phone that started without HA on the built-in list takes the account's feeds instead of adding the list to it)
+- [x] First-launch offer to mark older articles read
 
 ### M3. Home AI plumbing and Summarize
 
@@ -348,7 +348,7 @@ After M4, decide two things: whether feed storage and refresh move into native (
 | How the app reaches Ollama | Caddy proxy on the Mac Studio, HA token checked by `forward_auth` | Per-person access, no new secrets, Ollama never exposed |
 | AI away from home | Home only at first, briefings pre-computed | Nothing exposed; add Tailscale if needed |
 | Where AI logic runs | Native tasks with fixed prompts; web asks by task name | Siri and widgets can use the same tasks |
-| Distribution | TestFlight internal | No review, up to 100 people. Until there's a paid developer account, `ios/scripts/install-device.sh` installs directly; free-team installs expire after 7 days |
+| Distribution | TestFlight internal | No review, up to 100 people. Until there's a paid developer account, `ios/scripts/install-device.sh` installs directly; free-team installs expire after 7 days. Then `ios/scripts/testflight.sh` uploads (`docs/app-store.md`) |
 | Home Assistant's role in the app | Optional: sync, Home feed, Play on TV; the app fetches, reads and downloads on its own | Feeds refresh away from home; the web app is unchanged |
 | Sync without HA | iCloud (CloudKit), off by default, per phone; needs the paid developer account | Works anywhere; Apple's cloud only for those who opt in |
 | Soft-pause fix in the web app | Skip it if M1 starts soon | Native audio replaces it; build it only if the app is months away |

@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta name="robots" content="noindex">
+<title>Feed Me: video</title>
+<!--
+  The Feed Me iPhone app's YouTube player. The app's page is served from inside the app (feedme-app://app/), and
+  YouTube won't play in a page with no web address (error 153: it can't tell who is embedding it). The app loads
+  this page in a frame instead, https://paulgibeault.github.io/feed-me/yt.html?v=<id>, and this page embeds
+  YouTube's privacy-enhanced player, so YouTube sees a real https site.
+
+  Messages: only with the Feed Me app's page as the parent (origin feedme-app://app), and only with YouTube's own
+  origins as the player. Parent → here: {feedme:'yt', cmd:'play'|'pause'|'seek', t}. Here → parent:
+  {feedme:'yt', type:'ready'} when this page has loaded, {type:'state', state, t, d} (YouTube's player states:
+  -1 unstarted, 0 ended, 1 playing, 2 paused, 3 buffering, 5 cued), {type:'error', code} (YouTube's error codes).
+  Nothing else is loaded, stored or sent anywhere.
+-->
+<style>
+html,body{margin:0;height:100%;background:#000;color:#bbb;overflow:hidden;font:15px -apple-system,BlinkMacSystemFont,sans-serif}
+iframe{position:fixed;inset:0;width:100%;height:100%;border:0;display:block}
+p{position:fixed;inset:0;margin:auto;height:1.5em;text-align:center}
+</style>
+</head>
+<body>
+<script>
+(() => {
+  const APP = 'feedme-app://app';
+  const YT = new Set(['https://www.youtube-nocookie.com', 'https://www.youtube.com']);
+  const q = new URLSearchParams(location.search);
+  const v = q.get('v') || '';
+  const say = s => { const p = document.createElement('p'); p.textContent = s; document.body.append(p); };
+  if (!/^[\w-]{11}$/.test(v)) return say('No video');
+
+  // only these parameters reach YouTube, and only as small numbers
+  const p = new URLSearchParams({ rel: '0', playsinline: '1', enablejsapi: '1', origin: location.origin });
+  for (const [k, max] of [['start', 1e6], ['end', 1e6], ['autoplay', 1], ['mute', 1]]) {
+    const n = q.get(k);
+    if (n != null && /^\d{1,7}$/.test(n) && +n <= max) p.set(k, n);
+  }
+  const f = document.createElement('iframe');
+  f.title = 'YouTube video player';
+  f.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen';
+  f.allowFullscreen = true;
+  f.referrerPolicy = 'strict-origin-when-cross-origin'; // YouTube refuses to play without knowing the site
+  f.src = 'https://www.youtube-nocookie.com/embed/' + v + '?' + p;
+  document.body.append(f);
+
+  // The relay runs only when the Feed Me app's page is the parent. WebKit gives the app's custom-scheme page the
+  // origin "feedme-app://app" (checked in the simulator), not "null", which any sandboxed frame could have; a "null"
+  // or any other parent gets no messages and can't send any. The player itself works either way.
+  const parentOrigin = window.parent !== window && location.ancestorOrigins?.length ? location.ancestorOrigins[0] : '';
+  if (parentOrigin !== APP) return;
+  const up = m => window.parent.postMessage({ feedme: 'yt', ...m }, APP);
+  const yt = (func, args = []) => f.contentWindow?.postMessage(JSON.stringify({ event: 'command', func, args, id: 1, channel: 'widget' }), 'https://www.youtube-nocookie.com');
+
+  // YouTube's player speaks the IFrame API's message protocol: it starts answering after "listening".
+  let heard = false, last = { state: null, t: 0, sent: 0 }, timer = 0;
+  const listen = () => {
+    if (heard) return;
+    f.contentWindow?.postMessage(JSON.stringify({ event: 'listening', id: 1, channel: 'widget' }), 'https://www.youtube-nocookie.com');
+    if (++timer < 40) setTimeout(listen, 250);
+  };
+  f.addEventListener('load', () => { timer = 0; listen(); });
+
+  addEventListener('message', e => {
+    if (e.source === window.parent) {
+      if (e.origin !== APP || e.data?.feedme !== 'yt') return;
+      const { cmd, t } = e.data;
+      if (cmd === 'play') yt('playVideo');
+      else if (cmd === 'pause') yt('pauseVideo');
+      else if (cmd === 'seek' && Number.isFinite(t) && t >= 0) yt('seekTo', [t, true]);
+      return;
+    }
+    if (e.source !== f.contentWindow || !YT.has(e.origin) || typeof e.data !== 'string') return;
+    let m; try { m = JSON.parse(e.data); } catch { return; }
+    if (!m || typeof m.event !== 'string') return;
+    if (!heard) {
+      heard = true;
+      for (const ev of ['onStateChange', 'onError']) yt('addEventListener', [ev]);
+    }
+    if (m.event === 'onError') return up({ type: 'error', code: Number(m.info) || 0 });
+    let state = last.state, t = last.t, d;
+    if (m.event === 'onStateChange') state = Number(m.info);
+    else if ((m.event === 'infoDelivery' || m.event === 'initialDelivery') && m.info && typeof m.info === 'object') {
+      if (Number.isFinite(m.info.playerState)) state = m.info.playerState;
+      if (Number.isFinite(m.info.currentTime)) t = m.info.currentTime;
+      if (Number.isFinite(m.info.duration)) d = m.info.duration;
+    } else return;
+    // every change of state, and the time about once a second
+    const now = Date.now();
+    if (state === last.state && now - last.sent < 1000) { last.t = t; return; }
+    last = { state, t, sent: now };
+    up({ type: 'state', state, t, ...(d ? { d } : {}) });
+  });
+  up({ type: 'ready' });
+})();
+</script>
+</body>
+</html>

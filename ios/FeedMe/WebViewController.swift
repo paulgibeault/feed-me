@@ -2,22 +2,22 @@ import SafariServices
 import UIKit
 import WebKit
 
-/// Hosts the deployed Feed Me page (Home Assistant serves it, so `deploy-ha.sh` updates the app too) and
-/// answers the page's `window.native` calls. Pages from anywhere else open in a Safari sheet and never see the bridge.
+/// Hosts the Feed Me page bundled in the app (`AppScheme`, feedme-app://app/index.html) and answers the page's
+/// `window.native` calls. Pages from anywhere else open in a Safari sheet and never see the bridge.
 final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandlerWithReply, WKDownloadDelegate {
     private var webView: WKWebView!
     private let home: URL = {
-        // a launch argument (-FeedMeURL http://mac.local:8080/index.html) points a development build elsewhere
-        let s = UserDefaults.standard.string(forKey: "FeedMeURL")
-            ?? Bundle.main.object(forInfoDictionaryKey: "FeedMeURL") as? String
-            ?? "https://homeassistant.local/local/feed-me/index.html"
-        return URL(string: s)!
+        #if DEBUG
+        // a launch argument (-FeedMeURL http://mac.local:8080/index.html) points a development build at a served copy
+        if let s = UserDefaults.standard.string(forKey: "FeedMeURL"), let u = URL(string: s) { return u }
+        #endif
+        return AppScheme.home
     }()
-    private var triedCache = false
     private var hasPage = false // a page has loaded at least once; later failures leave it on screen
     private var downloads: [ObjectIdentifier: URL] = [:]
     private var lastExternal: (URL, Date)?
     private let errorView = UIStackView()
+    private var migration: Migration? // the one run allowed at a time; a run that is no longer this one is ignored
 
     override func loadView() {
         let config = WKWebViewConfiguration()
@@ -27,6 +27,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         config.applicationNameForUserAgent = "FeedMeApp/\(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0")"
 
         config.setURLSchemeHandler(ImageStore.shared, forURLScheme: ImageStore.scheme) // pictures saved for offline
+        config.setURLSchemeHandler(AppScheme.shared, forURLScheme: AppScheme.scheme) // the page itself
         let uc = config.userContentController
         uc.addScriptMessageHandler(self, contentWorld: .page, name: "feedme")
         uc.addUserScript(WKUserScript(source: Self.bridgeScript(), injectionTime: .atDocumentStart, forMainFrameOnly: true))
@@ -54,21 +55,87 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         load()
     }
 
-    // Always ask the network for the page first (HA tells browsers to cache /local/ for 31 days, which would pin an
-    // old version); fall back to the cached copy away from home, where homeassistant.local doesn't answer.
-    private func load(fromCache: Bool = false) {
-        triedCache = fromCache
+    // MARK: loading (the bundled page; the first time, after copying the data the HA-loaded app kept)
+
+    private func load() {
         errorView.isHidden = true
-        webView.load(URLRequest(url: home, cachePolicy: fromCache ? .returnCacheDataDontLoad : .reloadIgnoringLocalCacheData, timeoutInterval: fromCache ? 5 : 12))
+        if AppScheme.isApp(home) && Migration.needed { return migrate() }
+        webView.load(URLRequest(url: home, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 12))
     }
 
-    private static func bridgeScript() -> String {
+    private func migrate() {
+        guard migration == nil else { return } // one is running (Try again, or a reload while it runs)
+        let m = Migration(in: view)
+        migration = m
+        Task {
+            do {
+                _ = try await m.run()
+                guard migration === m else { return discarded(m) }
+                migration = nil
+                load()
+            } catch {
+                guard migration === m else { return discarded(m) }
+                migration = nil
+                NSLog("FeedMe migration failed: %@", error.localizedDescription)
+                migrationFailed()
+            }
+        }
+        // it takes about a second; don't leave an empty screen if WebKit never answers
+        var timeout = 60.0
+        #if DEBUG
+        if UserDefaults.standard.double(forKey: "FeedMeMigrationTimeout") > 0 { timeout = UserDefaults.standard.double(forKey: "FeedMeMigrationTimeout") }
+        #endif
+        watch(m, after: timeout, lastChance: false)
+    }
+
+    /// Gives up on a run that takes too long: it is cancelled (never writes or marks done after this) before the
+    /// person can choose to continue without it. One that is already writing into the new origin gets one more period,
+    /// so that the page doesn't start on half-written storage unless WebKit really is stuck.
+    private func watch(_ m: Migration, after seconds: Double, lastChance: Bool) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self] in
+            guard let self, self.migration === m else { return }
+            if m.importing && !lastChance {
+                NSLog("FeedMe migration still writing; waiting once more")
+                return self.watch(m, after: seconds, lastChance: true)
+            }
+            NSLog("FeedMe migration timed out")
+            self.migration = nil
+            m.cancel()
+            self.migrationFailed()
+        }
+    }
+
+    private func discarded(_ m: Migration) {
+        NSLog("FeedMe migration: a run that timed out has ended; it was cancelled, so it wrote nothing more and isn't marked done")
+        #if DEBUG
+        SelfTest.discardedMigrations += 1
+        #endif
+    }
+
+    private func migrationFailed() {
+        showError("Feed Me couldn't move your feeds and settings over to this version. If you continue without them, "
+                  + "it tries again the next time you open the app; your old data stays safe until then.", skip: "Continue without them")
+        #if DEBUG
+        // self-test (-FeedMeMigrationContinue YES): press Continue, as the person would
+        if UserDefaults.standard.bool(forKey: "FeedMeMigrationContinue") {
+            NSLog("SELFTEST pressing Continue without them")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.skipButton.sendActions(for: .primaryActionTriggered) }
+        }
+        #endif
+    }
+
+    static func bridgeScript() -> String {
         let url = Bundle.main.url(forResource: "bridge", withExtension: "js")!
-        let info: [String: Any] = [
-            "caps": ["audio", "fetch", "download", "net", "images"],
+        var info: [String: Any] = [
+            "caps": ["audio", "fetch", "download", "net", "images", "auth"],
+            "ha": HAAuth.shared.haURL ?? NSNull(), // Home Assistant's address, null until it's connected (Auth.swift)
             "bridge": 1,
             "app": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "",
         ]
+        #if DEBUG
+        // another copy of the YouTube player page (site/yt.html), e.g. -ytWrapper http://localhost:8612/yt.html
+        if let s = UserDefaults.standard.string(forKey: "ytWrapper") { info["ytWrapper"] = s }
+        #endif
         let json = String(data: try! JSONSerialization.data(withJSONObject: info), encoding: .utf8)!
         return try! String(contentsOf: url, encoding: .utf8).replacingOccurrences(of: "__INFO__", with: json)
     }
@@ -133,7 +200,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
                 do { replyHandler(try await NativeFetch.fetch(u, timeout: timeout, binary: args["binary"] as? Bool ?? false), nil) }
                 catch { replyHandler(nil, (error as NSError).code == NSURLErrorTimedOut ? "Timed out" : error.localizedDescription) }
             }
-        default: replyHandler(nil, "Unknown method \(method)")
+        default: if !HAAuth.shared.handle(method, args, webView, replyHandler) { replyHandler(nil, "Unknown method \(method)") }
         }
     }
 
@@ -148,13 +215,16 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
 
     // MARK: navigation
 
-    /// Feed Me itself and Home Assistant's sign-in stay in the app; everything else (articles, the hub, YouTube)
-    /// opens in a Safari sheet, as links from the Home Screen web app open in a browser view.
+    /// Only Feed Me itself stays in the app; everything else (articles, the hub, YouTube) opens in a Safari sheet, as
+    /// links from the Home Screen web app open in a browser view. (Home Assistant sign-in is a native sheet.)
+    /// Frames inside the page load whatever they ask for: the YouTube player page (site/yt.html on github.io) and the
+    /// player in it, and embeds in articles. They never see the bridge (`isFeedMe`).
     private func staysInApp(_ url: URL) -> Bool {
+        if AppScheme.isApp(home) { return AppScheme.isApp(url) || url.scheme == "about" }
         guard url.scheme == home.scheme, url.host == home.host, url.port == home.port else { return url.scheme == "about" }
-        var dir = home.deletingLastPathComponent().path // "/local/feed-me" (or "/" for a dev server)
+        var dir = home.deletingLastPathComponent().path // a development copy: its folder ("/" for serve.py)
         if !dir.hasSuffix("/") { dir += "/" }
-        return url.path.hasPrefix(dir) || url.path.hasPrefix("/auth/")
+        return url.path.hasPrefix(dir)
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
@@ -192,14 +262,15 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         errorView.isHidden = true
         #if DEBUG
         SelfTest.pageLoaded(webView)
+        SelfTest.bundleCheck(webView)
         #endif
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
         NSLog("FeedMe load failed: %@", error.localizedDescription)
         if (error as NSError).code == NSURLErrorCancelled { return }
-        if hasPage { return } // e.g. the sign-in page while offline: keep what's on screen
-        if !triedCache { load(fromCache: true) } else { showError(error) }
+        if hasPage { return } // keep what's on screen
+        showError("Feed Me couldn't open.")
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse, decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
@@ -232,24 +303,29 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-        hasPage = false // nothing on screen now: let a failed reload fall back to the cached page
+        hasPage = false // nothing on screen now
         load()
     }
 
-    // MARK: no page at all (first launch away from home)
+    // MARK: no page at all
+
+    private let errorLabel = UILabel()
+    private lazy var skipButton = UIButton(configuration: .bordered(), primaryAction: UIAction(title: "Continue") { [weak self] _ in
+        Migration.skipForNow() // for this launch only; the old data stays where it is, and the next launch tries again
+        self?.load()
+    })
 
     private func setUpErrorView() {
-        let label = UILabel()
-        label.text = "Feed Me couldn't reach Home Assistant.\nConnect to your home Wi-Fi and try again."
-        label.numberOfLines = 0
-        label.textAlignment = .center
-        label.textColor = .secondaryLabel
+        errorLabel.numberOfLines = 0
+        errorLabel.textAlignment = .center
+        errorLabel.textColor = .secondaryLabel
         let button = UIButton(configuration: .borderedProminent(), primaryAction: UIAction(title: "Try again") { [weak self] _ in self?.load() })
         errorView.axis = .vertical
         errorView.spacing = 16
         errorView.alignment = .center
-        errorView.addArrangedSubview(label)
+        errorView.addArrangedSubview(errorLabel)
         errorView.addArrangedSubview(button)
+        errorView.addArrangedSubview(skipButton)
         errorView.isHidden = true
         errorView.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(errorView)
@@ -260,7 +336,10 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         ])
     }
 
-    private func showError(_ error: Error) {
+    private func showError(_ message: String, skip: String? = nil) {
+        errorLabel.text = message
+        skipButton.configuration?.title = skip
+        skipButton.isHidden = skip == nil
         errorView.isHidden = false
     }
 }

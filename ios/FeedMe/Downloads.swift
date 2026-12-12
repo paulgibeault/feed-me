@@ -29,6 +29,7 @@ final class Downloads: NSObject {
     }()
     private var progress: [String: Double] = [:]  // key → 0…1 while downloading
     private var cancelled: Set<String> = []       // a finish that races a cancel is thrown away
+    private var upgraded: Set<String> = []        // asked for over https in place of an http address
     private var lastSent: [String: Date] = [:]
     private var index: [String: [Double]] {
         get { UserDefaults.standard.dictionary(forKey: Self.indexKey) as? [String: [Double]] ?? [:] }
@@ -143,8 +144,10 @@ final class Downloads: NSObject {
             if index[key] == nil { index[key] = [Date().timeIntervalSince1970 * 1000, Double((try? f.resourceValues(forKeys: [.fileSizeKey]).fileSize).flatMap { $0 } ?? 0)] }
             return send(key, "done", p: 1)
         }
-        guard localFile(for: key) == nil, progress[key] == nil, let u = URL(string: url), u.scheme?.hasPrefix("http") == true else { return }
+        guard localFile(for: key) == nil, progress[key] == nil, let original = URL(string: url), original.scheme?.hasPrefix("http") == true else { return }
         cancelled.remove(key)
+        let u = original.upgradedToHTTPS // no plain http to the internet (HTTPS.swift)
+        if u != original { upgraded.insert(key) } else { upgraded.remove(key) }
         var req = URLRequest(url: u)
         req.allowsCellularAccess = !wifiOnly
         req.allowsExpensiveNetworkAccess = !wifiOnly
@@ -253,7 +256,8 @@ extension Downloads: URLSessionDownloadDelegate {
         let wasCancel = (error as NSError).code == NSURLErrorCancelled
         MainActor.assumeIsolated {
             progress[key] = nil
-            if cancelled.remove(key) == nil, !wasCancel { send(key, "error", error: error.localizedDescription) }
+            let message = HTTPSOnly.message(for: error, upgraded: upgraded.remove(key) != nil) ?? error.localizedDescription
+            if cancelled.remove(key) == nil, !wasCancel { send(key, "error", error: message) }
         }
     }
 

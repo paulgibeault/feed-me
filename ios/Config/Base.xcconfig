@@ -1,0 +1,17 @@
+// Signing, identity and version for the FeedMe target (Debug and Release).
+// To sign a fork with your own team or bundle ID, copy Local.example.xcconfig to Local.xcconfig
+// (git-ignored) and change it there; it is read last, so it wins.
+
+DEVELOPMENT_TEAM = WM4T3HKW3U
+PRODUCT_BUNDLE_IDENTIFIER = dev.garage.feedme
+CODE_SIGN_STYLE = Automatic
+
+// The version people see. Raise it for each App Store release.
+MARKETING_VERSION = 1.0
+// The build number. scripts/testflight.sh passes a unique one (YYYYMMDDHHMM) at archive time.
+CURRENT_PROJECT_VERSION = 1
+
+// Export compliance: the app uses only Apple's HTTPS/TLS (exempt), so App Store Connect asks no questions.
+INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO
+
+#include? "Local.xcconfig"

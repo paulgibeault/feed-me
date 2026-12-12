@@ -8,6 +8,7 @@
 
 /* Begin PBXFileReference section */
 		FE0000000000000000000001 /* FeedMe.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = FeedMe.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		FE0000000000000000000010 /* Base.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Base.xcconfig; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -33,8 +34,17 @@
 			isa = PBXGroup;
 			children = (
 				FE0000000000000000000002 /* FeedMe */,
+				FE0000000000000000000011 /* Config */,
 				FE0000000000000000000005 /* Products */,
 			);
+			sourceTree = "<group>";
+		};
+		FE0000000000000000000011 /* Config */ = {
+			isa = PBXGroup;
+			children = (
+				FE0000000000000000000010 /* Base.xcconfig */,
+			);
+			path = Config;
 			sourceTree = "<group>";
 		};
 		FE0000000000000000000005 /* Products */ = {
@@ -55,6 +65,7 @@
 				FE0000000000000000000007 /* Sources */,
 				FE0000000000000000000003 /* Frameworks */,
 				FE0000000000000000000008 /* Resources */,
+				FE0000000000000000000012 /* Bundle web page */,
 			);
 			buildRules = (
 			);
@@ -111,6 +122,42 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		FE0000000000000000000012 /* Bundle web page */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+				"$(SRCROOT)/../index.html",
+				"$(SRCROOT)/../manifest.webmanifest",
+				"$(SRCROOT)/../icon.svg",
+				"$(SRCROOT)/../icon-180.png",
+				"$(SRCROOT)/../icon-192.png",
+				"$(SRCROOT)/../icon-512.png",
+				"$(SRCROOT)/../icon-maskable-512.png",
+				"$(SRCROOT)/scripts/bundle-web.sh",
+			);
+			name = "Bundle web page";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/web/index.html",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/web/manifest.webmanifest",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/web/icon.svg",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/web/icon-180.png",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/web/icon-192.png",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/web/icon-512.png",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/web/icon-maskable-512.png",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/bash;
+			shellScript = "\"$SRCROOT/scripts/bundle-web.sh\"\n";
+		};
+/* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		FE0000000000000000000007 /* Sources */ = {
@@ -169,15 +216,13 @@
 		};
 		FE000000000000000000000E /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = FE0000000000000000000010 /* Base.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = WM4T3HKW3U;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Feed Me";
-				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Feed Me loads your feeds and sign-in from Home Assistant on your home network.";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Feed Me connects to your Home Assistant on your home network, if you set one up, to sync your subscriptions.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
@@ -185,8 +230,6 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.1;
-				PRODUCT_BUNDLE_IDENTIFIER = dev.garage.feedme;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = 1;
@@ -195,15 +238,13 @@
 		};
 		FE000000000000000000000F /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = FE0000000000000000000010 /* Base.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = WM4T3HKW3U;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Feed Me";
-				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Feed Me loads your feeds and sign-in from Home Assistant on your home network.";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Feed Me connects to your Home Assistant on your home network, if you set one up, to sync your subscriptions.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
@@ -211,8 +252,6 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.1;
-				PRODUCT_BUNDLE_IDENTIFIER = dev.garage.feedme;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = 1;

@@ -1,0 +1,132 @@
+#!/bin/bash
+# Archive Feed Me (Release) and upload it to App Store Connect for TestFlight.
+# Needs the paid Apple Developer Program and an app record for the bundle ID: see docs/app-store.md.
+#
+# Usage: ios/scripts/testflight.sh [--export-only] [--build N]
+#   --export-only  archive and export an .ipa locally, no upload (a check that signing works)
+#   --build N      build number (default: the time now, YYYYMMDDHHMM, so every upload is unique)
+#
+# Signs in with an App Store Connect API key when these are set (all three), otherwise with the
+# account signed in to Xcode (Settings → Accounts):
+#   ASC_KEY_ID      the key's ID, e.g. 2X9R4HXF34
+#   ASC_ISSUER_ID   the issuer ID shown above the keys list
+#   ASC_KEY_PATH    path to the downloaded AuthKey_<id>.p8
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+MODE=upload
+BUILD=$(date +%Y%m%d%H%M)
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --export-only|--dry-run) MODE=export ;;
+    --build) BUILD=${2:?--build needs a number}; shift ;;
+    -h|--help) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) echo "Unknown option: $1 (try --help)" >&2; exit 2 ;;
+  esac
+  shift
+done
+
+die() { printf '\nError: %s\n' "$1" >&2; shift; for l in "$@"; do printf '  %s\n' "$l" >&2; done; exit 1; }
+
+# --- preflight -------------------------------------------------------------------------------------
+command -v xcodebuild >/dev/null || die "xcodebuild not found." "Install Xcode, then: sudo xcode-select -s /Applications/Xcode.app"
+[[ "$BUILD" =~ ^[0-9]+$ ]] || die "The build number must be digits only (got '$BUILD')."
+
+AUTH=()
+if [ -n "${ASC_KEY_ID:-}${ASC_ISSUER_ID:-}${ASC_KEY_PATH:-}" ]; then
+  [ -n "${ASC_KEY_ID:-}" ] && [ -n "${ASC_ISSUER_ID:-}" ] && [ -n "${ASC_KEY_PATH:-}" ] ||
+    die "Set all three of ASC_KEY_ID, ASC_ISSUER_ID and ASC_KEY_PATH, or none of them."
+  [ -f "$ASC_KEY_PATH" ] || die "API key file not found: $ASC_KEY_PATH"
+  AUTH=(-authenticationKeyPath "$ASC_KEY_PATH" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID")
+  AUTH_DESC="App Store Connect API key $ASC_KEY_ID"
+else
+  AUTH_DESC="the Apple ID signed in to Xcode"
+fi
+
+SETTINGS=$(xcodebuild -project FeedMe.xcodeproj -scheme FeedMe -configuration Release \
+  -destination generic/platform=iOS -showBuildSettings 2>/dev/null)
+setting() { awk -v k="$1" '$1 == k && $2 == "=" { sub(/^[^=]*= /, ""); print; exit }' <<<"$SETTINGS"; }
+TEAM=$(setting DEVELOPMENT_TEAM)
+BUNDLE=$(setting PRODUCT_BUNDLE_IDENTIFIER)
+VERSION=$(setting MARKETING_VERSION)
+[ -n "$TEAM" ] || die "No DEVELOPMENT_TEAM in the build settings." "Set it in ios/Config/Base.xcconfig (or Local.xcconfig)."
+
+# Xcode records which of the signed-in teams are free personal teams. Those can't use App Store Connect.
+FREE=$(defaults read com.apple.dt.Xcode IDEProvisioningTeamByIdentifier 2>/dev/null |
+  awk -v t="$TEAM" '/isFreeProvisioningTeam/ { f = ($3 ~ /^1/) } /teamID/ { gsub(/[ ";]/, "", $3); if ($3 == t) { print f; exit } }')
+if [ "$FREE" = 1 ]; then
+  FREE_MSG=("Team $TEAM is a free personal team (Xcode → Settings → Accounts). Free teams can't create"
+    "App Store Connect apps, distribution certificates or TestFlight builds."
+    "1. Enroll in the Apple Developer Program as an individual: https://developer.apple.com/programs/enroll/"
+    "2. Put the new paid team's ID in ios/Config/Base.xcconfig (DEVELOPMENT_TEAM); it differs from the personal team $TEAM."
+    "3. Follow docs/app-store.md (app record, API key), then run this again."
+    "Until then, ios/scripts/install-device.sh installs on a paired iPhone (expires after 7 days).")
+  [ "$MODE" = upload ] && die "${FREE_MSG[@]}"
+  printf 'Warning: %s\n  %s\n  %s\n' "${FREE_MSG[0]}" "${FREE_MSG[1]}" \
+    "The archive should work; the App Store export is expected to fail. Continuing (--export-only)." >&2
+fi
+
+if [ -z "$FREE" ] && [ ${#AUTH[@]} -eq 0 ]; then
+  echo "Warning: team $TEAM isn't among the teams signed in to Xcode; signing may fail (Xcode → Settings → Accounts)." >&2
+fi
+if [ -n "$(git status --porcelain 2>/dev/null)" ]; then
+  echo "Warning: the checkout has uncommitted changes; they go into this build." >&2
+fi
+
+OUT=build/testflight/$BUILD
+ARCHIVE=$OUT/FeedMe.xcarchive
+OPTS=$OUT/ExportOptions.plist
+rm -rf "$OUT"; mkdir -p "$OUT"
+cp scripts/ExportOptions.plist "$OPTS"
+plutil -replace teamID -string "$TEAM" "$OPTS"
+[ "$MODE" = export ] && plutil -replace destination -string export "$OPTS"
+
+echo "Feed Me $VERSION ($BUILD), $BUNDLE, team $TEAM, signing in with $AUTH_DESC"
+echo "Commit: $(git rev-parse --short HEAD 2>/dev/null || echo unknown)"
+
+# --- archive ---------------------------------------------------------------------------------------
+echo "Archiving → ios/$ARCHIVE"
+xcodebuild -project FeedMe.xcodeproj -scheme FeedMe -configuration Release -destination generic/platform=iOS \
+  -archivePath "$ARCHIVE" -derivedDataPath build/testflight/dd -allowProvisioningUpdates ${AUTH[@]+"${AUTH[@]}"} \
+  CURRENT_PROJECT_VERSION="$BUILD" archive -quiet ||
+  die "Archive failed (see the xcodebuild output above)." \
+    "Signing errors usually mean the team in ios/Config/Base.xcconfig isn't signed in to Xcode, or the" \
+    "bundle ID $BUNDLE isn't registered to that team yet (docs/app-store.md, step 2)."
+
+# --- export / upload -------------------------------------------------------------------------------
+if [ "$MODE" = export ]; then echo "Exporting for App Store Connect → ios/$OUT (no upload)"
+else echo "Exporting and uploading to App Store Connect"; fi
+set +e
+xcodebuild -exportArchive -archivePath "$ARCHIVE" -exportPath "$OUT" -exportOptionsPlist "$OPTS" \
+  -allowProvisioningUpdates ${AUTH[@]+"${AUTH[@]}"} 2>&1 | tee "$OUT/export.log"
+RC=${PIPESTATUS[0]}
+set -e
+if [ "$RC" -ne 0 ]; then
+  if [ "$FREE" = 1 ]; then
+    die "Export failed, as expected for a free personal team: App Store export needs an Apple Distribution" \
+      "certificate and an App Store profile, which only the paid Developer Program provides." \
+      "The archive itself is fine: ios/$ARCHIVE" "${FREE_MSG[@]:2}" "Full log: ios/$OUT/export.log"
+  fi
+  die "Export failed. Full log: ios/$OUT/export.log" \
+    "Common causes: no app record in App Store Connect for $BUNDLE; build $BUILD already uploaded" \
+    "(use a new --build); the API key lacks the App Manager or Admin role; agreements pending in App Store Connect."
+fi
+
+if [ "$MODE" = export ]; then
+  echo
+  echo "Exported ios/$OUT/FeedMe.ipa (build $BUILD). Nothing was uploaded."
+  echo "Run without --export-only to upload."
+  exit 0
+fi
+
+cat <<EOF
+
+Uploaded Feed Me $VERSION build $BUILD.
+Next:
+  1. App Store Connect → Apps → Feed Me → TestFlight. The build shows "Processing" for 5 to 30 minutes;
+     you get an email when it's ready.
+  2. Internal testers in the group see it automatically (turn on automatic distribution for the group
+     once, or add the build to the group by hand).
+  3. On each phone, the TestFlight app → Feed Me → Install / Update.
+  This build stops opening after 90 days: upload a new one well before then (docs/app-store.md).
+EOF

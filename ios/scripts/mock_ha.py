@@ -1,0 +1,277 @@
+#!/usr/bin/env python3
+"""A tiny stand-in for Home Assistant's auth and WebSocket APIs, for the app's sign-in self-test (authtest-sim.sh).
+
+Serves, on plain http:
+  GET  /auth/providers             what the app checks before connecting
+  GET  /auth/authorize             no sign-in form: checks the client_id page declares the redirect (as HA's indieauth.py
+                                   does: first 10 kB, <link rel="redirect_uri">), then redirects to it with a code. If it
+                                   doesn't, the page stays open saying "Invalid redirect URI" (real HA shows its login
+                                   form and says so after the password), so the sheet ends only when it is cancelled
+  POST /auth/login_flow            as in HA: checks only the client_id's form, never the redirect (that comes after the
+                                   password), so it answers every candidate with the same login form
+  DELETE /auth/login_flow/<id>     "Flow aborted"
+  GET  /local/feed-me/             HA's own copy of Feed Me (deploy-ha.sh): declares the feedme:// redirect
+  POST /auth/token                 authorization_code (with PKCE) and refresh_token grants; refresh needs the token's
+                                   own client_id, as in HA
+  POST /auth/revoke
+  GET  /api/websocket              auth, auth/current_user, frontend/get|set_user_data, get|set_system_data,
+                                   todo/item/list, call_service
+  POST /api/config/config_entries/flow[/<id>]   bearer-checked REST (the Home feed's list set-up)
+  GET  /mock/state                 what happened, for the test to check
+  GET  /mock/config?offline=1|0    offline=1: like an HA firewalled from the internet, it can't fetch any client_id page
+                                   but its own (/local/feed-me/); clears the log
+
+Usage: mock_ha.py PORT [--expires-in SECONDS]
+A refresh token "legacy-rt" exists from the start, issued to client_id http://127.0.0.1:PORT/ (the web app's own
+sign-in, as the migration copies it over).
+"""
+import base64, hashlib, json, secrets, struct, sys, threading, time, urllib.request
+from html.parser import HTMLParser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlencode, urlparse
+
+PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8323
+EXPIRES = int(sys.argv[sys.argv.index('--expires-in') + 1]) if '--expires-in' in sys.argv else 1800
+ME = f'http://127.0.0.1:{PORT}'
+lock = threading.Lock()
+S = {
+    'log': [],
+    'codes': {},  # code -> {client_id, challenge}
+    'refresh': {'legacy-rt': {'client_id': ME + '/', 'revoked': False}},
+    'access': {},  # token -> expiry
+    'user_data': {'feed_me': {'v': 1, 'at': 1, 'gone': {}, 'stars': {}, 'feeds': [
+        {'id': 'mockfeed', 'url': ME + '/feed.xml', 'title': 'Mock HA feed', 'folder': '', 'siteUrl': '', 'at': 1}]}},
+    'system_data': {},
+    'todo': False,
+    'offline': False,
+    'flows': set(),
+}
+
+
+def log(*a):
+    with lock:
+        S['log'].append(' '.join(str(x) for x in a))
+
+
+class Links(HTMLParser):
+    def __init__(self):
+        super().__init__(); self.found = []
+
+    def handle_starttag(self, tag, attrs):
+        d = dict(attrs)
+        if tag == 'link' and d.get('rel') == 'redirect_uri' and d.get('href'):
+            self.found.append(d['href'])
+
+
+def redirect_ok(client_id, redirect_uri):
+    c, r = urlparse(client_id), urlparse(redirect_uri)
+    if c.scheme == r.scheme and c.netloc == r.netloc:
+        return True
+    if S['offline'] and not client_id.startswith(ME + '/'):
+        log('client_id fetch failed (offline)', client_id)
+        return False
+    try:
+        with urllib.request.urlopen(client_id, timeout=5) as resp:
+            body = resp.read(10240)
+    except Exception as e:
+        log('client_id fetch failed', client_id, e)
+        return False
+    p = Links(); p.feed(body.decode(errors='replace'))
+    return redirect_uri in p.found
+
+
+def new_access():
+    t = 'at-' + secrets.token_urlsafe(12)
+    S['access'][t] = time.time() + EXPIRES
+    return t
+
+
+def valid(token):
+    return S['access'].get(token, 0) > time.time()
+
+
+class H(BaseHTTPRequestHandler):
+    protocol_version = 'HTTP/1.1'
+
+    def log_message(self, *a):
+        pass
+
+    def send(self, code, body=b'', ctype='application/json', headers=()):
+        if not isinstance(body, bytes):
+            body = json.dumps(body).encode()
+        self.send_response(code)
+        self.send_header('Content-Type', ctype)
+        self.send_header('Content-Length', str(len(body)))
+        for k, v in headers:
+            self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def form(self):
+        n = int(self.headers.get('Content-Length') or 0)
+        raw = self.rfile.read(n).decode()
+        return raw, {k: v[0] for k, v in parse_qs(raw).items()}
+
+    def bearer(self):
+        a = self.headers.get('Authorization', '')
+        return a[7:] if a.startswith('Bearer ') else ''
+
+    def do_GET(self):
+        u = urlparse(self.path)
+        q = {k: v[0] for k, v in parse_qs(u.query).items()}
+        if u.path == '/auth/providers':
+            return self.send(200, {'providers': [{'name': 'Home Assistant Local', 'id': None, 'type': 'homeassistant'}]})
+        if u.path == '/auth/authorize':
+            cid, ru = q.get('client_id', ''), q.get('redirect_uri', '')
+            if not redirect_ok(cid, ru):
+                log('authorize refused', cid, ru)
+                return self.send(200, b'<!doctype html><title>Home Assistant</title><p>Invalid redirect URI</p>', 'text/html')
+            code = secrets.token_urlsafe(8)
+            S['codes'][code] = {'client_id': cid, 'challenge': q.get('code_challenge')}
+            log('authorize', cid, ru, 'pkce' if q.get('code_challenge') else 'no-pkce')
+            return self.send(302, b'', 'text/plain', [('Location', ru + '?' + urlencode({'code': code, 'state': q.get('state', '')}))])
+        if u.path == '/api/websocket' and self.headers.get('Upgrade', '').lower() == 'websocket':
+            return self.websocket()
+        if u.path == '/local/feed-me/':
+            return self.send(200, b'<!doctype html><html><head><title>Feed Me</title>'
+                             b'<link rel="redirect_uri" href="feedme://auth-callback"></head><body></body></html>', 'text/html')
+        if u.path == '/mock/config':
+            with lock:
+                if 'offline' in q: S['offline'] = q['offline'] == '1'
+                S['log'] = []
+            return self.send(200, {'offline': S['offline']})
+        if u.path == '/mock/state':
+            with lock:
+                return self.send(200, {'log': S['log'], 'user_data': S['user_data'],
+                                       'revoked': [k for k, v in S['refresh'].items() if v['revoked']]})
+        if u.path == '/feed.xml':
+            return self.send(200, b'<?xml version="1.0"?><rss version="2.0"><channel><title>Mock HA feed</title>'
+                             b'<item><title>Hello from the mock</title><link>http://example.com/1</link><guid>m1</guid></item></channel></rss>',
+                             'application/rss+xml')
+        self.send(404, {'message': 'Not found'})
+
+    def do_POST(self):
+        u = urlparse(self.path)
+        if u.path == '/auth/token':
+            _, f = self.form()
+            g = f.get('grant_type')
+            if g == 'authorization_code':
+                e = S['codes'].pop(f.get('code', ''), None)
+                if not e or e['client_id'] != f.get('client_id'):
+                    log('token code refused'); return self.send(400, {'error': 'invalid_request'})
+                if e['challenge']:
+                    v = f.get('code_verifier', '')
+                    if base64.urlsafe_b64encode(hashlib.sha256(v.encode()).digest()).rstrip(b'=').decode() != e['challenge']:
+                        log('token pkce refused'); return self.send(400, {'error': 'invalid_grant', 'error_description': 'Invalid code verifier'})
+                rt = 'rt-' + secrets.token_urlsafe(12)
+                S['refresh'][rt] = {'client_id': e['client_id'], 'revoked': False}
+                log('token code', e['client_id'], 'pkce-ok' if e['challenge'] else 'no-pkce')
+                return self.send(200, {'access_token': new_access(), 'refresh_token': rt, 'expires_in': EXPIRES, 'token_type': 'Bearer'})
+            if g == 'refresh_token':
+                r = S['refresh'].get(f.get('refresh_token', ''))
+                if not r or r['revoked']:
+                    log('token refresh refused (unknown or revoked)'); return self.send(400, {'error': 'invalid_grant'})
+                if r['client_id'] != f.get('client_id'):
+                    log('token refresh refused: client_id', f.get('client_id'), '!=', r['client_id']); return self.send(400, {'error': 'invalid_request'})
+                log('token refresh', f.get('client_id'))
+                return self.send(200, {'access_token': new_access(), 'expires_in': EXPIRES, 'token_type': 'Bearer'})
+            return self.send(400, {'error': 'unsupported_grant_type'})
+        if u.path == '/auth/login_flow':
+            n = int(self.headers.get('Content-Length') or 0)
+            d = json.loads(self.rfile.read(n) or b'{}')
+            if not urlparse(d.get('client_id', '')).scheme.startswith('http'):
+                return self.send(400, {'message': 'Invalid client id'})
+            fid = secrets.token_hex(16); S['flows'].add(fid)
+            log('login_flow', d.get('client_id'))
+            return self.send(200, {'type': 'form', 'flow_id': fid, 'handler': d.get('handler'), 'step_id': 'init', 'errors': {},
+                                   'data_schema': [{'type': 'string', 'name': 'username', 'required': True},
+                                                   {'type': 'string', 'name': 'password', 'required': True}]})
+        if u.path == '/auth/revoke':
+            _, f = self.form()
+            r = S['refresh'].get(f.get('token', ''))
+            if r: r['revoked'] = True
+            log('revoke', f.get('token', '')[:9])
+            return self.send(200, b'', 'text/plain')
+        if u.path.startswith('/api/'):
+            n = int(self.headers.get('Content-Length') or 0)
+            body = json.loads(self.rfile.read(n) or b'null')
+            if not valid(self.bearer()):
+                log('api 401', u.path); return self.send(401, {'message': 'Unauthorized'})
+            log('api', u.path, json.dumps(body))
+            if u.path == '/api/config/config_entries/flow':
+                return self.send(200, {'flow_id': 'f1', 'type': 'form'})
+            if u.path == '/api/config/config_entries/flow/f1':
+                S['todo'] = True
+                return self.send(200, {'type': 'create_entry'})
+        self.send(404, {'message': 'Not found'})
+
+    def do_DELETE(self):
+        u = urlparse(self.path)
+        if u.path.startswith('/auth/login_flow/'):
+            fid = u.path.rsplit('/', 1)[1]
+            if fid in S['flows']:
+                S['flows'].discard(fid); return self.send(200, {'message': 'Flow aborted'})
+            return self.send(404, {'message': 'Invalid flow specified'})
+        self.send(404, {'message': 'Not found'})
+
+    # --- WebSocket (text frames only) ---
+    def websocket(self):
+        key = self.headers['Sec-WebSocket-Key']
+        acc = base64.b64encode(hashlib.sha1((key + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').encode()).digest()).decode()
+        self.send_response(101)
+        self.send_header('Upgrade', 'websocket'); self.send_header('Connection', 'Upgrade')
+        self.send_header('Sec-WebSocket-Accept', acc)
+        self.end_headers()
+        self.close_connection = True
+        log('ws open, origin', self.headers.get('Origin'))
+        self.ws_send({'type': 'auth_required', 'ha_version': 'mock'})
+        authed = False
+        while True:
+            m = self.ws_recv()
+            if m is None:
+                return
+            if not authed:
+                if m.get('type') == 'auth' and valid(m.get('access_token', '')):
+                    authed = True; self.ws_send({'type': 'auth_ok', 'ha_version': 'mock'})
+                else:
+                    log('ws auth_invalid'); self.ws_send({'type': 'auth_invalid', 'message': 'Invalid access token'}); return
+                continue
+            t, i = m.get('type'), m.get('id')
+            ok = lambda r=None: self.ws_send({'id': i, 'type': 'result', 'success': True, 'result': r})
+            log('ws', t, m.get('key', ''))
+            with lock:
+                if t == 'auth/current_user': ok({'id': 'u1', 'name': 'Test Person', 'is_admin': True})
+                elif t == 'frontend/get_user_data': ok({'value': S['user_data'].get(m.get('key'))})
+                elif t == 'frontend/set_user_data': S['user_data'][m.get('key')] = m.get('value'); ok()
+                elif t == 'frontend/get_system_data': ok({'value': S['system_data'].get(m.get('key'))})
+                elif t == 'frontend/set_system_data': S['system_data'][m.get('key')] = m.get('value'); ok()
+                elif t == 'todo/item/list':
+                    if S['todo']: ok({'items': []})
+                    else: self.ws_send({'id': i, 'type': 'result', 'success': False, 'error': {'code': 'not_found', 'message': 'Entity not found'}})
+                elif t == 'call_service': ok({})
+                else: self.ws_send({'id': i, 'type': 'result', 'success': False, 'error': {'code': 'unknown_command', 'message': 'Unknown command'}})
+
+    def ws_recv(self):
+        try:
+            h = self.rfile.read(2)
+            if len(h) < 2: return None
+            op, n = h[0] & 0x0f, h[1] & 0x7f
+            if n == 126: n = struct.unpack('>H', self.rfile.read(2))[0]
+            elif n == 127: n = struct.unpack('>Q', self.rfile.read(8))[0]
+            mask = self.rfile.read(4) if h[1] & 0x80 else b'\0\0\0\0'
+            data = bytes(b ^ mask[j % 4] for j, b in enumerate(self.rfile.read(n)))
+            if op == 8: return None
+            if op != 1: return {}
+            return json.loads(data)
+        except (OSError, ValueError):
+            return None
+
+    def ws_send(self, obj):
+        d = json.dumps(obj).encode()
+        h = bytes([0x81]) + (bytes([len(d)]) if len(d) < 126 else bytes([126]) + struct.pack('>H', len(d)) if len(d) < 65536 else bytes([127]) + struct.pack('>Q', len(d)))
+        self.wfile.write(h + d); self.wfile.flush()
+
+
+if __name__ == '__main__':
+    ThreadingHTTPServer.daemon_threads = True
+    ThreadingHTTPServer(('127.0.0.1', PORT), H).serve_forever()
