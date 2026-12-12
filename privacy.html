@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Feed Me: privacy policy</title>
+<meta name="description" content="Feed Me's privacy policy: no accounts, no analytics, no tracking.">
+<meta name="theme-color" content="#fbfaf7">
+<style>
+:root{--bg:#fbfaf7;--bg2:#f4f2ed;--text:#1c1b19;--muted:#6f6b63;--border:#e6e2d9;--accent:#c4471c;
+  --ui:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,"Helvetica Neue",sans-serif;
+  --serif:"Iowan Old Style","Charter","Sitka Text",Cambria,Georgia,serif;color-scheme:light dark}
+@media (prefers-color-scheme:dark){:root{--bg:#141416;--bg2:#1a1a1d;--text:#e8e6e3;--muted:#a19d97;--border:#2b2b30;--accent:#f0875a}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:17px/1.6 var(--serif)}
+main{max-width:40rem;margin:0 auto;padding:2.5rem 1.25rem 4rem}
+header{display:flex;align-items:center;gap:14px;margin-bottom:1.5rem}
+header svg{width:56px;height:56px;flex:none}
+h1,h2,nav,footer,.lede{font-family:var(--ui)}
+h1{font-size:1.9rem;line-height:1.15;margin:0}
+h2{font-size:1.15rem;margin:2.2em 0 .4em}
+.lede{color:var(--muted);font-size:1rem;margin:.2em 0 0}
+a{color:var(--accent)}
+a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+nav{display:flex;gap:1.2rem;font-size:.95rem;margin-bottom:2rem}
+ul{padding-left:1.2em}
+li{margin:.3em 0}
+footer{margin-top:3rem;padding-top:1rem;border-top:1px solid var(--border);color:var(--muted);font-size:.85rem}
+</style>
+</head>
+<body>
+<main>
+<header><svg aria-hidden="true" viewBox="0 0 512 512"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e2672f"/><stop offset="1" stop-color="#b23a14"/></linearGradient></defs><rect width="512" height="512" rx="112" fill="url(#g)"/><g fill="none" stroke="#fff6ea" stroke-width="44" stroke-linecap="round"><path d="M150 250a112 112 0 0 1 112 112"/><path d="M150 150a212 212 0 0 1 212 212"/></g><circle cx="166" cy="346" r="32" fill="#fff6ea"/></svg><div><h1>Privacy policy</h1><p class="lede">Feed Me for iPhone and the web</p></div></header>
+<nav aria-label="Site"><a href="./">Support</a><a href="privacy.html">Privacy</a></nav>
+<p><strong>In short: Feed Me collects nothing about you.</strong> There are no accounts with us, no analytics,
+no advertising and no tracking. We never see what you read or listen to.</p>
+
+<h2>What stays on your iPhone</h2>
+<p>Your subscriptions, articles, read and starred items, podcast positions, downloaded episodes and saved
+pictures are stored on your device, inside the app. Deleting the app deletes them.</p>
+
+<h2>Optional Home Assistant sync</h2>
+<p>If you sign in to your own Home Assistant, the app keeps your subscriptions and stars there so your devices
+stay in step. That server belongs to you or your household; we have no access to it. Your sign-in is kept in
+the iPhone's Keychain.</p>
+
+<h2>Who the app talks to</h2>
+<ul>
+<li><strong>Publishers.</strong> Feeds, articles, pictures and podcast episodes are fetched directly from the
+sites that publish them, the same way a web browser would. Those sites see a normal request from your device
+and their own privacy policies apply.</li>
+<li><strong>YouTube.</strong> If you play a YouTube video in the app, it is embedded from
+youtube-nocookie.com, Google's privacy-enhanced mode.</li>
+<li><strong>Site icons.</strong> The small icon beside each feed is loaded from Google's favicon service,
+which receives the site's domain name (for example, npr.org) and nothing else from the app.</li>
+<li><strong>Feed fallback.</strong> If a feed can't be read directly, the app retries through your own Home
+Assistant (if you use it) and, as a last resort, through the public rss2json.com service, which receives the
+feed's address. You can remove these in Settings → CORS proxies.</li>
+<li><strong>Your Home Assistant</strong>, only if you sign in.</li>
+</ul>
+<p>Nothing is sent to the developer.</p>
+
+<h2>Children</h2>
+<p>Feed Me does not collect personal information from anyone, including children.</p>
+
+<h2>Changes and contact</h2>
+<p>If this policy changes, the new version will be posted on this page with a new date. Questions:
+<a href="https://github.com/paulgibeault/feed-me/issues">open an issue on GitHub</a>.</p>
+<p>Last updated: December 2026.</p>
+
+<footer>Feed Me is a personal project by Paul Gibeault. <a href="https://github.com/paulgibeault/feed-me">Source on GitHub</a>.</footer>
+</main>
+</body>
+</html>
