@@ -156,7 +156,7 @@ Run these from the repo root on the commit you'll submit. Each prints a clear pa
 | `ios/scripts/authtest-sim.sh "iPhone 16 Pro Max"` | `SELFTEST-AUTH done`, `client_id checks: all passed` |
 | `ios/scripts/uitest-sim.sh "iPhone 16 Pro Max"` | the `UITEST` lines and exit 0: Xcode's accessibility audit passes on every screen, at the default and the largest text size |
 | `CHECKS=1 ios/scripts/tour-sim.sh "iPhone 16 Pro Max"` | a `SELFTEST appcheck {…}` line with `"ytBar":true`, `"viaWithRss2json":"app"`, `"rss2jsonInPage":false`, `"haStarterTopics":true` and the Substack profile refused; then look at the screenshots it lists |
-| `ios/scripts/check-release.sh` | `release checks: all passed`: the Release build has no Debug-only code and none of the screenshots' demo content, ATS has no internet exception, `ITSAppUsesNonExemptEncryption = NO`, both extensions embedded, every privacy manifest says no tracking and no data collected |
+| `ios/scripts/check-release.sh` | `release checks: all passed`, built with the settings in `Base.xcconfig` (no command-line override): `FEEDME_EXTENSIONS = YES` and both extensions embedded; no Debug-only code (each marker it looks for is first found in a Debug build) and none of the screenshots' demo content; ATS has no internet exception; `ITSAppUsesNonExemptEncryption = NO`; every privacy manifest says no tracking and no data collected. Before enrolling it fails on the extensions, as it should |
 | `node scripts/check-starter-feeds.mjs` | every first-launch topic feed answers, parses, has a recent item and https episodes |
 | `python3 scripts/check-site.py` | `site checks: all passed` (tags balanced, links and anchors resolve, the `redirect_uri` link near the top, no email address) |
 | `python3 scripts/check-listing.py` | `listing checks: all passed`, with each field's length against its limit (section 4) |
@@ -170,7 +170,9 @@ Run these from the repo root on the commit you'll submit. Each prints a clear pa
    `FEEDME_EXTENSIONS = YES` (Part 1, step 1). Run `ios/scripts/install-device.sh` once so automatic signing registers
    the extensions and the App Group; on the phone, check Add Widget → Feed Me and Safari → Share → Feed Me.
    The widgets, the share extension and Siri are what show App Review that Feed Me is more than a web page
-   (guideline 4.2), so **never submit a build without them**. `ios/scripts/check-release.sh` confirms both are in.
+   (guideline 4.2), so **never submit a build without them**. `ios/scripts/check-release.sh` fails unless the
+   xcconfig turns them on and both are embedded, and `ios/scripts/testflight.sh` refuses to upload a build with
+   `FEEDME_EXTENSIONS` not `YES` (`--export-only` still runs, with a warning).
 2. **Version.** `MARKETING_VERSION = 1.0` for the first release. Commit, then run section 1.
 3. **Publish the site** (`site/publish.sh`) and check it with the two `curl` lines. The privacy policy and support
    URLs must work before you submit.
@@ -324,7 +326,7 @@ LISTEN
 • New episodes download automatically, on Wi-Fi only if you like, and played ones are cleaned up for you.
 
 WIDGETS, SIRI AND SHORTCUTS
-• Listening: the episode you're on, with a play and pause button, on the Home Screen or the Lock Screen.
+• Listening: the episode you're on, with a play and pause button on the Home Screen; on the Lock Screen, the episode and its progress.
 • Unread: how many stories are waiting, and the newest headlines.
 • Ask Siri to resume your podcast, play the latest episode or show your unread articles, or use Feed Me's actions in the Shortcuts app.
 
@@ -381,10 +383,10 @@ only by Apple). **Notes**:
 > timer and downloads. Any site can be added with Add (for example, paste npr.org).
 >
 > Native iOS features to try:
-> - Widgets: on the Home Screen, Edit → Add Widget → Feed Me. "Listening" (small, medium, Lock Screen) shows the
->   episode in the player with a play/pause button that works without opening the app; "Unread" (small, medium,
->   large, Lock Screen) shows the count and the newest headlines, each opening its article. Open the app once first
->   so they have data.
+> - Widgets: on the Home Screen, Edit → Add Widget → Feed Me. "Listening" (small, medium) shows the episode in the
+>   player with a play/pause button that works without opening the app; on the Lock Screen it shows the episode and
+>   its progress. "Unread" (small, medium, large, Lock Screen) shows the count and the newest headlines; in the
+>   medium and large sizes each headline opens its article. Open the app once first so they have data.
 > - Siri and Shortcuts: "Resume my podcast in Feed Me", "Play the latest episode in Feed Me", "Pause my podcast in
 >   Feed Me", "Show my unread articles in Feed Me", "Add a feed to Feed Me". The same actions are in the Shortcuts app.
 > - Share sheet: in Safari, open a site (for example a news site's home page) and tap Share → Feed Me. The next time
@@ -428,13 +430,21 @@ Upload in this order (the version page → iPhone 6.9" Display):
 | `02-article.png` | The reading view |
 | `03-player.png` | The full podcast player: chapters, sleep timer, speed, skip |
 | `04-widgets.png` | Listening (medium and small) and Unread (small and large) on a plain wallpaper: the app's real widget views with the data the widgets get, at Home Screen sizes and margins, each with the app's name under it. iOS can't place widgets on the simulator's Home Screen by script, so this is a composite (no app icons or dock) |
-| `05-topics.png` | The first-launch topic picker |
+| `05-topics.png` | The first-launch topic picker: the real topics and defaults (News, Technology, Science and Podcasts ticked), filled with the made-up publications |
 | `06-episode-dark.png` | A podcast episode with show notes and chapter links, dark theme, the mini player |
 | `07-settings-dark.png` | Settings: themes, typeface, text size, offline downloads, dark |
 
 - **Sizes**: the 6.9" set (1320 × 2868) is the one App Store Connect requires; it scales it down for smaller iPhones.
   A 6.5" set (1284 × 2778) is needed only without a 6.9" one, and this Mac has no simulator of that size. No iPad
   set: the app is iPhone only.
+- **Replace the widgets composite with a real Home Screen before submitting** (recommended, by hand, once): after a
+  `store-shots.sh` run the demo app is still installed with its data. Start the demo server again
+  (`python3 ios/scripts/range_serve.py "$TMPDIR/feedme-store/demo" 8595`), open Feed Me in the simulator so the
+  widgets get fresh data, then on the simulator's Home Screen touch and hold → Edit → Add Widget → Feed Me: Listening
+  (medium) and Unread (large), and move other apps' icons to another page. Then
+  `xcrun simctl status_bar "iPhone 16 Pro Max" override --time 9:41 --batteryState discharging --batteryLevel 100 --cellularBars 4 --wifiBars 3`,
+  `xcrun simctl io "iPhone 16 Pro Max" screenshot ios/build/store-shots/6.9in/04-widgets.png`, and
+  `xcrun simctl status_bar "iPhone 16 Pro Max" clear`. Look at it: only Feed Me's widgets and Apple's own icons.
 - **Not captured**: the Lock Screen with the Now Playing controls. A simulator can't be locked by script, and a
   screenshot from a phone would show a real show's artwork unless it plays the demo episode (served from the Mac to a
   Debug build). The player screenshot shows the same controls.

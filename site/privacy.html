@@ -60,9 +60,10 @@ you give it.</li>
 <h2 id="home-assistant">Optional Home Assistant sync</h2>
 <p>If you sign in to your own Home Assistant, the app keeps your subscriptions and stars there so your devices
 stay in step. That server belongs to you or your household; we have no access to it. You sign in on your Home
-Assistant's own page, in the system sign-in sheet; your Home Assistant server checks the app by reading
-<a href="./">this site's support page</a>. Your sign-in is kept in the iPhone's Keychain. Without signing in,
-the app never contacts a Home Assistant.</p>
+Assistant's own page, in the system sign-in sheet. To check the app, your Home Assistant server reads
+<a href="./">this site's support page</a>, and so does the app itself, once per sign-in, to confirm it's
+reachable. Your sign-in is kept in the iPhone's Keychain. The app contacts a Home Assistant only if you enter
+its address: it then checks that Home Assistant answers there, and syncs once you sign in.</p>
 
 <h2 id="network">Who the app talks to</h2>
 <ul>
@@ -72,19 +73,23 @@ sites that publish them, the same way a web browser would. Those sites see a nor
 Safari view inside the app.</li>
 <li><strong>Site icons.</strong> The small icon beside each feed comes from that site itself (its home page
 names it), fetched now and then and kept on your device. No icon service is used.</li>
-<li><strong>YouTube.</strong> If you play a YouTube video in the app, it is embedded from
-youtube-nocookie.com, Google's privacy-enhanced mode, through a <a href="yt.html">small player page</a> on this
-site, which receives the video's ID and stores nothing. This site is hosted by GitHub Pages, and GitHub may keep
-ordinary server logs. When you paste a YouTube channel's address to follow it, the app reads that page once to
+<li><strong>YouTube.</strong> When you open a YouTube video from a feed, or an article that embeds one, the app
+loads a <a href="yt.html">small player page</a> on this site, which receives the video's ID, stores nothing, and
+embeds the video from youtube-nocookie.com, Google's privacy-enhanced mode. YouTube is contacted then, before you
+press play. This site is hosted by GitHub Pages, and GitHub may keep ordinary server logs. When you paste a YouTube channel's address to follow it, the app reads that page once to
 find the channel's public feed; the feed then comes from YouTube like any other. The app doesn't search
 YouTube.</li>
+<li><strong>Other embedded players.</strong> When you open an article that embeds a Vimeo, SoundCloud, Spotify
+or Twitch player, that player loads from its own service, as it would on the publisher's page; their privacy
+policies apply. Other embedded content is removed or shown as a link.</li>
 <li><strong>Apple Podcasts links.</strong> When you paste an Apple Podcasts link, the app asks Apple's public
 iTunes lookup service for that podcast's feed address, sending only the podcast's ID.</li>
 <li><strong>Substack.</strong> A Substack publication or post you paste is fetched from Substack like any other
 site.</li>
 <li><strong>No proxies.</strong> The app reads every feed directly; it never sends feed addresses to a proxy
 or feed-conversion service.</li>
-<li><strong>Your Home Assistant</strong>, only if you sign in.</li>
+<li><strong>Your Home Assistant</strong>, only if you enter its address; and this site's support page during
+sign-in.</li>
 </ul>
 <p>Nothing is sent to the developer. The app contains no advertising, analytics or crash-reporting code
 of its own.</p>
