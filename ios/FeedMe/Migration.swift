@@ -9,15 +9,44 @@ import WebKit
 /// pushes it into an empty page in the new origin, which writes it. The old data is only read, never changed or
 /// removed. Writes never replace anything already in the new origin (localStorage keys that exist are kept,
 /// IndexedDB records use `add`), so running it again is harmless. Done is remembered in UserDefaults.
+///
+/// One exception: if the person chose "Continue without them" after a failed move, the page ran on empty storage and
+/// wrote its own defaults (the starter feed list). Skipping lasts for that launch only; the next launch tries again,
+/// and that run lets the old localStorage values win over what the skipped launches wrote, keeping each value it
+/// replaces under `feedme.beforeMove.<key>` (IndexedDB stays add-only). Without that the retry would keep the starter
+/// feeds and never bring the person's own over.
+///
+/// A run that was cancelled (timed out, see WebViewController) checks before every step and stops: it never writes
+/// into the new origin after that and never marks itself done.
 @MainActor
 final class Migration: NSObject, WKNavigationDelegate {
-    static let doneKey = "FeedMe.migration.ha" // "copied <summary>" | "nothing" | "skipped"
+    static let doneKey = "FeedMe.migration.ha" // "copied <summary>" | "nothing" ("skipped": builds that skipped for good)
+    static let skippedKey = "FeedMe.migration.skipped" // the page has run without the old data ("Continue without them")
     static let oldBase = URL(string: "https://homeassistant.local/local/feed-me/")!
-    static var needed: Bool { UserDefaults.standard.string(forKey: doneKey) == nil }
-    static func markDone(_ how: String) { UserDefaults.standard.set(how, forKey: doneKey) }
+    private static var skippedThisLaunch = false
+    static var needed: Bool {
+        guard !skippedThisLaunch else { return false }
+        let done = UserDefaults.standard.string(forKey: doneKey)
+        return done == nil || done == "skipped" // an earlier build's permanent skip: try again too
+    }
+    static func markDone(_ how: String) {
+        UserDefaults.standard.set(how, forKey: doneKey)
+        UserDefaults.standard.removeObject(forKey: skippedKey)
+    }
+    /// "Continue without them": the page starts now without the old data; the next launch tries the move again.
+    static func skipForNow() {
+        skippedThisLaunch = true
+        UserDefaults.standard.set(true, forKey: skippedKey)
+    }
+    /// The page has already run without the old data, so what's in the new origin is its defaults: the old data wins.
+    private static var afterSkip: Bool {
+        UserDefaults.standard.bool(forKey: skippedKey) || UserDefaults.standard.string(forKey: doneKey) == "skipped"
+    }
 
     private let web: WKWebView
     private var waiting: CheckedContinuation<Void, Error>?
+    private(set) var cancelled = false
+    private(set) var importing = false // writing into the new origin (can't be taken back half way)
     private static let chunk = 1 << 20 // characters per bridge hop
 
     init(in parent: UIView) {
@@ -30,16 +59,33 @@ final class Migration: NSObject, WKNavigationDelegate {
         parent.addSubview(web) // in a window, so WebKit doesn't throttle its script
     }
 
-    /// Copies the data if there is any; throws if it couldn't (nothing is marked done then).
+    /// Stops this run for good: nothing more is written, it isn't marked done, and its web view leaves the page it was
+    /// on (its script stops; an unfinished IndexedDB transaction aborts) and the view hierarchy.
+    func cancel() {
+        guard !cancelled else { return }
+        cancelled = true
+        let w = waiting
+        waiting = nil
+        web.stopLoading()
+        web.loadHTMLString("", baseURL: nil)
+        web.removeFromSuperview()
+        w?.resume(throwing: CancellationError())
+    }
+
+    private func live() throws { if cancelled { throw CancellationError() } }
+
+    /// Copies the data if there is any; throws if it couldn't or was cancelled (nothing is marked done then).
     func run() async throws -> String {
         defer { web.removeFromSuperview() }
         #if DEBUG
-        if UserDefaults.standard.bool(forKey: "FeedMeSeedHA") { try await seedForTest() }
+        if UserDefaults.standard.bool(forKey: "FeedMeSeedHA") { try await seedForTest(); try live() }
         #endif
         let started = Date()
         // 1. the old origin
         try await loadOld()
+        try live()
         let found = try await web.callAsyncJavaScript(Self.exportJS, contentWorld: .page) as? [String: Any] ?? [:]
+        try live()
         let size = (found["size"] as? NSNumber)?.intValue ?? 0
         guard (found["any"] as? Bool) == true else {
             Self.markDone("nothing")
@@ -52,13 +98,23 @@ final class Migration: NSObject, WKNavigationDelegate {
             guard let s = try await web.callAsyncJavaScript("return window.__mig.slice(at, at + n)", arguments: ["at": at, "n": Self.chunk], contentWorld: .page) as? String,
                   !s.isEmpty else { throw NativeFetch.FetchError("Export ended early") }
             parts.append(s); at += (s as NSString).length
+            try live()
         }
         // 2. the new origin
         try await load { $0.load(URLRequest(url: AppScheme.blank)) }
+        try live()
         for p in parts {
             _ = try await web.callAsyncJavaScript("window.__mig = (window.__mig || '') + c; return 1", arguments: ["c": p], contentWorld: .page)
+            try live()
         }
-        let result = try await web.callAsyncJavaScript(Self.importJS, contentWorld: .page) as? String ?? "?"
+        #if DEBUG
+        // self-test: a move slower than the timeout (-FeedMeMigrationDelay <seconds>)
+        let delay = UserDefaults.standard.double(forKey: "FeedMeMigrationDelay")
+        if delay > 0 { try? await Task.sleep(for: .seconds(delay)); try live() }
+        #endif
+        importing = true
+        let result = try await web.callAsyncJavaScript(Self.importJS, arguments: ["afterSkip": Self.afterSkip], contentWorld: .page) as? String ?? "?"
+        try live() // cancelled while writing (the last resort of the timeout): not done, so the next launch adds the rest
         let summary = "\(result), \(size / 1024) KB in \(String(format: "%.1f", Date().timeIntervalSince(started))) s"
         Self.markDone("copied " + summary)
         NSLog("FeedMe migration: copied %@", summary)
@@ -114,8 +170,17 @@ final class Migration: NSObject, WKNavigationDelegate {
     /// Writes window.__mig into this origin without replacing anything already here.
     private static let importJS = """
     const m = JSON.parse(window.__mig); delete window.__mig;
-    let ls = 0, kept = 0, recs = 0;
-    for (const [k, v] of Object.entries(m.ls)) { if (localStorage.getItem(k) === null) { localStorage.setItem(k, v); ls++; } else kept++; }
+    let ls = 0, kept = 0, replaced = 0, recs = 0;
+    for (const [k, v] of Object.entries(m.ls)) {
+      const here = localStorage.getItem(k);
+      if (here === null) { localStorage.setItem(k, v); ls++; }
+      else if (afterSkip && here !== v) {
+        // the page ran without the old data and wrote its defaults: the old value wins, the other is kept aside
+        if (localStorage.getItem('feedme.beforeMove.' + k) === null) localStorage.setItem('feedme.beforeMove.' + k, here);
+        localStorage.setItem(k, v); replaced++;
+      } else kept++;
+    }
+    if (afterSkip && 'feedme.feeds' in m.ls) localStorage.removeItem('feedme.offerOld'); // not a new install after all
     for (const d of m.idb) {
       const open = v => new Promise((ok, no) => {
         const r = v ? indexedDB.open(d.name, v) : indexedDB.open(d.name);
@@ -142,7 +207,7 @@ final class Migration: NSObject, WKNavigationDelegate {
       }
       db.close();
     }
-    return `${ls} settings (${kept} kept), ${recs} records`;
+    return `${ls} settings (${kept} kept${replaced ? `, ${replaced} replaced after a skip` : ''}), ${recs} records`;
     """
 
     #if DEBUG

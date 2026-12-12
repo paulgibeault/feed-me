@@ -10,6 +10,7 @@ import WebKit
 enum SelfTest {
     static var audioURL: String? { UserDefaults.standard.string(forKey: "FeedMeSelfTest") }
     private static var started = false
+    static var discardedMigrations = 0 // migration runs that ended after they were cancelled (WebViewController)
     /// Feeds the https step reads through the app (one per line; `-FeedMeCheckFeeds "$(cat list)"` checks others):
     /// by default the http:// feeds in the starter list, which must all work over https.
     /// Episodes the https step loads into the player (one per line, `-FeedMeCheckEpisodes`).
@@ -213,7 +214,7 @@ enum SelfTest {
               feeds: S.feeds.length, firstFeed: S.feeds[0]?.title, articles: S.articles.size, fontSize: S.settings.fontSize, theme: S.settings.theme,
               ha: localStorage.getItem('feedme.ha'), nativeHA: window.native.ha || null, signedIn: !!(await window.native.call('auth.state').catch(() => ({}))).signedIn, migArticles: mig.length, migRead: mig.filter(a => a.read).length,
               bigKB: Math.round((S.articles.get('mig-big')?.full || '').length / 1024), bigStarred: !!S.articles.get('mig-big')?.starred,
-              offerOld: localStorage.getItem('feedme.offerOld'), lsMarker: localStorage.getItem('selftest.marker'),
+              offerOld: localStorage.getItem('feedme.offerOld'), beforeMoveFeeds: !!localStorage.getItem('feedme.beforeMove.feedme.feeds'), lsMarker: localStorage.getItem('selftest.marker'),
               idbMarker: (await req(kv.transaction('kv').objectStore('kv').get('marker'))) || null };
             // an http picture (many feeds still use them) from this https-like origin
             if (img) out.httpImage = await new Promise(ok => { const i = new Image(); i.onload = () => ok(i.naturalWidth); i.onerror = () => ok('blocked'); i.src = img + '?' + Date.now(); });
@@ -228,7 +229,16 @@ enum SelfTest {
             """
             let out = (try? await web.callAsyncJavaScript(js, arguments: ["phase": phase, "img": UserDefaults.standard.string(forKey: "FeedMeSelfTestImage") ?? ""], contentWorld: .page)) as? String ?? "null"
             NSLog("SELFTEST bundle %@ migration=%@", out, UserDefaults.standard.string(forKey: Migration.doneKey) ?? "nil")
-            if phase.hasPrefix("migrated") {
+            if phase == "slow" {
+                // the move that timed out is still going: wait for it to end, then the page's storage must be as the
+                // page left it, and the move not marked done (so it runs again next launch)
+                for _ in 0..<40 where discardedMigrations == 0 { try? await Task.sleep(for: .seconds(1)) }
+                let js = "return JSON.stringify({ firstFeed: (JSON.parse(localStorage.getItem('feedme.feeds') || '[]')[0] || {}).title || null, fontSize: (JSON.parse(localStorage.getItem('feedme.settings') || '{}')).fontSize || null })"
+                let page = (try? await web.callAsyncJavaScript(js, contentWorld: .page)) as? String ?? "null"
+                NSLog("SELFTEST bundle-late {\"discarded\":%d,\"migration\":\"%@\",\"skipped\":%@,\"page\":%@}", discardedMigrations,
+                      UserDefaults.standard.string(forKey: Migration.doneKey) ?? "nil", UserDefaults.standard.bool(forKey: Migration.skippedKey) ? "true" : "false", page)
+            }
+            if phase.hasPrefix("migrated") || phase == "retried" {
                 NSLog("SELFTEST bundle-old-origin %@", (try? await Migration(in: web).oldCounts()) ?? "failed")
             }
             try? await Task.sleep(for: .seconds(3)) // let WebKit write localStorage to disk before the script quits the app
