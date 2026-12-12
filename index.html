@@ -221,6 +221,8 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .post .hero{margin:0 0 1.6em}
 .post .player{margin:0 0 1.6em;aspect-ratio:16/9;background:#000;border-radius:10px;overflow:hidden}
 .post .player iframe{width:100%;height:100%;border:0;display:block}
+.post .player.ext{display:block;position:relative}.post .player.ext img{width:100%;height:100%;object-fit:cover;display:block}
+.post .player.ext span{position:absolute;inset:0;margin:auto;width:68px;height:48px;border-radius:12px;background:rgba(0,0,0,.72);color:#fff;display:grid;place-items:center;font-size:24px}
 /* podcast episode header */
 .episode{display:flex;gap:18px;align-items:center;margin:0 0 1.8em;font-family:var(--ui)}
 .episode .ep-art{width:132px;height:132px;border-radius:12px;object-fit:cover;flex:none;background:var(--bg3);box-shadow:var(--cshadow)}
@@ -774,6 +776,8 @@ function fnv(s, seed) { let h = seed; for (let i = 0; i < s.length; i++) { h ^= 
 const hash = s => fnv(s, 0x811c9dc5) + fnv(s, 0x2b8e3f1d);
 const host = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
 const absUrl = (u, base) => { try { return new URL(u, base).href; } catch { return ''; } };
+// false for the page bundled in the iPhone app (feedme-app://app/): no same-origin proxy, no service worker, no hub
+const WEB_PAGE = /^https?:$/.test(location.protocol);
 const isNarrow = () => matchMedia('(max-width:1180px)').matches;
 const isPhone = () => matchMedia('(max-width:760px)').matches;
 const typing = () => { const e = document.activeElement; return e && (e.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(e.tagName)); };
@@ -1074,7 +1078,7 @@ async function keepPictures(html) {
 }
 async function fetchVia(url, prefer, accept = t => t, { page = false } = {}) {
   const direct = location.protocol === 'https:' ? url.replace(/^http:/i, 'https:') : toHttps(url);
-  let routes = [{ via: 'direct', u: direct }, ...S.settings.proxies.filter(p => p && !(page && feedOnlyProxy(p))).map(p => ({ via: p, u: proxyUrl(p, url) }))];
+  let routes = [{ via: 'direct', u: direct }, ...S.settings.proxies.filter(p => p && !(page && feedOnlyProxy(p)) && (WEB_PAGE || /^https?:/i.test(p))).map(p => ({ via: p, u: proxyUrl(p, url) }))];
   if (feedOnlyProxy(prefer)) prefer = null; // a last resort stays last, even after it once worked
   if (prefer) routes.sort((a, b) => (b.via === prefer) - (a.via === prefer));
   if (APP_FETCH) routes.unshift({ via: 'app', u: url }); // the app asks for http addresses over https (and says so when a site has none)
@@ -1866,6 +1870,16 @@ async function refreshAll(feeds = S.feeds, { quiet = false } = {}) {
   }
   curate();
   if (!quiet) toast((added ? `${added} new article${added === 1 ? '' : 's'}` : 'All caught up') + (failed ? ` · ${failed} feed${failed === 1 ? '' : 's'} failed` : ''));
+  offerOld();
+}
+// A new install of the iPhone app (nothing moved over from before) fills up with every article its feeds still list:
+// once the first feeds have loaded, offer to mark everything from before today as read.
+function offerOld() {
+  if (!localStorage.getItem('feedme.offerOld') || !S.feeds.length) return;
+  localStorage.removeItem('feedme.offerOld');
+  const today = new Date().setHours(0, 0, 0, 0);
+  const old = [...S.articles.values()].filter(a => !a.read && !a.home && (a.date || 0) < today);
+  if (old.length >= 10) toast(`Mark ${old.length} articles from before today as read?`, 'Mark read', () => markRead(old));
 }
 
 function prune() {
@@ -2423,13 +2437,16 @@ function renderReader() {
   const aud = !vid && a.audio;
   const hm = a.home;
   const thin = !hm && !vid && !aud && !showFull && a.link && (a.words || 0) < 150;
-  const player = vid ? `<div class="player"><iframe src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(vid)}?rel=0&amp;playsinline=1" title="${esc(a.title)}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>` : '';
+  // YouTube refuses to embed in a page with no web address (the app's bundled page: error 153), so there the picture
+  // opens the video in a browser sheet instead
+  const player = vid && !WEB_PAGE ? `<a class="player ext" href="https://www.youtube.com/watch?v=${encodeURIComponent(vid)}" target="_blank" rel="noopener" aria-label="Play on YouTube"><img src="https://i.ytimg.com/vi/${encodeURIComponent(vid)}/hqdefault.jpg" alt="" referrerpolicy="no-referrer"><span>&#9654;&#xFE0E;</span></a>`
+    : vid ? `<div class="player"><iframe src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(vid)}?rel=0&amp;playsinline=1" title="${esc(a.title)}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>` : '';
   const nx = nextIn(1, a.id, true) || nextIn(1, a.id);
   body.innerHTML = `<article class="post">
     ${hm ? `<span class="kicker">${favicon(f)} ${esc(f?.title || '')}</span>` : `<a class="kicker" href="${esc(f?.siteUrl || a.link)}" target="_blank" rel="noopener">${favicon(f)} ${esc(f?.title || '')}</a>`}
     <h1>${hm ? esc(a.title) : `<a href="${esc(a.link)}" target="_blank" rel="noopener">${esc(a.title)}</a>`}</h1>
     <div class="byline">${a.author ? `<span>${esc(a.author)}</span>` : ''}<span title="${esc(fullDate(a.date))}">${esc(shortDate(a.date))}</span>${aud ? (a.dur ? `<span>${fmtDur(a.dur)}</span>` : '') : words && !vid ? `<span>${mins} min read</span>` : ''}</div>
-    ${player}${vid ? tvRow(a) : ''}${aud ? `<div class="episode">${a.image ? `<img class="ep-art" src="${esc(a.image)}" alt="" referrerpolicy="no-referrer">` : ''}<div class="ep-ctl">${APP_DL ? `<div class="ep-btns"><button class="btn primary" data-act="play"></button><button class="btn" data-act="dl"></button></div>` : `<button class="btn primary" data-act="play"></button>`}<span class="ep-time"></span><div class="ep-bar"><i></i></div></div></div>` : ''}${heroNeeded ? `<figure class="hero"><img src="${esc(a.image)}" alt="" referrerpolicy="no-referrer"></figure>` : ''}
+    ${player}${vid && (WEB_PAGE || haHosted()) ? tvRow(a) : ''}${aud ? `<div class="episode">${a.image ? `<img class="ep-art" src="${esc(a.image)}" alt="" referrerpolicy="no-referrer">` : ''}<div class="ep-ctl">${APP_DL ? `<div class="ep-btns"><button class="btn primary" data-act="play"></button><button class="btn" data-act="dl"></button></div>` : `<button class="btn primary" data-act="play"></button>`}<span class="ep-time"></span><div class="ep-bar"><i></i></div></div></div>` : ''}${heroNeeded ? `<figure class="hero"><img src="${esc(a.image)}" alt="" referrerpolicy="no-referrer"></figure>` : ''}
     ${thin ? `<div class="notice">${ic('doc')}<span>This feed only includes a preview.</span><button class="btn" data-act="full">Load full article</button></div>` : ''}
     ${showFull ? `<div class="notice">${ic('doc')}<span>Showing text extracted from the original page.</span><button class="btn" data-act="full">Show feed version</button></div>` : ''}
     <div class="content">${content || `<p>${esc(a.text)}</p>`}</div>
@@ -2777,7 +2794,7 @@ function syncSettingsUI() {
     else el.value = s[k];
   });
   $('#fs-val').textContent = s.fontSize + 'px';
-  $('#s-version').textContent = 'Version ' + $('meta[name=feedme-version]').content + (matchMedia('(display-mode: standalone)').matches ? ' · installed app' : ' · browser');
+  $('#s-version').textContent = 'Version ' + $('meta[name=feedme-version]').content + (window.native ? ' · iPhone app' : matchMedia('(display-mode: standalone)').matches ? ' · installed app' : ' · browser');
   $('#s-proxies').value = s.proxies.join('\n');
 }
 function setSetting(k, v) {
@@ -3651,6 +3668,7 @@ async function init() {
   for (const a of await DB.all()) { delete a.showFull; if (a.full && /\{"status":"ok","feed"/.test(a.full)) { delete a.full; delete a.fullWords; } if (isShort(a)) shorts.push(a.id); else S.articles.set(a.id, a); }
   if (shorts.length) DB.write([], shorts); // stored before Shorts were filtered out
   try { S.feeds = JSON.parse(localStorage.getItem('feedme.feeds') || 'null'); } catch { S.feeds = null; }
+  if (window.native && localStorage.getItem('feedme.feeds') === null) localStorage.setItem('feedme.offerOld', '1'); // a new install
   // On Home Assistant a new device waits for the person's account (or their pick) instead of the built-in list.
   if (!Array.isArray(S.feeds)) { S.feeds = []; if (!haHosted()) importOPML(DEFAULT_OPML); }
   saveFeeds();

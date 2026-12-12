@@ -91,7 +91,7 @@ Each native component has one outside partner; the Mac Studio's proxy asks Home 
 **Components**
 
 - **App shell (SwiftUI).** Launches the web view, the native player bar, settings for Home AI, and handles deep links (`feedme://`).
-- **Web UI (`index.html`).** M1 loads the page Home Assistant serves (`FeedMeURL`), so sign-in, sync, the feed proxy and `deploy-ha.sh` updates work unchanged; away from home it falls back to the web view's cached copy. Bundling the page in the app (served through a custom scheme handler such as `app://feedme/`) waits until native sign-in and fetching (M2) remove its dependence on HA's origin, and is required before any App Store review.
+- **Web UI (`index.html`).** M1 loaded the page Home Assistant serves. Since M2 the page is bundled in the app and served through a custom scheme handler (`feedme-app://app/`), copied from the same `index.html` at build time; `deploy-ha.sh` updates the web app only. Required for App Store review (no downloaded code; works without the house).
 - **Bridge.** JavaScript calls `window.native.<method>(args)`, which posts to a `WKScriptMessageHandlerWithReply` and returns a Promise. Native pushes events back with `evaluateJavaScript` into `window.native.on(event, fn)` listeners.
 - **Audio engine.** `AVPlayer` with `AVAudioSession` category `.playback` and the background-audio mode; `MPRemoteCommandCenter` for play, pause, toggle, skip and scrub; `MPNowPlayingInfoCenter` for the lock screen.
 - **Network.** `URLSession` fetches feeds and full-article pages directly; it trusts the household's private CA when the device has it installed, same as Safari today.
@@ -301,11 +301,11 @@ Decided 2026-12-05: the app reads, adds, refreshes and downloads on its own; Hom
 - [x] Auto-download (newest N unplayed per podcast, Wi-Fi only, within a space limit) and clean-up (played, stale, orphaned, over the limit); recent teaser articles saved in full with pictures (app-side picture store, `feedme-img://`) for offline reading. Settings → Offline, app only.
 - [ ] Native HA sign-in through `ASWebAuthenticationSession`; tokens in the Keychain, refreshed by native
 - [ ] `index.html` on HA declares the `feedme://auth-callback` redirect
-- [ ] Page bundled in the app (custom scheme); the app starts with no HA at all
-- [ ] One-time migration of read state, settings and cached articles from the HA-origin storage to the bundled origin
+- [x] Page bundled in the app (custom scheme `feedme-app://app/`, copied from `index.html` at build time); the app starts with no HA at all
+- [x] One-time migration of read state, settings and cached articles from the HA-origin storage to the bundled origin (no network; simulator self-test)
 - [ ] Sync setting: Home Assistant (default), iCloud (off by default), or none on this phone
 - [ ] Subscriptions and stars sync in the app exactly as in the web app
-- [ ] First-launch offer to mark older articles read
+- [x] First-launch offer to mark older articles read
 
 ### M3. Home AI plumbing and Summarize
 

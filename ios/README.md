@@ -1,7 +1,10 @@
 # Feed Me for iPhone
 
-A native shell around the Feed Me web app. It loads the page Home Assistant serves
-(`https://homeassistant.local/local/feed-me/index.html`), so `../deploy-ha.sh` updates the app's screens too.
+A native shell around the Feed Me web app. The page ships inside the app: at build time the "Bundle web page"
+build phase (`scripts/bundle-web.sh`) copies `../index.html` (still the single source), the manifest and icons into
+`FeedMe.app/web/` and stamps the version meta with the app's version and build; `FeedMe/AppScheme.swift` serves them
+as `feedme-app://app/index.html`. The app starts with no Home Assistant at all, and **`../deploy-ha.sh` no longer
+changes the app's screens**: it updates the web app only. A new page reaches the app with a new app build.
 Native code adds what a web page can't do on iOS: podcast audio that AirPods and the lock screen can always
 pause **and resume** (iOS freezes a web page a few seconds after its audio stops).
 
@@ -11,7 +14,9 @@ else (Safari, the Home Screen web app, desktop) `NATIVE` is null and nothing cha
 
 | File | What it does |
 | --- | --- |
-| `FeedMe/WebViewController.swift` | The web view, the bridge, which links stay in the app (Feed Me and HA sign-in) and which open in a Safari sheet, cached-page fallback away from home |
+| `FeedMe/WebViewController.swift` | The web view, the bridge, which links stay in the app (only Feed Me) and which open in a Safari sheet |
+| `FeedMe/AppScheme.swift` | Serves the bundled page from `FeedMe.app/web/` as `feedme-app://app/` |
+| `FeedMe/Migration.swift` | First launch: copies the data the HA-loaded app kept (below) |
 | `FeedMe/AudioEngine.swift` | AVPlayer, lock screen info, remote commands (AirPods toggle, ±15/30 s, scrubbing), saved positions |
 | `FeedMe/NativeFetch.swift` | Feeds and pages fetched by the app (no proxy, works away from home) |
 | `FeedMe/Downloads.swift` | Background episode downloads, played from the file |
@@ -45,12 +50,28 @@ stored addresses; one added in the app by an `http://` address is stored as http
 
 The app answers with `native.on('audio', s => …)` events: `s.type` is an `<audio>` event name
 (loadedmetadata, timeupdate, play, pause, ended, error) and `s` carries `url, t, d, paused, rate`.
-Only the Feed Me page itself (same scheme, host and port as `FeedMeURL`, main frame) can use the bridge.
+Only the Feed Me page itself (`feedme-app://app`, or the `-FeedMeURL` copy in a development build; main frame) can
+use the bridge.
+
+## Storage and the move from the HA-loaded app
+
+The page keeps localStorage and IndexedDB under the origin `feedme-app://app` (both persist across relaunches; the
+self-test checks it). Builds before the page was bundled loaded it from Home Assistant, so their data sits under
+`https://homeassistant.local`. On the first launch of a bundled build, before the page starts, `Migration` opens an
+empty page in that origin with `loadHTMLString(_:baseURL:)` (no network), exports localStorage and every IndexedDB
+database as JSON, passes it through native in 1 MB chunks and writes it into the new origin: feeds, settings, read
+state, the article cache, and the `feedme.ha` sign-in tokens, verbatim. It only adds (nothing already in the new
+origin is replaced), never touches the old data, and is marked done in UserDefaults (`FeedMe.migration.ha`). If it
+fails the app says so, with Try again and Continue (without the old data).
+
+A new install (no data moved over) offers once, after its first feeds load, to mark everything from before today as
+read.
 
 ## Build, test, install
 
 ```sh
-ios/scripts/selftest-sim.sh        # simulator: build, serve this checkout, run the native-audio self-test
+ios/scripts/selftest-sim.sh        # simulator: build, serve this checkout, run the native-audio self-test,
+                                   # then the bundled page: storage across relaunches and the data move
 ios/scripts/install-device.sh      # build Release and install on the paired iPhone
 ios/scripts/testflight.sh          # archive Release and upload to App Store Connect for TestFlight
 ios/scripts/testflight.sh --export-only   # archive and export an .ipa locally, no upload
@@ -66,8 +87,10 @@ ios/scripts/testflight.sh --export-only   # archive and export an .ipa locally, 
   the 90-day build expiry are in `../docs/app-store.md`.
 - `FeedMe/PrivacyInfo.xcprivacy` declares the required-reason APIs the app uses (UserDefaults, file
   timestamps). Add an entry there when new code uses another one (disk space, boot time, and so on).
-- A development build can load another copy of the page: launch with `-FeedMeURL http://<mac>.local:8080/index.html`
-  (`python3 serve.py` serves one; plain http is allowed only for local-network names).
+- A Debug build can load another copy of the page instead of the bundled one: launch with
+  `-FeedMeURL http://<mac>.local:8080/index.html` (`python3 serve.py` serves one; plain http is allowed only for
+  local-network names). The self-test uses this for its audio run. Release builds always load the bundled page and
+  ignore the argument.
 - Debug builds are inspectable from Safari → Develop → *iPhone* → Feed Me.
 
 The plan for later milestones (sign-in, direct fetching, home AI) is in `../docs/ios-app-plan.md`.
