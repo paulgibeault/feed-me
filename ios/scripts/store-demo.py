@@ -202,14 +202,14 @@ EPISODES = [
      'Until next time, travel slowly.', 'Daniel'),
 ]
 
-# the first-launch topics: the ones on start ticked (only their feeds are needed)
+# the first-launch topics: the real picker's topics and which start ticked (#starter-feeds in index.html), with the
+# made-up publications in them; only the feeds that get followed need to exist
 TOPICS = [
-    ('Local news', True, ['harbor']),
-    ('Science & nature', True, ['tidepool', 'nightsky']),
+    ('News', True, ['harbor']),
     ('Technology', True, ['circuits']),
-    ('Food', True, ['kitchen']),
+    ('Science', True, ['tidepool', 'nightsky']),
     ('Podcasts', True, ['orbit', 'kettle']),
-    ('Design', False, [('Grid & Grain', 'gridandgrain.example'), ('Paper Lantern Review', 'paperlantern.example')]),
+    ('Design & Culture', False, ['kitchen', ('Grid & Grain', 'gridandgrain.example'), ('Paper Lantern Review', 'paperlantern.example')]),
     ('Sports', False, [('Sideline Sketchbook', 'sidelinesketchbook.example'), ('The Long Pass', 'thelongpass.example')]),
 ]
 
@@ -321,6 +321,9 @@ def shots():
         {'file': '05-topics', 'wait': 0.5, 'js': "$('#w-list').scrollTop = 0; return 1;"},
         # Follow: the feeds load from the local server
         {'file': '01-cards', 'wait': 4, 'js': f"""
+            // as a person might: The Quiet Kitchen too, from the topic that starts unticked
+            const k = $$('#w-list input[data-u]').find(i => i.dataset.u === {json.dumps(feed_url('kitchen'))});
+            k.checked = true; k.dispatchEvent(new Event('change', {{ bubbles: true }}));
             $('#w-go').click();
             await new Promise(r => setTimeout(r, 500));
             {wait_until('!S.refreshing && S.feeds.every(f => f.lastFetched)', 40)}
@@ -337,7 +340,7 @@ def shots():
             npShow(); return P.el.duration;"""},
         # the widgets, with what the page and the player shared with them
         {'wait': 3, 'js': "npHide(() => goBack()); return 1;"},
-        {'file': '04-widgets', 'native': 'widgets', 'wait': 3},
+        {'file': '04-widgets', 'native': 'widgets', 'wait': 6},
         {'native': 'close-widgets', 'wait': 1, 'js': "if (playing()) P.el.pause(); return 1;"},
         # dark: the episode page of the other podcast, then the settings with the themes
         {'native': 'dark', 'wait': 1, 'js': "$('#btn-settings').click(); await new Promise(r => setTimeout(r, 400)); $(\".seg[data-set=theme] button[data-v=dark]\").click(); $('#dlg-settings').close(); return S.settings.theme;"},

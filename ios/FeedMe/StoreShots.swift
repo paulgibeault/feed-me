@@ -62,9 +62,8 @@ enum StoreShots {
         case "light": window?.overrideUserInterfaceStyle = .light
         case "widgets":
             guard let root = window?.rootViewController else { return }
-            let vc = UIHostingController(rootView: WidgetShowcase(screen: window?.bounds.size ?? .zero))
-            vc.modalPresentationStyle = .overFullScreen
-            vc.view.backgroundColor = .clear
+            let vc = ShowcaseController(rootView: WidgetShowcase(screen: window?.bounds.size ?? .zero))
+            vc.modalPresentationStyle = .fullScreen
             (root.presentedViewController ?? root).present(vc, animated: false)
             overlay = vc
         case "close-widgets":
@@ -72,6 +71,12 @@ enum StoreShots {
         default: NSLog("SELFTEST shot-error unknown native step %@", action)
         }
     }
+}
+
+/// Full screen, without the home indicator (the Home Screen hides it while nothing is touched).
+private final class ShowcaseController: UIHostingController<WidgetShowcase> {
+    override var prefersHomeIndicatorAutoHidden: Bool { true }
+    override func viewDidAppear(_ animated: Bool) { super.viewDidAppear(animated); setNeedsUpdateOfHomeIndicatorAutoHidden() }
 }
 
 /// The app's real widget views (WidgetsShared/WidgetViews.swift), with the entries the widgets would get now (what the

@@ -5,6 +5,8 @@
 # script takes a screenshot at each, with a clean status bar (9:41, full battery and signal).
 # Out: ios/build/store-shots/<size>/NN-name.png (git-ignored) and ios/build/store-shots/<size>/contact-sheet.png.
 # Usage: ios/scripts/store-shots.sh ["iPhone 16 Pro Max"]   (NOBUILD=1 reuses the last build; DEMO_PORT, WORK)
+#   On that simulator it uninstalls Feed Me (its data goes), sets light appearance and fakes the status bar for the
+#   run; the appearance and status bar are put back on exit. Exits non-zero if a step fails or a screenshot is missing.
 #   iPhone 16 Pro Max → 6.9" (1320 × 2868), the size App Store Connect requires; it scales those down for smaller phones.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -16,7 +18,15 @@ APP="$WORK/dd/Build/Products/Debug-iphonesimulator/FeedMe.app"
 
 python3 ios/scripts/store-demo.py "$WORK/demo" "$BASE"
 python3 ios/scripts/range_serve.py "$WORK/demo" "$PORT" & SRV=$!
-trap 'kill $SRV 2>/dev/null || true' EXIT
+L=""; UDID=""; LOOK=""
+cleanup() {
+  kill $SRV $L 2>/dev/null || true; wait $SRV 2>/dev/null || true
+  if [ -n "$UDID" ]; then
+    xcrun simctl status_bar "$UDID" clear 2>/dev/null || true
+    [ -z "$LOOK" ] || xcrun simctl ui "$UDID" appearance "$LOOK" 2>/dev/null || true
+  fi
+}
+trap cleanup EXIT
 
 # by its id: a name alone means the newest iOS, and some simulators only have an older one
 UDID=$(xcrun simctl list devices available -j | python3 -c 'import json, sys; print(next(d["udid"] for r in json.load(sys.stdin)["devices"].values() for d in r if d["name"] == sys.argv[1]))' "$SIM")
@@ -24,6 +34,7 @@ UDID=$(xcrun simctl list devices available -j | python3 -c 'import json, sys; pr
   -derivedDataPath "$WORK/dd" FEEDME_EXTENSIONS=YES build -quiet
 xcrun simctl boot "$UDID" 2>/dev/null || true
 xcrun simctl bootstatus "$UDID" -b >/dev/null
+LOOK=$(xcrun simctl ui "$UDID" appearance 2>/dev/null || true); case "$LOOK" in light|dark) ;; *) LOOK="" ;; esac
 xcrun simctl ui "$UDID" appearance light
 xcrun simctl status_bar "$UDID" override --time 9:41 --dataNetwork wifi --wifiMode active --wifiBars 3 \
   --cellularMode active --cellularBars 4 --operatorName '' --batteryState discharging --batteryLevel 100
@@ -44,7 +55,6 @@ OUT=ios/build/store-shots/$SIZE; rm -rf "$OUT"; mkdir -p "$OUT"
 LOG="$WORK/store-shots.log"
 xcrun simctl launch --console-pty --terminate-running-process "$UDID" dev.garage.feedme -FeedMeStoreShots "$BASE" > "$LOG" 2>&1 &
 L=$!
-trap 'kill $SRV $L 2>/dev/null || true' EXIT
 seen=""
 for _ in $(seq 1 1200); do
   for name in $(grep -o "SELFTEST shot [A-Za-z0-9-]*" "$LOG" | awk '{print $3}'); do
@@ -57,11 +67,12 @@ for _ in $(seq 1 1200); do
 done
 grep -o "SELFTEST shot-log.*\|SELFTEST shot-error.*" "$LOG" || true
 xcrun simctl terminate "$UDID" dev.garage.feedme 2>/dev/null || true
-xcrun simctl status_bar "$UDID" clear
 grep -q "SELFTEST shots-done" "$LOG" || { echo "the steps did not finish; see $LOG"; exit 1; }
+if grep -q "SELFTEST shot-error" "$LOG"; then echo "a step failed (shot-error above); see $LOG"; exit 1; fi
 
 shopt -s nullglob; shots=("$OUT"/[0-9][0-9]-*.png)
-[ ${#shots[@]} -gt 0 ] || { echo "no screenshots"; exit 1; }
+WANT=$(python3 -c 'import json, sys; print(sum(1 for s in json.load(open(sys.argv[1])) if s.get("file")))' "$WORK/demo/shots.json")
+[ ${#shots[@]} = "$WANT" ] || { echo "${#shots[@]} screenshots, but shots.json names $WANT; see $LOG"; exit 1; }
 swift ios/scripts/store-art.swift sheet "$OUT/contact-sheet.png" "${shots[@]}"
 bad=0
 for f in "${shots[@]}"; do
