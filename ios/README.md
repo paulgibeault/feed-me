@@ -15,8 +15,19 @@ else (Safari, the Home Screen web app, desktop) `NATIVE` is null and nothing cha
 | `FeedMe/AudioEngine.swift` | AVPlayer, lock screen info, remote commands (AirPods toggle, ±15/30 s, scrubbing), saved positions |
 | `FeedMe/NativeFetch.swift` | Feeds and pages fetched by the app (no proxy, works away from home) |
 | `FeedMe/Downloads.swift` | Background episode downloads, played from the file |
+| `FeedMe/HTTPS.swift` | https only: upgrades `http://` addresses, explains sites that have no https |
 | `FeedMe/bridge.js` | The `window.native` object the page sees |
 | `FeedMe/SelfTest.swift` | Debug-only self-test driven by `scripts/selftest-sim.sh` |
+
+## https only
+
+The app has no App Transport Security exception for the internet (`Info.plist` sets only `NSAllowsLocalNetworking`,
+which covers unqualified names, `*.local` and IP addresses, for development). Feeds still name `http://` addresses, so
+every native path (`fetch`, `image.save`, `audio.load`, `audio.meta` artwork, downloads, and redirects that
+`NativeFetch`/`ImageStore` follow) asks for the same address over https (`URL.upgradedToHTTPS`); in the page,
+`toHttps()` / `httpsHtml()` do the same for article pictures and media, in the app only. A site with no https fails
+with "This site only works over http, which the app doesn't allow", which the page shows. Subscriptions keep their
+stored addresses; one added in the app by an `http://` address is stored as https when that works.
 
 ## Bridge v1
 

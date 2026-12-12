@@ -19,11 +19,15 @@ enum NativeFetch {
 
     /// → ["status": Int, "url": final URL, "text": body], or with `binary` ["status", "url", "mime", "base64"]
     /// (images saved into articles for offline reading).
-    static func fetch(_ url: URL, timeout: Double, binary: Bool = false) async throws -> [String: Any] {
-        guard url.scheme == "https" || url.scheme == "http" else { throw FetchError("Only web addresses") }
+    /// An `http://` address is fetched over https (see HTTPS.swift); "url" in the answer is where it really came from.
+    static func fetch(_ original: URL, timeout: Double, binary: Bool = false) async throws -> [String: Any] {
+        guard original.scheme == "https" || original.scheme == "http" else { throw FetchError("Only web addresses") }
+        let url = original.upgradedToHTTPS
         var req = URLRequest(url: url, timeoutInterval: min(max(timeout, 3), 60))
         req.httpShouldHandleCookies = false
-        let (data, response) = try await session.data(for: req)
+        let data: Data, response: URLResponse
+        do { (data, response) = try await session.data(for: req, delegate: UpgradeRedirects.shared) }
+        catch { throw HTTPSOnly.explain(error, upgraded: url != original) }
         guard let http = response as? HTTPURLResponse else { throw FetchError("Not a web response") }
         guard data.count <= maxBytes else { throw FetchError("Response too large") }
         let final = http.url?.absoluteString ?? url.absoluteString

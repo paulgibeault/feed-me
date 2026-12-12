@@ -930,6 +930,17 @@ async function appFetch(url) {
     new Promise((_, no) => setTimeout(() => no(Object.assign(new Error('Timed out'), { name: 'TimeoutError' })), 25000))]);
   return { ok: r.status >= 200 && r.status < 300, status: r.status, headers: new Headers(), text: async () => r.text };
 }
+// The app allows no plain http to the internet (App Transport Security; ios/README.md): in the app, http addresses
+// are asked for over https, which nearly every site serves too. Local-network names (dev servers) are left alone,
+// as the app's own HTTPS.swift does. Outside the app these return what they're given.
+const APP_HTTPS = !!window.native;
+const LOCAL_HOST = /^(\[.*\]|[^.]+|.*\.local|\d+\.\d+\.\d+\.\d+)$/i;
+function toHttps(u) {
+  if (!APP_HTTPS || !/^http:\/\//i.test(u || '')) return u;
+  try { return LOCAL_HOST.test(new URL(u).hostname) ? u : 'https:' + u.slice(5); } catch { return u; }
+}
+// the picture and media addresses in an article's (sanitized) HTML
+const httpsHtml = h => APP_HTTPS && h ? h.replace(/(\s(?:src|srcset|poster|data-src)=")([^"]*)"/g, (m, a, v) => a + v.replace(/http:\/\/[^\s,"]+/gi, toHttps) + '"') : h;
 // Episode downloads, in the app only. Keyed by article id (some feeds give an episode a new signed URL on every
 // refresh); DL: id → { state: 'progress' | 'done', p }. The app keeps the files.
 const APP_DL = !!window.native?.caps?.includes('download');
@@ -942,7 +953,7 @@ function dlInit() {
   if (!APP_DL) return;
   window.native.on('download', x => {
     if (x.state === 'progress' || x.state === 'done') DL.set(x.key, x); else DL.delete(x.key);
-    if (x.state === 'error') { dlSkipAdd(x.key); if (x.key === S.selectedId) toast("Couldn't download this episode"); } // no retry loop; Download still works
+    if (x.state === 'error') { dlSkipAdd(x.key); if (x.key === S.selectedId) toast(/only works over http/.test(x.error) ? x.error : "Couldn't download this episode"); } // no retry loop; Download still works
     updateEpisodeUI();
   });
   const keys = [...S.articles.values()].filter(a => a.audio).map(a => a.id);
@@ -1054,7 +1065,7 @@ async function keepPictures(html) {
     if (!/^https?:/i.test(src)) continue;
     try {
       img.setAttribute('src', await window.native.call('image.save', { url: src }));
-      img.setAttribute('data-src', src); // if the saved copy is ever missing, the reader falls back to the web
+      img.setAttribute('data-src', toHttps(src)); // if the saved copy is ever missing, the reader falls back to the web
       img.removeAttribute('srcset');
       if (img.parentElement?.tagName === 'PICTURE') img.parentElement.querySelectorAll('source').forEach(x => x.remove());
     } catch {}
@@ -1062,11 +1073,11 @@ async function keepPictures(html) {
   return doc.body.innerHTML;
 }
 async function fetchVia(url, prefer, accept = t => t, { page = false } = {}) {
-  const direct = location.protocol === 'https:' ? url.replace(/^http:/i, 'https:') : url;
+  const direct = location.protocol === 'https:' ? url.replace(/^http:/i, 'https:') : toHttps(url);
   let routes = [{ via: 'direct', u: direct }, ...S.settings.proxies.filter(p => p && !(page && feedOnlyProxy(p))).map(p => ({ via: p, u: proxyUrl(p, url) }))];
   if (feedOnlyProxy(prefer)) prefer = null; // a last resort stays last, even after it once worked
   if (prefer) routes.sort((a, b) => (b.via === prefer) - (a.via === prefer));
-  if (APP_FETCH) routes.unshift({ via: 'app', u: url });
+  if (APP_FETCH) routes.unshift({ via: 'app', u: url }); // the app asks for http addresses over https (and says so when a site has none)
   let lastErr; const errs = [];
   for (const r of routes) {
     try {
@@ -1350,6 +1361,7 @@ class NativeAudio extends EventTarget {
       try { this.dispatchEvent(new Event('loadedmetadata')); } finally { this._swallow = false; }
       return;
     }
+    this.why = s.error || ''; // e.g. "This site only works over http…"
     this.dispatchEvent(new Event(s.type));
   }
 }
@@ -1380,7 +1392,7 @@ function playerInit() {
   au.addEventListener('timeupdate', () => { tick(); if (Date.now() - P.lastSave > 5000) savePos(); });
   for (const ev of ['play', 'pause']) au.addEventListener(ev, () => { P.lastPlayed = Date.now(); if (ev === 'pause') { savePos(); flush(); } updateMini(); updateEpisodeUI(); });
   au.addEventListener('ended', finishEpisode);
-  au.addEventListener('error', () => { if (au.src && P.id) toast("Couldn't play this episode"); updateMini(); });
+  au.addEventListener('error', () => { if (au.src && P.id) toast(au.why || "Couldn't play this episode"); updateMini(); });
   const persist = () => { savePos(); flush(); };
   addEventListener('pagehide', persist);
   document.addEventListener('visibilitychange', () => { if (document.hidden) persist(); });
@@ -1796,7 +1808,7 @@ function mergeItems(feed, items) {
     const a = {
       id, feedId: feed.id, title: it.title || s.text.slice(0, 90) || '(untitled)', link: it.link, author: it.author || '',
       date: Math.min(it.date || now, now), raw: it.html || '', html: s.html, text: s.text.slice(0, 400), words: s.words,
-      image: it.image || s.image || '', read: false, starred: false, added: now, lastSeen: now,
+      image: toHttps(it.image || s.image || ''), read: false, starred: false, added: now, lastSeen: now,
       video: it.video || '', audio: it.audio || '', dur: it.dur || 0,
     };
     if (a.audio) applyMark(a);
@@ -1941,6 +1953,8 @@ async function discoverAndAdd(input, folder) {
   }
   if (!parsed) throw new Error("Couldn't find a feed at that address");
   if (S.feeds.some(f => f.url === url)) throw new Error("You're already subscribed to that feed");
+  // in the app an http address that worked was fetched over https (fetchVia): keep the address that works
+  if (via === 'app' && toHttps(url) !== url) { url = toHttps(url); if (S.feeds.some(f => f.url === url)) throw new Error("You're already subscribed to that feed"); }
   const feed = { id: hash(url), url, title: parsed.title || host(url), siteUrl: parsed.link || new URL(url).origin, folder: folder.trim(), via: via === 'app' ? undefined : via, lastFetched: Date.now(), error: '' };
   S.feeds.push(feed); saveFeeds();
   const n = mergeItems(feed, parsed.items); flush();
@@ -2401,7 +2415,7 @@ function renderReader() {
   }
   const f = S.feedMap.get(a.feedId);
   const showFull = fullShown(a);
-  const content = showFull ? a.full : a.html;
+  const content = httpsHtml(showFull ? a.full : a.html);
   const words = showFull ? a.fullWords : a.words;
   const mins = Math.max(1, Math.round((words || 0) / 230));
   const vid = a.video;
@@ -2831,6 +2845,8 @@ function bind() {
   // broken images: favicons → letter, thumbnails/heroes → hide
   document.addEventListener('error', e => {
     const el = e.target; if (el.tagName !== 'IMG') return;
+    // in the app an http picture can't load (e.g. an artwork address saved before toHttps): try it over https once
+    if (toHttps(el.src) !== el.src) { el.removeAttribute('srcset'); el.src = toHttps(el.src); return; }
     if (el.classList.contains('fav')) el.outerHTML = `<span class="fav-l">${esc(el.dataset.l || '?')}</span>`;
     else if (el.classList.contains('cimg')) { const it = el.closest('.item'); el.closest('.media')?.remove(); it?.classList.remove('hero'); it?.classList.add('noimg'); }
     else if (el.classList.contains('thumb') || el.closest('figure.hero')) (el.closest('figure.hero') || el).remove();

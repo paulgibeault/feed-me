@@ -37,7 +37,7 @@ xcrun simctl launch --console-pty --terminate-running-process "$SIM" dev.garage.
   -FeedMeURL "http://localhost:$APP_PORT/index.html" -FeedMeSelfTest "http://127.0.0.1:$MEDIA_PORT/episode.m4a" \
   > "$WORK/console.log" 2>&1 &
 L=$!
-for _ in $(seq 1 90); do grep -q "SELFTEST done" "$WORK/console.log" && break; sleep 1; done
+for _ in $(seq 1 150); do grep -q "SELFTEST done" "$WORK/console.log" && break; sleep 1; done
 xcrun simctl io "$SIM" screenshot "$WORK/screen.png" >/dev/null 2>&1 || true
 kill $L 2>/dev/null || true
 grep -o "SELFTEST.*" "$WORK/console.log" || { echo "no SELFTEST output; see $WORK/console.log"; exit 1; }

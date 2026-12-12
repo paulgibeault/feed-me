@@ -23,7 +23,8 @@ final class ImageStore: NSObject, WKURLSchemeHandler, @unchecked Sendable {
     }
 
     /// Fetch, shrink and keep a picture → its feedme-img address.
-    func save(_ url: URL) async throws -> String {
+    func save(_ original: URL) async throws -> String {
+        let url = original.upgradedToHTTPS // the http and https copies of a picture are one file
         let n = name(url.absoluteString), file = dir.appendingPathComponent(n)
         if FileManager.default.fileExists(atPath: file.path) {
             // another article uses it too: keep it as long as the newest of them
@@ -33,7 +34,9 @@ final class ImageStore: NSObject, WKURLSchemeHandler, @unchecked Sendable {
         var req = URLRequest(url: url, timeoutInterval: 20)
         req.httpShouldHandleCookies = false
         req.setValue("Mozilla/5.0 (compatible; FeedMe/1.0; +RSS reader)", forHTTPHeaderField: "User-Agent")
-        let (data, response) = try await URLSession.shared.data(for: req)
+        let data: Data, response: URLResponse
+        do { (data, response) = try await URLSession.shared.data(for: req, delegate: UpgradeRedirects.shared) }
+        catch { throw HTTPSOnly.explain(error, upgraded: url != original) }
         guard (response as? HTTPURLResponse)?.statusCode ?? 0 < 300, response.mimeType?.hasPrefix("image/") == true else { throw NativeFetch.FetchError("Not a picture") }
         guard data.count < 15_000_000 else { throw NativeFetch.FetchError("Picture too large") }
         let jpeg = try await Task.detached(priority: .utility) { () throws -> Data in
