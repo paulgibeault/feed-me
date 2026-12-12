@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!-- Home Assistant reads this page as the iPhone app's sign-in client: keep this link near the top. -->
+<link rel="redirect_uri" href="feedme://auth-callback">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Feed Me: support</title>
+<meta name="description" content="Feed Me, a calm reader for feeds and podcasts: help and contact.">
+<meta name="theme-color" content="#fbfaf7">
+<style>
+:root{--bg:#fbfaf7;--bg2:#f4f2ed;--text:#1c1b19;--muted:#6f6b63;--border:#e6e2d9;--accent:#c4471c;
+  --ui:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,"Helvetica Neue",sans-serif;
+  --serif:"Iowan Old Style","Charter","Sitka Text",Cambria,Georgia,serif;color-scheme:light dark}
+@media (prefers-color-scheme:dark){:root{--bg:#141416;--bg2:#1a1a1d;--text:#e8e6e3;--muted:#a19d97;--border:#2b2b30;--accent:#f0875a}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:17px/1.6 var(--serif)}
+main{max-width:40rem;margin:0 auto;padding:2.5rem 1.25rem 4rem}
+header{display:flex;align-items:center;gap:14px;margin-bottom:1.5rem}
+header svg{width:56px;height:56px;flex:none}
+h1,h2,nav,footer,.lede{font-family:var(--ui)}
+h1{font-size:1.9rem;line-height:1.15;margin:0}
+h2{font-size:1.15rem;margin:2.2em 0 .4em}
+.lede{color:var(--muted);font-size:1rem;margin:.2em 0 0}
+a{color:var(--accent)}
+a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+nav{display:flex;gap:1.2rem;font-size:.95rem;margin-bottom:2rem}
+ul{padding-left:1.2em}
+li{margin:.3em 0}
+footer{margin-top:3rem;padding-top:1rem;border-top:1px solid var(--border);color:var(--muted);font-size:.85rem}
+</style>
+</head>
+<body>
+<main>
+<header><svg aria-hidden="true" viewBox="0 0 512 512"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e2672f"/><stop offset="1" stop-color="#b23a14"/></linearGradient></defs><rect width="512" height="512" rx="112" fill="url(#g)"/><g fill="none" stroke="#fff6ea" stroke-width="44" stroke-linecap="round"><path d="M150 250a112 112 0 0 1 112 112"/><path d="M150 150a212 212 0 0 1 212 212"/></g><circle cx="166" cy="346" r="32" fill="#fff6ea"/></svg><div><h1>Feed Me</h1><p class="lede">A calm reader for feeds and podcasts</p></div></header>
+<nav aria-label="Site"><a href="./">Support</a><a href="privacy.html">Privacy</a></nav>
+<p>Feed Me is a calm reader for the feeds, newsletters and podcasts you choose. It shows the newest
+stories as cards, opens full articles in a clean reading view, and plays podcasts with lock-screen and AirPods
+controls. There are no ads, no accounts with us and no tracking.</p>
+
+<h2>What it does</h2>
+<ul>
+<li>Follow RSS and Atom feeds, podcasts and YouTube channels by pasting a site or feed address.</li>
+<li>Read the full article without leaving the app, in a light, sepia or dark theme.</li>
+<li>Play podcasts with a sleep timer, speed control, and positions that are kept when you pause.</li>
+<li>Download episodes and save articles with their pictures to read and listen offline.</li>
+<li>Optional: sign in to your own Home Assistant to sync subscriptions and stars between your devices.</li>
+</ul>
+
+<h2>Getting the app</h2>
+<p>Feed Me for iPhone is in testing with family through TestFlight. The same reader also runs in any web
+browser.</p>
+
+<h2>Common questions</h2>
+<p><strong>Do I need Home Assistant?</strong> No. The app fetches and reads feeds on its own. Home Assistant
+only adds sync between devices for people who already run it at home.</p>
+<p><strong>A feed won't load.</strong> Check that the address opens in Safari. Some sites block apps or only
+publish a short teaser; Feed Me then links to the original page.</p>
+<p><strong>Where are my downloads?</strong> On your iPhone, inside the app. Played episodes are removed
+automatically to save space.</p>
+
+<h2>Contact</h2>
+<p>Questions, problems or ideas: <a href="https://github.com/paulgibeault/feed-me/issues">open an issue on
+GitHub</a>.</p>
+
+<footer>Feed Me is a personal project by Paul Gibeault. <a href="https://github.com/paulgibeault/feed-me">Source on GitHub</a>.</footer>
+</main>
+</body>
+</html>
