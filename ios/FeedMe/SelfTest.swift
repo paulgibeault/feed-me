@@ -32,6 +32,7 @@ enum SelfTest {
     }
 
     static func pageLoaded(_ web: WKWebView) {
+        AuthSelfTest.pageLoaded(web) // Home Assistant sign-in self-test (-FeedMeAuthTest), AuthSelfTest.swift
         guard let audio = audioURL else { return }
         if started {
             // the reload step: the page must come back to the same episode, still playing, at the same place

@@ -2,6 +2,9 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<!-- The iOS app signs in to Home Assistant with this page as its client_id; HA only redirects to the app if the page
+     declares it, and reads just the first 10 kB, so this stays near the top. -->
+<link rel="redirect_uri" href="feedme://auth-callback">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Feed Me</title>
 <meta name="description" content="A calm, fast, offline-friendly RSS reader.">
@@ -3232,10 +3235,18 @@ const haClientId = () => location.origin + '/';
 const lsGet = (k, d) => { try { return JSON.parse(localStorage.getItem(k) || 'null') ?? d; } catch { return d; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
 const authErr = msg => Object.assign(new Error(msg), { auth: true });
+// In the iOS app (caps 'auth') the app holds the session: it signs in with a system sheet, keeps the refresh token in
+// the Keychain and hands this page a current access token for the WebSocket; REST calls go through it too (a page
+// on the app's own origin can't call HA: CORS). The hub hand-over and HA's stored tokens stay web-only.
+// "Don't sync on this phone" is feedme.local ("Use on this device only").
+const NAUTH = window.native?.caps?.includes('auth') ? window.native : null;
+const nCall = (m, a) => NAUTH.call(m, a).catch(e => { const t = String(e?.message || e); throw t.startsWith('AUTH: ') ? authErr(t.slice(6)) : new Error(t); });
+const noSync = () => !!NAUTH && !!localStorage.getItem('feedme.local');
+const haRel = () => NAUTH ? haBase() + '/' : location.href; // what Home feed links are relative to
 
-function haSave(d) { AC.auth = d; d ? lsSet('feedme.ha', d) : localStorage.removeItem('feedme.ha'); if (!d) homeUser = null; buildFeedMap(); }
+function haSave(d) { AC.auth = d; if (!NAUTH) d ? lsSet('feedme.ha', d) : localStorage.removeItem('feedme.ha'); if (!d) homeUser = null; buildFeedMap(); }
 function haLoad() {
-  if (!haHosted()) return;
+  if (!haHosted() || NAUTH) return; // the app: haNativeLoad
   const m = location.hash.match(/[#&]hv-signin=([^&]+)/);
   if (m) {
     const rest = location.hash.replace(m[0], '').replace(/^&/, '#');
@@ -3257,6 +3268,7 @@ function haLoad() {
   AC.auth = null;
 }
 function haLogin() {
+  if (NAUTH) { flush(); savePlace(); localStorage.removeItem('feedme.signedout'); return haNativeSignIn(); }
   try { sessionStorage.setItem('feedme.resume', JSON.stringify({ sel: S.selectedId, reading: document.body.classList.contains('reading'), rs: $('#rscroll').scrollTop })); } catch {}
   flush(); savePlace(); localStorage.removeItem('feedme.signedout');
   location.href = `/auth/authorize?response_type=code&client_id=${encodeURIComponent(haClientId())}`
@@ -3271,6 +3283,7 @@ async function haTokenRequest(body) {
 }
 // Back from HA's sign-in page with ?auth_callback=1&code=…
 async function haCallback() {
+  if (NAUTH) return haNativeLoad();
   const q = new URLSearchParams(location.search);
   if (!q.has('auth_callback') || !haHosted()) return;
   history.replaceState(history.state, '', location.pathname);
@@ -3280,12 +3293,39 @@ async function haCallback() {
 }
 async function haToken(force) {
   const d = AC.auth; if (!d) throw authErr('Not signed in');
+  if (NAUTH) { const t = await nCall('auth.token', { force: !!force }); AC.auth = { ...AC.auth, access_token: t.access_token, expires: t.expires }; return t.access_token; }
   if (d.llat) return d.access_token;
   if (force || Date.now() > (d.expires || 0) - 60e3) {
     if (!d.refresh_token) throw authErr('Your Home Assistant sign-in expired');
     haSave({ ...d, ...await haTokenRequest({ grant_type: 'refresh_token', refresh_token: d.refresh_token, client_id: d.clientId || haClientId() }) });
   }
   return AC.auth.access_token;
+}
+// The app: the session it already holds, else the web app's own earlier sign-in (feedme.ha, copied over with the rest
+// of this storage), handed to the app once and removed from here. Refreshes keep using the client_id it was issued to.
+async function haNativeLoad() {
+  const old = lsGet('feedme.ha', null);
+  localStorage.removeItem('feedme.ha');
+  try {
+    let st = await nCall('auth.state');
+    if (!st.signedIn && old?.refresh_token && old.clientId) {
+      let ha = haBase(); try { ha = old.hassUrl || new URL(old.clientId).origin; } catch {}
+      const r = await nCall('auth.adopt', { refresh_token: old.refresh_token, access_token: old.access_token || '', expires: old.expires || 0,
+        clientId: old.clientId, ha, revoke: old.from === 'feedme' }).catch(() => ({}));
+      if (r.reload) return new Promise(() => {}); // the app reloads this page with Home Assistant's address
+      st = await nCall('auth.state');
+    }
+    AC.auth = st.signedIn ? { native: 1 } : null;
+  } catch { AC.auth = null; }
+}
+async function haNativeSignIn() {
+  try {
+    const t = await nCall('auth.signIn', { ha: haBase() });
+    localStorage.removeItem('feedme.local'); // signing in here means syncing here
+    AC.user = null; AC.last = 0; AC.err = '';
+    haSave({ native: 1, access_token: t.access_token, expires: t.expires });
+    renderAccount(); render(); sync(); homeTick();
+  } catch (e) { toast(e.message); renderAccount(); }
 }
 // A short-lived WebSocket to HA (user data is only reachable there); it closes itself after a quiet spell.
 let wsP = null, wsIdle;
@@ -3357,7 +3397,9 @@ function homeHtml(body) {
 async function homeCreate() {
   if (Date.now() - homeCreated < 6e4) return; homeCreated = Date.now();
   const token = await haToken();
-  const api = (path, body) => fetch(haBase() + path, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+  const api = NAUTH ? (path, body) => nCall('ha.api', { path, method: 'POST', body })
+    .then(r => { if (r.status < 200 || r.status > 299) throw new Error(`Home Assistant answered ${r.status}`); return r.json; })
+    : (path, body) => fetch(haBase() + path, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
     .then(r => { if (!r.ok) throw new Error(`Home Assistant answered ${r.status}`); return r.json(); });
   const flow = await api('/api/config/config_entries/flow', { handler: 'local_todo' });
   const done = await api(`/api/config/config_entries/flow/${flow.flow_id}`, { todo_list_name: 'Home Feed' });
@@ -3392,12 +3434,12 @@ async function refreshHome() {
     }
     const sig = JSON.stringify(ev);
     if (a.hsig !== sig) {
-      const c = sanitize(homeHtml(ev.body), location.href);
+      const c = sanitize(homeHtml(ev.body), haRel());
       Object.assign(a, {
-        hsig: sig, title: (ev.icon ? ev.icon + ' ' : '') + ev.title, link: ev.link ? absUrl(ev.link, location.href) : '',
+        hsig: sig, title: (ev.icon ? ev.icon + ' ' : '') + ev.title, link: ev.link ? absUrl(ev.link, haRel()) : '',
         author: ev.srcName + (ev.by ? ' · ' + ev.by : ''), html: c.html, words: 0,
         text: String(ev.body || '').split('\n').map(l => l.replace(/^\s*[-•]\s+/, '').trim()).filter(Boolean).join('; ').slice(0, 400),
-        image: ev.image ? absUrl(ev.image, location.href) : '', home: { src: ev.src, srcName: ev.srcName, kind: ev.kind, actions: ev.actions || [] },
+        image: ev.image ? absUrl(ev.image, haRel()) : '', home: { src: ev.src, srcName: ev.srcName, kind: ev.kind, actions: ev.actions || [] },
       });
       if (!ev.hand && ev.kind !== 'nudge') a.date = Math.min(now, ev.t || a.date);
       markDirty(a);
@@ -3430,9 +3472,9 @@ async function homeTick() {
 // browser view that doesn't share Feed Me's storage. Only on the link that's opened, never stored.
 function homeOpen(url) {
   if (!url) return;
-  let u; try { u = new URL(url, location.href); } catch { return; }
+  let u; try { u = new URL(url, haRel()); } catch { return; }
   const d = AC.auth;
-  if (u.origin === new URL(haBase()).origin && u.pathname.startsWith('/local/') && d?.access_token) {
+  if (!NAUTH && u.origin === new URL(haBase()).origin && u.pathname.startsWith('/local/') && d?.access_token) {
     const t = { access_token: d.access_token, refresh_token: d.refresh_token || null, expires: d.expires || 0, llat: !!d.llat, clientId: d.clientId || haClientId() };
     u.hash = (u.hash.length > 1 ? u.hash + '&' : '#') + 'hv-signin=' + encodeURIComponent(btoa(JSON.stringify(t)));
   }
@@ -3552,7 +3594,7 @@ async function offerStarter() {
 const pushSync = v => haCall({ type: 'frontend/set_user_data', key: SYNC_KEY, value: { ...v, at: Date.now() } });
 
 async function sync() {
-  if (!AC.auth || AC.welcome) return;
+  if (!AC.auth || AC.welcome || noSync()) return;
   if (AC.busy) { AC.again = true; return AC.busy; }
   AC.busy = (async () => {
     try {
@@ -3560,6 +3602,12 @@ async function sync() {
       const me = { userId: AC.user.id, name: AC.user.name }, acct = lsGet('feedme.acct', {});
       if (acct.userId && acct.userId !== me.userId) { forgetLocal(); localStorage.removeItem('feedme.acct'); render(); toast(`Showing ${me.name}'s feeds`); }
       const { value } = await haCall({ type: 'frontend/get_user_data', key: SYNC_KEY });
+      // The app started without Home Assistant, on the built-in list: an account that already has feeds replaces it.
+      if (NAUTH && value?.v && acct.userId !== me.userId && !customized()) {
+        const keep = new Set((Array.isArray(value.feeds) ? value.feeds : []).map(f => f?.id));
+        AC.applying = true;
+        try { for (const f of [...S.feeds]) if (!keep.has(f.id)) removeFeed(f.id); } finally { AC.applying = false; }
+      }
       if (!value?.v) {
         // Nothing in this profile yet: this device's own subscriptions become theirs (the phone in use before accounts),
         // otherwise they pick from the starter list.
@@ -3591,7 +3639,7 @@ async function sync() {
 }
 let syncTimer = null;
 function syncSoon(ms = 2000) {
-  if (!AC.auth || AC.welcome) return;
+  if (!AC.auth || AC.welcome || noSync()) return;
   clearTimeout(syncTimer); syncTimer = setTimeout(() => { syncTimer = null; sync(); }, ms);
 }
 
@@ -3636,6 +3684,7 @@ function welcomeDone() {
 
 function renderAccount() {
   const el = $('#s-account'); if (!el) return;
+  if (NAUTH) return renderAppAccount(el);
   if (!haHosted()) { el.innerHTML = ''; return; }
   const u = AC.user;
   el.innerHTML = `<div class="sect">Account</div>` + (AC.auth
@@ -3644,12 +3693,46 @@ function renderAccount() {
     : `<div class="setrow"><span>Not signed in<br><span class="hint">Sign in with your Home Assistant account and your subscriptions and starred articles follow you to every device. Opening Feed Me from Home View's Apps signs you in by itself.</span></span><button class="btn primary" data-acct="signin">Sign in</button></div>`);
   $('#s-local').textContent = AC.auth ? 'Subscriptions and starred articles are kept in your Home Assistant profile; everything else stays on this device.' : 'Everything is stored on this device only.';
 }
+// The app: Home Assistant is optional (address, sign-in, or keep this phone to itself); without it nothing asks for it.
+function renderAppAccount(el) {
+  const ha = window.native.ha || (haHosted() ? location.origin : ''), u = AC.user, off = noSync();
+  const sect = `<div class="sect">Home Assistant</div>`;
+  if (!ha) {
+    el.innerHTML = sect + `<div class="setrow"><span>Not connected<br><span class="hint">Optional. Connect your Home Assistant and your subscriptions and starred articles follow you to every device, with the Home feed and Play on TV too.</span></span></div>
+      <div class="setrow"><input class="input" id="s-ha-url" type="url" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="https://homeassistant.local" value="https://homeassistant.local" aria-label="Home Assistant address" style="flex:1;min-width:0"><button class="btn primary" data-acct="connect">Connect</button></div>`;
+  } else {
+    el.innerHTML = sect + (AC.auth
+      ? `<div class="setrow"><span>${u ? `Signed in as <b>${esc(u.name)}</b>` : 'Signed in'}<br><span class="hint">${off ? 'Not syncing on this phone' : AC.err ? `Couldn't sync: ${esc(AC.err)}` : AC.last ? `Your subscriptions and starred articles follow you to every device · synced ${AC.last > Date.now() - 60e3 ? 'just now' : ago(AC.last) + ' ago'}` : 'Syncing…'}</span></span><button class="btn" data-acct="signout">Sign out</button></div>`
+        + (u?.is_admin ? `<div class="setrow"><span>Starter feeds for new accounts<br><span class="hint">${AC.starter ? `${AC.starter.starter.length} feeds from ${esc(AC.starter.by || 'an admin')}, all ticked; each person unticks what they don't want` : 'Not set: new accounts start from the built-in list'}</span></span><button class="btn" data-acct="starter">Use my ${S.feeds.length}</button></div>` : '')
+      : `<div class="setrow"><span>Not signed in<br><span class="hint">Sign in with your Home Assistant account and your subscriptions and starred articles follow you to every device.</span></span><button class="btn primary" data-acct="signin">Sign in</button></div>`)
+      + `<div class="setrow"><label for="s-ha-nosync">Don't sync on this phone<br><span class="hint">Subscriptions and stars stay on this phone only.</span></label><input type="checkbox" id="s-ha-nosync" data-acct="nosync"${off ? ' checked' : ''}></div>`
+      + `<div class="setrow"><span>${esc(ha)}</span>${window.native.ha ? `<button class="btn" data-acct="disconnect">Disconnect</button>` : ''}</div>`;
+  }
+  $('#s-local').textContent = AC.auth && !off ? 'Subscriptions and starred articles are kept in your Home Assistant profile; everything else stays on this device.' : 'Everything is stored on this device only.';
+}
 async function accountAction(act) {
   if (act === 'signin') return haLogin();
+  if (act === 'connect') {
+    const b = $('#s-account [data-acct="connect"]'); b.disabled = true; b.textContent = 'Connecting…';
+    try { await nCall('ha.set', { url: $('#s-ha-url').value }); flush(); savePlace(); } // the app reloads the page
+    catch (e) { toast(e.message); renderAccount(); }
+    return;
+  }
+  if (act === 'disconnect') {
+    if (!confirm('Disconnect Home Assistant on this phone? Your feeds stay here, and stay in your Home Assistant profile.')) return;
+    flush(); savePlace(); AC.auth = null;
+    return nCall('ha.set', { url: null }).catch(e => toast(e.message));
+  }
+  if (act === 'nosync') {
+    if ($('#s-ha-nosync').checked) localStorage.setItem('feedme.local', '1');
+    else { localStorage.removeItem('feedme.local'); sync(); }
+    return renderAccount();
+  }
   if (act === 'signout') {
     if (!confirm('Sign out of Feed Me on this device? Your feeds stay here, and stay in your Home Assistant profile.')) return;
     const d = AC.auth; haSave(null); AC.user = null; AC.last = 0; localStorage.setItem('feedme.signedout', '1');
-    if (d?.from === 'feedme' && d.refresh_token) fetch(haBase() + '/auth/revoke', { method: 'POST', body: new URLSearchParams({ token: d.refresh_token }) }).catch(() => {});
+    if (NAUTH) nCall('auth.signOut').catch(() => {});
+    else if (d?.from === 'feedme' && d.refresh_token) fetch(haBase() + '/auth/revoke', { method: 'POST', body: new URLSearchParams({ token: d.refresh_token }) }).catch(() => {});
     return renderAccount();
   }
   if (act === 'starter') {
@@ -3714,7 +3797,7 @@ async function init() {
   if (S.feeds.some(f => !f.lastFetched || f.error) || Date.now() - S.lastRefresh > 60e3) refreshAll(S.feeds, { quiet: true });
   else homeTick();
   if (AC.auth) { sync(); renderList(); }
-  else if (haHosted() && S.feeds.length && Date.now() - (+localStorage.getItem('feedme.nudged') || 0) > 3 * 864e5 && !localStorage.getItem('feedme.signedout')) {
+  else if (haHosted() && S.feeds.length && Date.now() - (+localStorage.getItem('feedme.nudged') || 0) > 3 * 864e5 && !localStorage.getItem('feedme.signedout') && !noSync()) {
     localStorage.setItem('feedme.nudged', Date.now());
     toast('Sign in to keep your feeds with your Home Assistant account', 'Sign in', haLogin);
   }

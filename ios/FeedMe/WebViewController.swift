@@ -74,10 +74,11 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         DispatchQueue.main.asyncAfter(deadline: .now() + 60) { if !settled { NSLog("FeedMe migration timed out"); failed() } }
     }
 
-    private static func bridgeScript() -> String {
+    static func bridgeScript() -> String {
         let url = Bundle.main.url(forResource: "bridge", withExtension: "js")!
         let info: [String: Any] = [
-            "caps": ["audio", "fetch", "download", "net", "images"],
+            "caps": ["audio", "fetch", "download", "net", "images", "auth"],
+            "ha": HAAuth.shared.haURL ?? NSNull(), // Home Assistant's address, null until it's connected (Auth.swift)
             "bridge": 1,
             "app": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "",
         ]
@@ -145,7 +146,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
                 do { replyHandler(try await NativeFetch.fetch(u, timeout: timeout, binary: args["binary"] as? Bool ?? false), nil) }
                 catch { replyHandler(nil, (error as NSError).code == NSURLErrorTimedOut ? "Timed out" : error.localizedDescription) }
             }
-        default: replyHandler(nil, "Unknown method \(method)")
+        default: if !HAAuth.shared.handle(method, args, webView, replyHandler) { replyHandler(nil, "Unknown method \(method)") }
         }
     }
 
