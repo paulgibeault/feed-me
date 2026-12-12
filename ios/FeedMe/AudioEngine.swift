@@ -34,6 +34,11 @@ final class AudioEngine: NSObject {
     private var itemObservers: [NSKeyValueObservation] = []
     private var statusObserver: NSKeyValueObservation?
     private var endObserver: NSObjectProtocol?
+    /// An episode Siri, Shortcuts or the widget started (`start`) that the page hasn't taken up yet. Until it does, the
+    /// player's events carry `nativeGen`, a number the page never uses, so the page ignores them (it still has its own
+    /// episode loaded, and would otherwise save this one's place, or mark it played, under that one).
+    private var pinned: EpisodeInfo?
+    private static let nativeGen = -1
 
     private static let savedKey = "feedme.audio.saved" // [url: position], survives the app being killed
 
@@ -58,6 +63,13 @@ final class AudioEngine: NSObject {
     /// Starts from `at`, except when the page is reopening its episode at launch (`restore`): then the app's own
     /// saved position wins, since it kept counting while the page was frozen in the background.
     func load(url original: URL, key: String, gen g: Int, at: Double, rate r: Float, restore: Bool) -> [String: Any] {
+        // Siri or the widget started an episode before the page was up: the page reopening its older one at launch
+        // mustn't replace it. The page is told to show the one playing (Shortcuts.swift), and then loads that.
+        if restore, let pinned, pinned.id == currentKey, key != pinned.id, player.currentItem != nil {
+            Podcasts.showInPage(pinned) // again: the first word may have gone to a page that's gone
+            return ["kept": true, "pinned": pinned.id]
+        }
+        pinned = nil
         let u = original.upgradedToHTTPS // no plain http to the internet (HTTPS.swift)
         rate = r
         gen = g
@@ -81,8 +93,26 @@ final class AudioEngine: NSObject {
         setItem(Downloads.shared.localFile(for: key) ?? u)
         Downloads.shared.playerReleased()
         updateNowPlaying()
+        if let f = SharedStore.artworkFile { try? FileManager.default.removeItem(at: f) } // the last episode's
+        publish()
         return ["kept": false, "at": startAt]
     }
+
+    /// Siri, Shortcuts or the widget (Shortcuts.swift): play an episode with no page, from the app's saved place in it
+    /// if there is one (as when the page reopens it at launch), else from `e.position`.
+    func start(_ e: EpisodeInfo, rate r: Float) {
+        // already loaded (by the page, or by an earlier start): just play it
+        if e.id == currentKey, let item = player.currentItem, item.status != .failed { return play() }
+        guard let u = URL(string: e.url) else { return }
+        pinned = nil // this one replaces an earlier one the page hasn't taken up
+        _ = load(url: u, key: e.id, gen: Self.nativeGen, at: e.position, rate: r, restore: true)
+        pinned = e
+        setMeta(title: e.title, artist: e.show, art: e.art)
+        play()
+    }
+
+    /// Played to the end: Play would start it over.
+    var isAtEnd: Bool { atEnd }
 
     private func setItem(_ source: URL) {
         let item = AVPlayerItem(url: source)
@@ -142,14 +172,22 @@ final class AudioEngine: NSObject {
     func setMeta(title t: String, artist a: String, art: String?) {
         title = t; artist = a
         updateNowPlaying()
+        publish()
         guard let art, let artURL = URL(string: art)?.upgradedToHTTPS, art != self.artURL else { return }
         self.artURL = art
         Task {
             guard let (data, _) = try? await URLSession.shared.data(from: artURL, delegate: UpgradeRedirects.shared), let image = UIImage(data: data) else { return }
+            // a small copy for the Listening widget, which can't load pictures itself
+            let side = max(image.size.width, image.size.height), scale = min(1, 300 / max(side, 1))
+            let thumb = await image.byPreparingThumbnail(ofSize: CGSize(width: image.size.width * scale, height: image.size.height * scale))
             await MainActor.run {
                 guard self.artURL == art else { return }
                 self.artwork = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
                 self.updateNowPlaying()
+                if let file = SharedStore.artworkFile, let jpeg = thumb?.jpegData(compressionQuality: 0.8) {
+                    try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+                    if (try? jpeg.write(to: file, options: .atomic)) != nil { Shortcuts.reloadWidgets(WidgetKind.listening) }
+                }
             }
         }
     }
@@ -177,8 +215,9 @@ final class AudioEngine: NSObject {
         player.pause()
         if let currentKey { var s = Self.saved(); s[currentKey] = nil; UserDefaults.standard.set(s, forKey: Self.savedKey) }
         player.replaceCurrentItem(with: nil)
-        url = nil; currentKey = nil; ready = false
+        url = nil; currentKey = nil; ready = false; pinned = nil
         Downloads.shared.playerReleased()
+        publish() // closed: the widget offers the newest episode instead
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
@@ -227,6 +266,7 @@ final class AudioEngine: NSObject {
         lastPaused = paused
         if paused { save(force: true) }
         updateNowPlaying()
+        publish()
         emit(paused ? "pause" : "play")
     }
 
@@ -243,6 +283,7 @@ final class AudioEngine: NSObject {
         if !lastPaused { lastPaused = true; emit("pause") }
         if let currentKey { var s = Self.saved(); s[currentKey] = nil; UserDefaults.standard.set(s, forKey: Self.savedKey) }
         updateNowPlaying()
+        publish()
         emit("ended")
     }
 
@@ -331,5 +372,18 @@ final class AudioEngine: NSObject {
         s[currentKey] = t
         if s.count > 50 { s = Dictionary(uniqueKeysWithValues: s.suffix(40)) } // a dictionary has no order; just keep it small
         UserDefaults.standard.set(s, forKey: Self.savedKey)
+        publish(reload: false) // the place only: no widget reload every few seconds
+    }
+
+    /// What Siri, Shortcuts and the Listening widget know of the player (SharedStore), kept after the app quits.
+    private func publish(reload: Bool = true) {
+        var snap: PlayerSnapshot?
+        if let currentKey, let url {
+            let d = player.currentItem?.duration.seconds ?? 0
+            snap = PlayerSnapshot(episode: EpisodeInfo(id: currentKey, title: title, show: artist, url: url.absoluteString, art: artURL,
+                                                       position: position, duration: d.isFinite ? d : 0),
+                                  playing: !isPaused, finished: atEnd, rate: Double(rate))
+        }
+        if SharedStore.write(snap, SharedStore.playerKey), reload { Shortcuts.reloadWidgets(WidgetKind.listening) }
     }
 }

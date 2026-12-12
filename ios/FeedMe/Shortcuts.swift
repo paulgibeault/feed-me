@@ -1,0 +1,253 @@
+import AppIntents
+import UIKit
+import WidgetKit
+
+// Siri, Shortcuts and Spotlight (App Intents), feedme:// links, links shared with "Add to Feed Me", and the data the
+// widgets show. Podcast intents play natively (AudioEngine) and need no page; the others open the app and hand the
+// page what to do through the bridge: `native.on('intent', x => …)`, queued until the page says it's ready
+// (`intents.ready`). The page in turn sends what the widgets show (`widget.snapshot`).
+
+// MARK: intents that open the app
+
+enum FeedList: String, AppEnum {
+    case unread, starred, podcasts, today, all
+
+    static let typeDisplayRepresentation: TypeDisplayRepresentation = "List"
+    static let caseDisplayRepresentations: [FeedList: DisplayRepresentation] = [
+        .unread: DisplayRepresentation(title: "Unread", image: .init(systemName: "tray.full")),
+        .starred: DisplayRepresentation(title: "Starred", image: .init(systemName: "star")),
+        .podcasts: DisplayRepresentation(title: "Podcasts", image: .init(systemName: "headphones")),
+        .today: DisplayRepresentation(title: "Last 24 Hours", image: .init(systemName: "sun.max")),
+        .all: DisplayRepresentation(title: "All Articles", image: .init(systemName: "tray")),
+    ]
+}
+
+struct OpenListIntent: AppIntent {
+    static let title: LocalizedStringResource = "Open List"
+    static let description = IntentDescription("Opens Feed Me on your unread or starred articles, your podcasts, the last 24 hours or everything. Unread and All Articles also set the Unread only switch, as tapping it would.")
+    static let openAppWhenRun = true
+
+    @Parameter(title: "List", default: .unread)
+    var list: FeedList
+
+    static var parameterSummary: some ParameterSummary { Summary("Open \(\.$list)") }
+
+    init() {}
+    init(list: FeedList) { self.list = list }
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        IntentInbox.shared.send(["action": "open", "view": list.rawValue])
+        return .result()
+    }
+}
+
+struct AddFeedIntent: AppIntent {
+    static let title: LocalizedStringResource = "Add Feed"
+    static let description = IntentDescription("Subscribes to a website, blog, newsletter, podcast or YouTube channel. Feed Me finds its feed.")
+    static let openAppWhenRun = true
+
+    @Parameter(title: "Address", description: "A web address, such as a site, a podcast link or a YouTube channel.",
+               inputOptions: String.IntentInputOptions(keyboardType: .URL, capitalizationType: .none, autocorrect: false),
+               requestValueDialog: "Which site or podcast?")
+    var address: String
+
+    static var parameterSummary: some ParameterSummary { Summary("Add \(\.$address) to Feed Me") }
+
+    init() {}
+    init(address: String) { self.address = address }
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        let a = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        IntentInbox.shared.send(["action": "add", "url": a, "go": !a.isEmpty])
+        return .result()
+    }
+}
+
+// MARK: podcast intents (declared in WidgetsShared/PlaybackIntents.swift, shared with the widget's buttons)
+
+extension ResumePodcastIntent {
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        guard Podcasts.resume() || Podcasts.playLatest() else { throw PodcastIntentError.nothingToResume }
+        return .result()
+    }
+}
+
+extension PausePodcastIntent {
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        AudioEngine.shared.pause()
+        return .result()
+    }
+}
+
+extension PlayLatestEpisodeIntent {
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        guard Podcasts.playLatest() else { throw PodcastIntentError.noNewEpisode }
+        return .result()
+    }
+}
+
+/// What the podcast intents do: play natively, then tell the page which episode it is, so its player shows it.
+@MainActor
+enum Podcasts {
+    /// The episode in the player, or the last one the app played (after it quit); not one played to the end (Play would
+    /// start it over: the intent plays the newest episode instead).
+    static func resume() -> Bool {
+        let engine = AudioEngine.shared
+        if engine.currentKey != nil { guard !engine.isAtEnd else { return false }; engine.play(); return true }
+        guard let last = SharedStore.read(PlayerSnapshot.self, SharedStore.playerKey), !last.finished else { return false }
+        start(last.episode, rate: last.rate)
+        return true
+    }
+
+    /// The newest episode the page knows of that hasn't been played.
+    static func playLatest() -> Bool {
+        guard let page = SharedStore.read(PageSnapshot.self, SharedStore.pageKey) else { return false }
+        // not the one just played to the end, which a page frozen in the background hasn't marked played yet
+        let engine = AudioEngine.shared, last = SharedStore.read(PlayerSnapshot.self, SharedStore.playerKey)
+        let finished = engine.isAtEnd ? engine.currentKey : last?.finished == true ? last?.episode.id : nil
+        guard let latest = [page.latest, page.next].compactMap({ $0 }).first(where: { $0.id != finished }) else { return false }
+        start(latest, rate: page.rate)
+        return true
+    }
+
+    private static func start(_ e: EpisodeInfo, rate: Double) {
+        AudioEngine.shared.start(e, rate: Float(rate > 0 ? rate : 1))
+        showInPage(e)
+    }
+
+    /// Tells the page which episode plays, with enough to show it even if the page no longer has its article.
+    static func showInPage(_ e: EpisodeInfo) {
+        IntentInbox.shared.send(["action": "play", "id": e.id, "episode": [
+            "title": e.title, "show": e.show, "url": e.url, "art": e.art ?? "", "position": e.position, "duration": e.duration,
+        ]])
+    }
+}
+
+// MARK: Siri and Spotlight phrases
+
+struct FeedMeShortcuts: AppShortcutsProvider {
+    static var appShortcuts: [AppShortcut] {
+        AppShortcut(intent: ResumePodcastIntent(), phrases: [
+            "Resume my podcast in \(.applicationName)",
+            "Continue listening in \(.applicationName)",
+            "Resume \(.applicationName)",
+        ], shortTitle: "Resume Podcast", systemImageName: "play.circle")
+        AppShortcut(intent: PlayLatestEpisodeIntent(), phrases: [
+            "Play the latest episode in \(.applicationName)",
+            "Play my newest podcast in \(.applicationName)",
+        ], shortTitle: "Play Latest Episode", systemImageName: "sparkles")
+        AppShortcut(intent: PausePodcastIntent(), phrases: [
+            "Pause my podcast in \(.applicationName)",
+            "Pause \(.applicationName)",
+        ], shortTitle: "Pause Podcast", systemImageName: "pause.circle")
+        AppShortcut(intent: OpenListIntent(), phrases: [
+            "Open \(\.$list) in \(.applicationName)",
+            "Show \(\.$list) in \(.applicationName)",
+            "Show my unread articles in \(.applicationName)",
+        ], shortTitle: "Open List", systemImageName: "tray.full")
+        AppShortcut(intent: AddFeedIntent(), phrases: [
+            "Add a feed to \(.applicationName)",
+            "Subscribe in \(.applicationName)",
+        ], shortTitle: "Add Feed", systemImageName: "plus.circle")
+    }
+
+    static let shortcutTileColor: ShortcutTileColor = .orange
+}
+
+// MARK: handing things to the page
+
+/// Things for the page to do, kept until it says it's ready (after a launch, reload or crash of its process).
+@MainActor
+final class IntentInbox {
+    static let shared = IntentInbox()
+    /// Sends one to the page (WebViewController's `emit("intent", …)`).
+    var deliver: (([String: Any]) -> Void)?
+    private var queue: [[String: Any]] = []
+    private var ready = false
+
+    func send(_ x: [String: Any]) {
+        if ready, let deliver { deliver(x) } else { queue.append(x) }
+    }
+
+    /// The page has registered `native.on('intent')`: it takes what's waiting.
+    func pageReady() -> [[String: Any]] {
+        ready = true
+        defer { queue = [] }
+        return queue
+    }
+
+    /// A new page is loading; hold things until it's ready.
+    func pageGone() { ready = false }
+}
+
+@MainActor
+enum Shortcuts {
+    static let caps = ["intents"]
+
+    /// `feedme://` links: from the widgets, and from other apps (which can only fill in the Add dialog).
+    ///   feedme://add?url=<address>   feedme://open/<unread|starred|podcasts|today|all>   feedme://article/<id>
+    /// feedme://auth-callback belongs to the Home Assistant sign-in sheet, which takes it itself.
+    static func open(_ url: URL) {
+        guard url.scheme == "feedme" else { return }
+        let parts = url.pathComponents.filter { $0 != "/" }
+        switch url.host() {
+        case "add":
+            let a = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "url" }?.value ?? ""
+            IntentInbox.shared.send(["action": "add", "url": a, "go": false])
+        case "open":
+            if let list = parts.first.flatMap(FeedList.init(rawValue:)) { IntentInbox.shared.send(["action": "open", "view": list.rawValue]) }
+        case "article":
+            if let id = parts.first, !id.isEmpty { IntentInbox.shared.send(["action": "article", "id": id]) }
+        default: break
+        }
+    }
+
+    /// Listens for "Add to Feed Me" (a Darwin notification from the share extension), so a link shared while the app is
+    /// on screen (from its own share sheet) is added at once, not only when the app next comes to the front.
+    static func listen() {
+        guard SharedStore.appGroup != nil else { return } // no share extension without one
+        CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), nil, { _, _, _, _, _ in
+            Task { @MainActor in Shortcuts.becameActive() }
+        }, SharedStore.sharedNotification as CFString, nil, .deliverImmediately)
+    }
+
+    /// The app came to the front (or a link was just shared): links shared with "Add to Feed Me" are added, one after
+    /// another.
+    static func becameActive() {
+        for link in SharedStore.takeShared() { IntentInbox.shared.send(["action": "add", "url": link, "go": true]) }
+    }
+
+    /// Bridge calls for this part: `intents.ready` and `widget.snapshot`. False if the method isn't one of them.
+    static func handle(_ method: String, _ args: [String: Any], _ reply: @escaping (Any?, String?) -> Void) -> Bool {
+        switch method {
+        case "intents.ready":
+            reply(IntentInbox.shared.pageReady(), nil)
+        case "widget.snapshot":
+            guard let data = try? JSONSerialization.data(withJSONObject: args),
+                  let snap = try? SharedStore.decoder.decode(PageSnapshot.self, from: data) else { reply(nil, "Bad snapshot"); return true }
+            if SharedStore.write(snap, SharedStore.pageKey) { reloadWidgets(WidgetKind.unread, WidgetKind.listening) }
+            reply(true, nil)
+        default:
+            return false
+        }
+        return true
+    }
+
+    /// Only when there are widgets to reload (an App Group); throttled per kind, as the page can send often.
+    static func reloadWidgets(_ kinds: String...) {
+        guard SharedStore.group != nil else { return }
+        for kind in kinds where pending.insert(kind).inserted {
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(1))
+                pending.remove(kind)
+                WidgetCenter.shared.reloadTimelines(ofKind: kind)
+            }
+        }
+    }
+    private static var pending = Set<String>()
+}

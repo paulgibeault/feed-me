@@ -6,7 +6,26 @@
 	objectVersion = 77;
 	objects = {
 
+/* Begin PBXContainerItemProxy section */
+		4E12868AF74F37B78728C0C0 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = FE0000000000000000000009 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = B90EEF7620AD2022ACC85341;
+			remoteInfo = FeedMeWidgets;
+		};
+		C961B750C56201FBD9116D04 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = FE0000000000000000000009 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 549DD4E2E8715CE164BD8168;
+			remoteInfo = FeedMeShare;
+		};
+/* End PBXContainerItemProxy section */
+
 /* Begin PBXFileReference section */
+		0B14F821D16767295443067D /* FeedMeWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = FeedMeWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		B3412A197EC1D09CC6F4E355 /* FeedMeShare.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = FeedMeShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		FE0000000000000000000001 /* FeedMe.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = FeedMe.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		FE0000000000000000000010 /* Base.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Base.xcconfig; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -17,9 +36,43 @@
 			path = FeedMe;
 			sourceTree = "<group>";
 		};
+		264D33DBDBFCFAA811C06969 /* Shared */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Shared;
+			sourceTree = "<group>";
+		};
+		780D10399DF9F2BCF8FDF2EC /* WidgetsShared */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = WidgetsShared;
+			sourceTree = "<group>";
+		};
+		B1636B532E9E701CDBAD1EBF /* Widgets */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Widgets;
+			sourceTree = "<group>";
+		};
+		DBF5B5ADA7C5CC410160D223 /* Share */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Share;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
+		D257620A4C290286E6D86A6E /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		0FC19816DF7956B336650D81 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		FE0000000000000000000003 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
@@ -34,6 +87,10 @@
 			isa = PBXGroup;
 			children = (
 				FE0000000000000000000002 /* FeedMe */,
+				264D33DBDBFCFAA811C06969 /* Shared */,
+				780D10399DF9F2BCF8FDF2EC /* WidgetsShared */,
+				B1636B532E9E701CDBAD1EBF /* Widgets */,
+				DBF5B5ADA7C5CC410160D223 /* Share */,
 				FE0000000000000000000011 /* Config */,
 				FE0000000000000000000005 /* Products */,
 			);
@@ -51,6 +108,8 @@
 			isa = PBXGroup;
 			children = (
 				FE0000000000000000000001 /* FeedMe.app */,
+				0B14F821D16767295443067D /* FeedMeWidgets.appex */,
+				B3412A197EC1D09CC6F4E355 /* FeedMeShare.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -58,6 +117,49 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
+		B90EEF7620AD2022ACC85341 /* FeedMeWidgets */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 03A7174AD56940F1EFEE933F /* Build configuration list for PBXNativeTarget "FeedMeWidgets" */;
+			buildPhases = (
+				E7B15A90038AB1F975A056CD /* Sources */,
+				D257620A4C290286E6D86A6E /* Frameworks */,
+				1D699F952632FE792178E058 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				B1636B532E9E701CDBAD1EBF /* Widgets */,
+				264D33DBDBFCFAA811C06969 /* Shared */,
+				780D10399DF9F2BCF8FDF2EC /* WidgetsShared */,
+			);
+			name = FeedMeWidgets;
+			productName = FeedMeWidgets;
+			productReference = 0B14F821D16767295443067D /* FeedMeWidgets.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+		549DD4E2E8715CE164BD8168 /* FeedMeShare */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 351800B64F4EE88BF2438B54 /* Build configuration list for PBXNativeTarget "FeedMeShare" */;
+			buildPhases = (
+				44658D5544D83D1DF43CCF84 /* Sources */,
+				0FC19816DF7956B336650D81 /* Frameworks */,
+				6B089A81E934DC5969498305 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				DBF5B5ADA7C5CC410160D223 /* Share */,
+				264D33DBDBFCFAA811C06969 /* Shared */,
+			);
+			name = FeedMeShare;
+			productName = FeedMeShare;
+			productReference = B3412A197EC1D09CC6F4E355 /* FeedMeShare.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 		FE0000000000000000000006 /* FeedMe */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = FE000000000000000000000B /* Build configuration list for PBXNativeTarget "FeedMe" */;
@@ -66,13 +168,18 @@
 				FE0000000000000000000003 /* Frameworks */,
 				FE0000000000000000000008 /* Resources */,
 				FE0000000000000000000012 /* Bundle web page */,
+				D3D0E0BE6040396B666166E1 /* Embed extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				661BD62F7C06589E2F1E1D1D /* PBXTargetDependency */,
+				3729621ADD65C39E9FC748E6 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				FE0000000000000000000002 /* FeedMe */,
+				264D33DBDBFCFAA811C06969 /* Shared */,
+				780D10399DF9F2BCF8FDF2EC /* WidgetsShared */,
 			);
 			name = FeedMe;
 			productName = FeedMe;
@@ -92,6 +199,12 @@
 					FE0000000000000000000006 = {
 						CreatedOnToolsVersion = 16.0;
 					};
+					B90EEF7620AD2022ACC85341 = {
+						CreatedOnToolsVersion = 27.2;
+					};
+					549DD4E2E8715CE164BD8168 = {
+						CreatedOnToolsVersion = 27.2;
+					};
 				};
 			};
 			buildConfigurationList = FE000000000000000000000A /* Build configuration list for PBXProject "FeedMe" */;
@@ -109,11 +222,27 @@
 			projectRoot = "";
 			targets = (
 				FE0000000000000000000006 /* FeedMe */,
+				B90EEF7620AD2022ACC85341 /* FeedMeWidgets */,
+				549DD4E2E8715CE164BD8168 /* FeedMeShare */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
+		1D699F952632FE792178E058 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		6B089A81E934DC5969498305 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		FE0000000000000000000008 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -124,6 +253,30 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
+		D3D0E0BE6040396B666166E1 /* Embed extensions */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			alwaysOutOfDate = 1;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+				"$(BUILT_PRODUCTS_DIR)/FeedMeWidgets.appex",
+				"$(BUILT_PRODUCTS_DIR)/FeedMeShare.appex",
+				"$(SRCROOT)/scripts/embed-extensions.sh",
+			);
+			name = "Embed extensions";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+				"$(TARGET_BUILD_DIR)/$(PLUGINS_FOLDER_PATH)/FeedMeWidgets.appex",
+				"$(TARGET_BUILD_DIR)/$(PLUGINS_FOLDER_PATH)/FeedMeShare.appex",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/bash;
+			shellScript = "\"$SRCROOT/scripts/embed-extensions.sh\" FeedMeWidgets FeedMeShare\n";
+		};
 		FE0000000000000000000012 /* Bundle web page */ = {
 			isa = PBXShellScriptBuildPhase;
 			buildActionMask = 2147483647;
@@ -160,6 +313,20 @@
 /* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
+		E7B15A90038AB1F975A056CD /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		44658D5544D83D1DF43CCF84 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		FE0000000000000000000007 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -169,7 +336,116 @@
 		};
 /* End PBXSourcesBuildPhase section */
 
+/* Begin PBXTargetDependency section */
+		661BD62F7C06589E2F1E1D1D /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = B90EEF7620AD2022ACC85341 /* FeedMeWidgets */;
+			targetProxy = 4E12868AF74F37B78728C0C0 /* PBXContainerItemProxy */;
+		};
+		3729621ADD65C39E9FC748E6 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 549DD4E2E8715CE164BD8168 /* FeedMeShare */;
+			targetProxy = C961B750C56201FBD9116D04 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
 /* Begin XCBuildConfiguration section */
+		73B3BF68E8B614420F191546 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = FE0000000000000000000010 /* Base.xcconfig */;
+			buildSettings = {
+				CODE_SIGNING_ALLOWED = "$(FEEDME_EXTENSIONS)";
+				CODE_SIGN_ENTITLEMENTS = "$(FEEDME_ENTITLEMENTS)";
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Config/Widgets-Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "Feed Me";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(FEEDME_BUNDLE_ID).widgets";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		89B9DA8607FFA0962F45C1A6 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = FE0000000000000000000010 /* Base.xcconfig */;
+			buildSettings = {
+				CODE_SIGNING_ALLOWED = "$(FEEDME_EXTENSIONS)";
+				CODE_SIGN_ENTITLEMENTS = "$(FEEDME_ENTITLEMENTS)";
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Config/Widgets-Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "Feed Me";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(FEEDME_BUNDLE_ID).widgets";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		D3B97B229C50CC27F2F934D7 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = FE0000000000000000000010 /* Base.xcconfig */;
+			buildSettings = {
+				CODE_SIGNING_ALLOWED = "$(FEEDME_EXTENSIONS)";
+				CODE_SIGN_ENTITLEMENTS = "$(FEEDME_ENTITLEMENTS)";
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Config/Share-Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "Feed Me";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(FEEDME_BUNDLE_ID).share";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		6843F1B1E25FC30F61119068 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = FE0000000000000000000010 /* Base.xcconfig */;
+			buildSettings = {
+				CODE_SIGNING_ALLOWED = "$(FEEDME_EXTENSIONS)";
+				CODE_SIGN_ENTITLEMENTS = "$(FEEDME_ENTITLEMENTS)";
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Config/Share-Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "Feed Me";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(FEEDME_BUNDLE_ID).share";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
 		FE000000000000000000000C /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -220,6 +496,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				GENERATE_INFOPLIST_FILE = YES;
+				CODE_SIGN_ENTITLEMENTS = "$(FEEDME_ENTITLEMENTS)";
 				INFOPLIST_FILE = Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Feed Me";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Feed Me connects to your Home Assistant on your home network, if you set one up, to sync your subscriptions.";
@@ -231,6 +508,7 @@
 					"@executable_path/Frameworks",
 				);
 				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = 1;
 			};
@@ -242,6 +520,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				GENERATE_INFOPLIST_FILE = YES;
+				CODE_SIGN_ENTITLEMENTS = "$(FEEDME_ENTITLEMENTS)";
 				INFOPLIST_FILE = Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Feed Me";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Feed Me connects to your Home Assistant on your home network, if you set one up, to sync your subscriptions.";
@@ -253,6 +532,7 @@
 					"@executable_path/Frameworks",
 				);
 				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = 1;
 			};
@@ -261,6 +541,24 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
+		03A7174AD56940F1EFEE933F /* Build configuration list for PBXNativeTarget "FeedMeWidgets" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				73B3BF68E8B614420F191546 /* Debug */,
+				89B9DA8607FFA0962F45C1A6 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		351800B64F4EE88BF2438B54 /* Build configuration list for PBXNativeTarget "FeedMeShare" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				D3B97B229C50CC27F2F934D7 /* Debug */,
+				6843F1B1E25FC30F61119068 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 		FE000000000000000000000A /* Build configuration list for PBXProject "FeedMe" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (

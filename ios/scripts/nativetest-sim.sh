@@ -1,0 +1,125 @@
+#!/bin/bash
+# Simulator check of the native features (FeedMe/Shortcuts.swift, FeedMe/NativeSelfTest.swift): Siri and Shortcuts
+# intents (Add Feed, Open List, Play Latest Episode, Pause, Resume), feedme:// links opened through iOS,
+# a link shared with "Add to Feed Me", the data the widgets show and their entries; then Play
+# Latest and Resume as the app starts, before its page, Resume after an episode ended, and an episode the page has
+# no article for. Draws the widgets to $WORK/widgets/*.png. Run by
+# selftest-sim.sh at its end; also on its own. Exits non-zero if a check fails.
+# First, on a new install, a feed added while the first-launch topics are open must not lose the topics.
+# Usage: ios/scripts/nativetest-sim.sh ["iPhone 16 Pro"]   (EXTENSIONS=NO: the free team's build, no App Group)
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+SIM=${1:-iPhone 16 Pro}
+WORK=${WORK:-${TMPDIR:-/tmp}/feedme-selftest}; MEDIA="$WORK/native-media"; mkdir -p "$MEDIA"
+MEDIA_PORT=${MEDIA_PORT:-8094}; EXTENSIONS=${EXTENSIONS:-YES}
+APP="$WORK/dd/Build/Products/Debug-iphonesimulator/FeedMe.app"
+
+[ -f "$MEDIA/episode.m4a" ] || say -r 160 --file-format=m4af --data-format=aac -o "$MEDIA/episode.m4a" \
+  "$(for i in $(seq 1 25); do printf 'This is part %s of the Feed Me native features test episode. ' "$i"; done)"
+cp "$MEDIA/episode.m4a" "$MEDIA/episode2.m4a"
+cp ios/FeedMe/Assets.xcassets/AppIcon.appiconset/icon-1024.png "$MEDIA/art.png"
+# a podcast with two episodes, and a feed of articles to share
+rss() { # rss <title> <items…>
+  printf '<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><title>%s</title><link>http://127.0.0.1:%s/</link><description>Self-test</description><image><url>http://127.0.0.1:%s/art.png</url></image>%s</channel></rss>\n' \
+    "$1" "$MEDIA_PORT" "$MEDIA_PORT" "$2"
+}
+item() { # item <title> <guid> <hours ago> [enclosure file]
+  local enc=""; [ -n "${4:-}" ] && enc="<enclosure url=\"http://127.0.0.1:$MEDIA_PORT/$4\" type=\"audio/mp4\" length=\"100000\"/>"
+  printf '<item><title>%s</title><guid>%s</guid><link>http://127.0.0.1:%s/%s.html</link><pubDate>%s</pubDate><description>Self-test item</description>%s</item>' \
+    "$1" "$2" "$MEDIA_PORT" "$2" "$(LC_ALL=C date -u -v-"$3"H '+%a, %d %b %Y %H:%M:%S GMT')" "$enc"
+}
+rss "Self-test podcast" "$(item 'Newest self-test episode' st-pod-2 1 episode2.m4a)$(item 'Older self-test episode' st-pod-1 30 episode.m4a)" > "$MEDIA/feed.xml"
+rss "Self-test articles" "$(item 'A shared article' st-art-1 2)" > "$MEDIA/feed2.xml"
+
+python3 ios/scripts/range_serve.py "$MEDIA" "$MEDIA_PORT" & P=$!
+trap 'kill $P 2>/dev/null || true' EXIT
+
+# by its id: a name alone means the newest iOS, and some simulators (iPhone 15 Pro here) only have an older one
+UDID=$(xcrun simctl list devices available -j | python3 -c 'import json, sys; print(next(d["udid"] for r in json.load(sys.stdin)["devices"].values() for d in r if d["name"] == sys.argv[1]))' "$SIM")
+xcodebuild -project ios/FeedMe.xcodeproj -scheme FeedMe -destination "id=$UDID" \
+  -derivedDataPath "$WORK/dd" FEEDME_EXTENSIONS="$EXTENSIONS" build -quiet
+xcrun simctl boot "$SIM" 2>/dev/null || true
+xcrun simctl bootstatus "$SIM" -b >/dev/null
+xcrun simctl uninstall "$SIM" dev.garage.feedme 2>/dev/null || true
+xcrun simctl install "$SIM" "$APP"
+: > "$WORK/native.log"
+
+run() { # run <phase>: launch the bundled page with -FeedMeNativeTest <phase>
+  local p=$1 log="$WORK/native-$1.log"
+  xcrun simctl launch --console-pty --terminate-running-process "$SIM" dev.garage.feedme -FeedMeNativeTest "$p" \
+    -FeedMeNativeFeed "http://127.0.0.1:$MEDIA_PORT/feed.xml" > "$log" 2>&1 &
+  local l=$!
+  for _ in $(seq 1 150); do grep -q "SELFTEST native-done" "$log" && break; sleep 1; done
+  [ "$p" = intents ] && xcrun simctl io "$SIM" screenshot "$WORK/native-screen.png" >/dev/null 2>&1 || true
+  kill $l 2>/dev/null || true; xcrun simctl terminate "$SIM" dev.garage.feedme 2>/dev/null || true
+  grep -o "SELFTEST native-.*" "$log" | tee -a "$WORK/native.log" || true
+}
+run picker; run intents; run cold; run cold-resume; run cold-unknown
+# the widgets and the share extension, as iOS registered them from the installed app
+PLUGINS=$(xcrun simctl spawn "$SIM" pluginkit -mA 2>/dev/null || true) # whole, not piped to grep -q (pipefail)
+for x in widgets share; do
+  if grep -q "dev.garage.feedme.$x(" <<<"$PLUGINS"; then echo "SELFTEST native-plugin $x registered" | tee -a "$WORK/native.log"; fi
+done
+
+DATA=$(xcrun simctl get_app_container "$SIM" dev.garage.feedme data)
+rm -rf "$WORK/widgets"; cp -R "$DATA/Documents/widgets" "$WORK/widgets" 2>/dev/null && echo "widgets drawn: $WORK/widgets/" || true
+
+python3 - "$WORK/native.log" "$EXTENSIONS" <<'PY'
+import json, re, sys
+log, ext = open(sys.argv[1]).read(), sys.argv[2] == 'YES'; bad = []
+def get(step):
+    m = re.search(r'SELFTEST native-' + re.escape(step) + r' (\{.*\})', log)
+    return json.loads(m.group(1)) if m else {}
+def check(ok, what):
+    if not ok: bad.append(what)
+add, snap, share = get('add'), get('snapshot'), get('share')
+pk = get('picker'); pb, pa = pk.get('before', {}), pk.get('after', {})
+ticked = pb.get('ticked', [])
+check(pb.get('open') and pb.get('feeds') == 0 and len(ticked) > 0 and pa.get('mid', {}).get('open')
+      and pa.get('mid', {}).get('feeds') == [pk.get('feed')] and not pa.get('open')
+      and set(pa.get('feeds', [])) == set(ticked) | {pk.get('feed')},
+      'new install: a feed added while the topics are open, then Follow, keeps the feed and adds the ticked topics')
+newest, older = add.get('newest'), add.get('older')
+check(add.get('subscribed') and add.get('title') == 'Self-test podcast' and add.get('episodes') == ['Newest self-test episode', 'Older self-test episode']
+      and not add.get('dialogOpen') and add.get('view', {}).get('type') == 'feed', 'Add Feed: the page found the feed and subscribed')
+check(snap.get('group') == ext, 'App Group present exactly when the extensions are on')
+check(len(re.findall(r'native-plugin (widgets|share) registered', log)) == (2 if ext else 0), 'widget and share extensions registered exactly when on')
+check(snap.get('unread') == add.get('unread') and snap.get('latest') == newest and snap.get('latestTitle') == 'Newest self-test episode'
+      and 'Newest self-test episode' in snap.get('headlines', []), "the page's snapshot: unread count, headlines, newest episode")
+check(snap.get('unreadEntry') == add.get('unread') and snap.get('unreadHeadlines', 0) >= 2, 'Unread widget entry')
+check(snap.get('listeningEpisode') == newest and snap.get('listeningIsLatest') is True, 'Listening widget entry: the newest episode, nothing playing')
+check(get('open-starred').get('view') == 'starred', 'Open List (Starred)')
+check(get('link-unread').get('ok') and get('link-unread').get('filter') == 'unread', 'feedme://open/unread through iOS')
+check(get('link-all').get('ok'), 'feedme://open/all shows everything (Unread only off)')
+check(get('link-article').get('ok') and get('link-article').get('selected') == newest, 'feedme://article/<id> through iOS')
+check(get('link-add').get('ok'), 'feedme://add fills in the Add dialog and waits')
+def playing(step, paused):
+    s = get(step); p, n = s.get('page', {}), s.get('native', {})
+    return p.get('id') == newest and p.get('paused') is paused and n.get('paused') is paused and s.get('nativeKey') == newest
+check(playing('play-latest', False), 'Play Latest Episode: plays natively, the page shows it')
+check(playing('pause', True), 'Pause Podcast')
+check(playing('resume', False), 'Resume Podcast')
+ps = get('player-snapshot')
+check(ps.get('id') == newest and ps.get('title') == 'Newest self-test episode' and ps.get('playing') is False and ps.get('position', 0) > 1
+      and ps.get('entryEpisode') == newest and ps.get('entryIsLatest') is False, 'player snapshot and Listening entry after pause')
+if ext:
+    check(share.get('shared') is True and share.get('subscribed') and not share.get('dialogOpen'), 'shared link added when the app came to the front')
+else:
+    check(share.get('shared') is False and not share.get('subscribed'), 'no App Group: nothing kept for a share extension')
+check(get('prepare-cold').get('playing') == older, "the page's own episode is the older one before the next launch")
+check(re.search(r'native-launch played latest=true', log) and playing('cold', False),
+      'Play Latest at launch: wins over the episode the page reopens, and the page shows it playing')
+check(re.search(r'native-launch resumed=true', log) and playing('cold-resume', False), 'Resume at launch: the last episode, from the app')
+ra = get('resume-after-end'); e, a = ra.get('ended', {}), ra.get('after', {})
+check(e.get('page', {}).get('id') == newest and e.get('page', {}).get('done') and e.get('native', {}).get('paused')
+      and ra.get('latest') == newest and a.get('page', {}).get('id') == older and a.get('page', {}).get('paused') is False
+      and a.get('nativeKey') == older and a.get('native', {}).get('paused') is False,
+      'Resume after the episode ended with the page frozen (snapshot still naming it): the next one, not the same over again')
+u = get('cold-unknown'); up = u.get('page', {})
+check(re.search(r'native-launch started unknown', log) and up.get('id') == 'st-gone' and up.get('title') == 'Episode with no article'
+      and up.get('paused') is False and u.get('nativeKey') == 'st-gone' and u.get('native', {}).get('paused') is False,
+      'an episode the page has no article for: shown from the episode data, playing')
+check(len(re.findall(r'native-widget \S+ drawn', log)) == 8, 'widgets drawn')
+print('native checks: ' + ('all passed' if not bad else 'FAILED: ' + '; '.join(bad)))
+sys.exit(1 if bad else 0)
+PY

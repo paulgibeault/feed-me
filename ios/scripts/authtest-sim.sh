@@ -15,7 +15,9 @@ python3 serve.py $APP_PORT >/dev/null 2>&1 & P1=$!
 python3 ios/scripts/mock_ha.py $HA_PORT --expires-in ${EXPIRES_IN:-1800} & P2=$!
 trap 'kill $P1 $P2 2>/dev/null || true' EXIT
 
-xcodebuild -project ios/FeedMe.xcodeproj -scheme FeedMe -destination "platform=iOS Simulator,name=$SIM" \
+# by its id: a name alone means the newest iOS, and some simulators (iPhone 15 Pro here) only have an older one
+UDID=$(xcrun simctl list devices available -j | python3 -c 'import json, sys; print(next(d["udid"] for r in json.load(sys.stdin)["devices"].values() for d in r if d["name"] == sys.argv[1]))' "$SIM")
+xcodebuild -project ios/FeedMe.xcodeproj -scheme FeedMe -destination "id=$UDID" \
   -derivedDataPath "$WORK/dd" build -quiet
 xcrun simctl boot "$SIM" 2>/dev/null || true
 xcrun simctl bootstatus "$SIM" -b >/dev/null

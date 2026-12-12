@@ -1029,7 +1029,8 @@ function saveFeeds() {
   trackFeeds();
   // a list with feeds in it is a choice made (init: the first-launch topics); a feed added from Add instead of the
   // topics ends the pick too
-  if (S.feeds.length) { localStorage.setItem('feedme.picked', '1'); if (AC.welcome?.topics) AC.welcome = null; }
+  // (not while the topics are on screen: a feed added meanwhile, from Siri or the share sheet, joins what they pick)
+  if (S.feeds.length) { localStorage.setItem('feedme.picked', '1'); if (AC.welcome?.topics && !$('#dlg-welcome').open) AC.welcome = null; }
   localStorage.setItem('feedme.feeds', JSON.stringify(S.feeds));
   buildFeedMap();
 }
@@ -1684,7 +1685,7 @@ function finishEpisode() {
   a.done = true; a.pos = 0;
   if (DL.get(a.id)?.state === 'done') dlRemove(a.id); // played: free the space
   if (!a.read) { a.read = true; scheduleNavOnly(); }
-  markDirty(a); updateItem(a); updateMini(); updateEpisodeUI();
+  markDirty(a); updateItem(a); updateMini(); updateEpisodeUI(); widgetSnapshot();
 }
 // progress readouts: mini player, reader episode header, lock screen
 function tick() {
@@ -2508,6 +2509,7 @@ function renderNav() {
   $('#view-title').textContent = viewTitle();
   document.title = c.total ? `(${c.total}) Feed Me` : 'Feed Me';
   if (navigator.setAppBadge) (c.total ? navigator.setAppBadge(c.total) : navigator.clearAppBadge()).catch(() => {});
+  widgetSnapshot();
   $$('.seg[aria-label=Filter] button').forEach(b => b.classList.toggle('on', b.dataset.filter === S.settings.filter));
   patchHTML($('#folders'), [...new Set(S.feeds.map(f => f.folder).filter(Boolean))].map(f => `<option value="${esc(f)}"></option>`).join(''));
 }
@@ -3248,7 +3250,7 @@ function bind() {
   $('#w-none').onclick = () => { $$('#w-list input[type=checkbox]').forEach(i => i.checked = false); welcomeCount(); };
   $('#w-go').onclick = welcomeDone;
   $('#w-add').onclick = () => { $('#dlg-welcome').close(); openAdd(); };
-  $('#dlg-welcome').addEventListener('close', () => renderList());
+  $('#dlg-welcome').addEventListener('close', () => { if (S.feeds.length && AC.welcome?.topics) AC.welcome = null; renderList(); });
   $$('#settings-body, #view-body').forEach(d => d.addEventListener('click', e => {
     const b = e.target.closest('.seg[data-set] button'); if (!b) return;
     setSetting(b.parentElement.dataset.set, b.dataset.v);
@@ -4005,6 +4007,74 @@ async function accountAction(act) {
   }
 }
 
+/* ---------- the iPhone app: Siri, Shortcuts, widgets, the share sheet ---------- */
+// The app hands the page things to do (native.on('intent')): Siri and Shortcuts (Open List, Add Feed), feedme:// links
+// from the widgets and other apps, links shared with "Add to Feed Me", and an episode Siri or the widget started
+// playing. In return the page tells the app what its widgets show (widget.snapshot). Nothing here runs elsewhere.
+const APP_INTENTS = !!window.native?.caps?.includes('intents');
+const intentAdds = []; // one Add dialog at a time
+function appIntent(x) {
+  if (x.action === 'add') { intentAdds.push(x); if (intentAdds.length === 1) nextIntentAdd(); return; }
+  if (x.action === 'play') { // an episode Siri or the widget started: show it (the app ignores it until the page loads it)
+    if (P.id === x.id) return;
+    const e = x.episode;
+    if (!S.articles.get(x.id)?.audio && e?.url) // its article is gone (removed feed, pruned): show it from what the app knows
+      S.articles.set(x.id, { id: x.id, feedId: null, title: e.title, author: e.show, audio: e.url, image: e.art, pos: e.position || 0, dur: e.duration || 0, date: Date.now(), read: true, starred: false, added: Date.now(), lastSeen: Date.now() });
+    if (S.articles.get(x.id)?.audio) playEpisode(x.id, { autoplay: false });
+    return;
+  }
+  // (not the first-launch topics: they wait for a choice)
+  $$('dialog[open]').forEach(d => { if (d.id !== 'dlg-welcome' && (d.id !== 'dlg-add' || !intentAdds.length)) d.close(); });
+  if (x.action === 'open') {
+    closeReader();
+    // Unread and All Articles are the two sides of the Unread only switch: they set it as a tap would, and it stays.
+    // The other lists keep the switch as the person left it.
+    if (x.view === 'unread' || x.view === 'all') { setView({ type: 'all' }); const f = x.view === 'unread' ? 'unread' : 'all'; if (S.settings.filter !== f) setFilter(f); }
+    else setView({ type: x.view === 'podcasts' ? 'audio' : x.view });
+  } else if (x.action === 'article') {
+    const a = S.articles.get(x.id);
+    if (!a) return toast("That article isn't here any more");
+    if (!S.list.includes(a.id)) setView(S.feedMap.has(a.feedId) ? { type: 'feed', id: a.feedId } : { type: 'all' });
+    selectArticle(a.id);
+  }
+}
+function nextIntentAdd() {
+  const x = intentAdds[0], d = $('#dlg-add');
+  if (!x) return;
+  if (d.open) d.close();
+  openAdd(x.url || '');
+  d.addEventListener('close', () => { intentAdds.shift(); setTimeout(nextIntentAdd, 300); }, { once: true });
+  if (x.go && x.url) $('#add-form').requestSubmit($('#add-go')); // from Siri or the share sheet: find the feed now
+}
+let snapTimer = 0, snapLast = '';
+function widgetSnapshot() {
+  if (!APP_INTENTS || !S.ready) return;
+  clearTimeout(snapTimer);
+  snapTimer = setTimeout(sendSnapshot, 1000);
+}
+function sendSnapshot() {
+  snapTimer = 0;
+  const c = counts(), arts = [...S.articles.values()].filter(a => S.feedMap.has(a.feedId)).sort((a, b) => (b.date || 0) - (a.date || 0));
+  const episode = ep => { if (!ep) return null; const f = S.feedMap.get(ep.feedId), art = ep.image || f?.image;
+    return { id: ep.id, title: ep.title || '', show: f?.title || '', url: epUrl(ep.audio), art: art ? epUrl(art) : null, position: ep.pos || 0, duration: ep.dur || 0 }; };
+  const [ep1, ep2] = arts.filter(a => a.audio && !a.done).slice(0, 2); // `next`: for when the newest ends while this page is frozen
+  const snap = { unread: c.total, starred: c.starred, rate: S.settings.speed || 1,
+    headlines: arts.filter(a => !a.read && !a.home).slice(0, 6).map(a => ({ id: a.id, title: a.title || '', source: S.feedMap.get(a.feedId)?.title || '', date: a.date || 0 })),
+    latest: episode(ep1), next: episode(ep2) };
+  const j = JSON.stringify(snap);
+  if (j === snapLast) return;
+  snapLast = j;
+  window.native.call('widget.snapshot', snap).catch(() => { snapLast = ''; });
+}
+function intentsInit() {
+  if (!APP_INTENTS) return;
+  window.native.on('intent', appIntent);
+  window.native.call('intents.ready').then(list => list.forEach(appIntent)).catch(() => {});
+  // timers stop in the background: what the widgets show goes out as the app leaves the screen
+  document.addEventListener('visibilitychange', () => { if (document.hidden && snapTimer) { clearTimeout(snapTimer); sendSnapshot(); } });
+  widgetSnapshot();
+}
+
 /* ---------- boot ---------- */
 async function init() {
   loadSettings(); applyTheme();
@@ -4076,7 +4146,7 @@ async function init() {
     else if (AC.auth && Date.now() - AC.last > 60e3) sync();
   });
 }
-init();
+init().then(intentsInit);
 </script>
 </body>
 </html>

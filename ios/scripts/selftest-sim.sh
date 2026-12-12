@@ -1,8 +1,9 @@
 #!/bin/bash
 # Build the app for the simulator, serve this checkout's index.html with serve.py, and run the native-audio
 # self-test (FeedMe/SelfTest.swift) on it; then check the bundled page: storage across relaunches and the one-time
-# move of data from the HA origin. Prints the SELFTEST lines; exits non-zero if a run doesn't finish or a check fails.
-# Usage: ios/scripts/selftest-sim.sh ["iPhone 16 Pro"]
+# move of data from the HA origin; then the native features (scripts/nativetest-sim.sh). Prints the SELFTEST lines;
+# exits non-zero if a run doesn't finish or a check fails.
+# Usage: ios/scripts/selftest-sim.sh ["iPhone 16 Pro"]   (EXTENSIONS=NO: build as the free team does, no widgets)
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 SIM=${1:-iPhone 16 Pro}
@@ -27,8 +28,13 @@ python3 serve.py $APP_PORT >/dev/null 2>&1 & P1=$!
 python3 ios/scripts/range_serve.py "$WORK/media" $MEDIA_PORT & P2=$!
 trap 'kill $P1 $P2 2>/dev/null || true' EXIT
 
-xcodebuild -project ios/FeedMe.xcodeproj -scheme FeedMe -destination "platform=iOS Simulator,name=$SIM" \
-  -derivedDataPath "$WORK/dd" build -quiet
+# with the widgets and share extension (the simulator needs no provisioning for their App Group); EXTENSIONS=NO
+# builds as the free team does
+EXTENSIONS=${EXTENSIONS:-YES}
+# by its id: a name alone means the newest iOS, and some simulators (iPhone 15 Pro here) only have an older one
+UDID=$(xcrun simctl list devices available -j | python3 -c 'import json, sys; print(next(d["udid"] for r in json.load(sys.stdin)["devices"].values() for d in r if d["name"] == sys.argv[1]))' "$SIM")
+xcodebuild -project ios/FeedMe.xcodeproj -scheme FeedMe -destination "id=$UDID" \
+  -derivedDataPath "$WORK/dd" FEEDME_EXTENSIONS="$EXTENSIONS" build -quiet
 xcrun simctl boot "$SIM" 2>/dev/null || true
 xcrun simctl bootstatus "$SIM" -b >/dev/null
 xcrun simctl install "$SIM" "$WORK/dd/Build/Products/Debug-iphonesimulator/FeedMe.app"
@@ -106,3 +112,7 @@ check(len(old) >= 3 and all(o.get('articles') == 302 and o.get('feeds') == 1 for
 print('bundle checks: ' + ('all passed' if not bad else 'FAILED: ' + '; '.join(bad)))
 sys.exit(1 if bad else 0)
 PY
+
+# Siri and Shortcuts, feedme:// links, "Add to Feed Me" and the widgets: their own script, on this simulator and build
+kill $P1 $P2 2>/dev/null || true; sleep 1
+WORK="$WORK" MEDIA_PORT="$MEDIA_PORT" EXTENSIONS="$EXTENSIONS" ios/scripts/nativetest-sim.sh "$SIM"
