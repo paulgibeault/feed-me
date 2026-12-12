@@ -905,7 +905,7 @@ function favicon(feed, cls = 'fav') {
 // youtube.com only for the feed of a channel that's pasted. (The web app can't read other sites' pages without a
 // proxy, so it keeps using Google's favicon service.)
 let iconMap = null;
-const iconWant = new Map(), iconAsked = new Set();
+const iconWant = new Map(), iconAsked = new Set(), iconFails = new Map();
 let iconBusy = 0;
 const iconCache = () => iconMap ||= lsGet('feedme.icons', {});
 const noIconHost = h => /(^|\.)(youtube\.com|youtu\.be)$/.test(h);
@@ -923,7 +923,9 @@ function iconPump() {
     findIcon(h, feed, !!old).catch(() => ({ u: '', answered: false })).then(({ u, answered }) => {
       iconBusy--;
       if (u || answered) { iconCache()[h] = { u: u || old, at: Date.now() }; lsSet('feedme.icons', iconMap); }
-      else setTimeout(() => iconAsked.delete(h), 10 * 60e3); // offline or timed out: not remembered; try again in a while
+      // offline or timed out: not remembered; tried again in a while, at most twice more this session (a site the app
+      // can never reach, such as one with no https, would otherwise be asked every 10 minutes)
+      else { const n = (iconFails.get(h) || 0) + 1; iconFails.set(h, n); if (n < 3) setTimeout(() => iconAsked.delete(h), 10 * 60e3); }
       if (u && !old) for (const el of $$(`.fav-l[data-fh="${CSS.escape(h)}"]`)) el.outerHTML = `<img class="fav" data-l="${esc(el.textContent)}" data-fh="${esc(h)}" src="${esc(u)}" alt="">`;
       iconPump();
     });
@@ -2737,7 +2739,7 @@ async function share(a = S.articles.get(S.selectedId)) {
   if (!a?.link) return;
   // in the app: the system share sheet, shown by the app (the same one as everywhere else on the iPhone)
   if (nativeHas('share') && /^https?:/i.test(a.link)) return window.native.call('share', { url: a.link, title: a.title || '' }).catch(() => {});
-  if (navigator.share) { try { await navigator.share({ title: a.title, url: a.link }); } catch {} return; }
+  if (navigator.share && !IN_APP) { try { await navigator.share({ title: a.title, url: a.link }); } catch {} return; }
   try { await navigator.clipboard.writeText(a.link); toast('Link copied'); } catch { toast(a.link); }
 }
 
