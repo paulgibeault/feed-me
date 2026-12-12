@@ -1178,6 +1178,63 @@ function ytId(u) {
   const m = /^https?:\/\/(?:(?:www|m)\.)?(?:youtube(?:-nocookie)?\.com\/(?:watch\?(?:.*&)?v=|shorts\/|embed\/|live\/|v\/)|youtu\.be\/)([\w-]{11})/.exec(u || '');
   return m ? m[1] : '';
 }
+// YouTube won't play in the app's bundled page (feedme-app://, no web address: error 153), so in the app videos play
+// in our small player page on GitHub Pages (site/yt.html), which embeds YouTube from a real https site and passes
+// its state on. A Debug build can point at another copy (-ytWrapper http://localhost:8612/yt.html). Elsewhere: ''.
+const YT_WRAPPER = 'https://paulgibeault.github.io/feed-me/yt.html';
+const YT_WRAP = !WEB_PAGE && APP_HTTPS ? (/^https?:\/\//.test(window.native.ytWrapper || '') ? window.native.ytWrapper : YT_WRAPPER) : '';
+const YT_WRAP_ORIGIN = YT_WRAP && new URL(YT_WRAP).origin;
+const ytWrapUrl = (id, start) => YT_WRAP + '?v=' + encodeURIComponent(id) + (start > 0 ? '&start=' + Math.floor(start) : '');
+// the picture that opens the video in a browser sheet: where there's no player page (offline, or YouTube said no)
+const ytLink = id => `<a class="player ext" href="https://www.youtube.com/watch?v=${encodeURIComponent(id)}" target="_blank" rel="noopener" aria-label="Play on YouTube"><img src="https://i.ytimg.com/vi/${encodeURIComponent(id)}/hqdefault.jpg" alt="" referrerpolicy="no-referrer"><span>&#9654;&#xFE0E;</span></a>`;
+const YT_ALLOW = 'autoplay; encrypted-media; picture-in-picture; fullscreen';
+// in the app, a YouTube iframe in an article's (sanitized) HTML plays through the player page too
+const ytWrapHtml = h => YT_WRAP && h ? h.replace(/<iframe\b([^>]*)>/g, (m, at) => {
+  const src = /\ssrc="([^"]*)"/.exec(at)?.[1]?.replace(/&amp;/g, '&') || '';
+  const id = ytId(src); if (!id) return m;
+  let start = 0; try { const u = new URL(src); start = parseInt(u.searchParams.get('start') || u.searchParams.get('t') || '0', 10) || 0; } catch {}
+  return `<iframe${at.replace(/\s(src|allow)="[^"]*"/g, '')} src="${esc(ytWrapUrl(id, start))}" allow="${YT_ALLOW}" data-ytw="${id}">`;
+}) : h;
+const YTW = { frames: new Map() }; // player page window → { el, state, t, d, error }
+// a player page that never says it's there (offline, blocked) or a video YouTube won't play: the picture link instead
+function ytFallback(el) {
+  if (!el?.isConnected) return;
+  const tmp = document.createElement('div'); tmp.innerHTML = ytLink(el.dataset.ytw);
+  (el.closest('.player') || el).replaceWith(tmp.firstChild);
+}
+function ytWatch(root) {
+  for (const el of root.querySelectorAll('iframe[data-ytw]')) {
+    if (!navigator.onLine) { ytFallback(el); continue; }
+    const check = () => { if (el.isConnected && !el.dataset.ready) ytFallback(el); };
+    el.addEventListener('load', () => setTimeout(check, 4000)); // something loaded, but not our page (an error)
+    // nothing loaded (a frame that can't connect never fires load); an embed in an article loads once it's near view
+    if (el.getAttribute('loading') !== 'lazy') setTimeout(check, 15000);
+    else { const io = new IntersectionObserver(es => { if (es.some(x => x.isIntersecting)) { io.disconnect(); setTimeout(check, 15000); } }); io.observe(el); }
+  }
+}
+function ytSend(cmd, extra = {}) {
+  for (const [w, f] of YTW.frames) {
+    if (!f.el.isConnected) { YTW.frames.delete(w); continue; }
+    w.postMessage({ feedme: 'yt', cmd, ...extra }, YT_WRAP_ORIGIN);
+  }
+}
+// only our player page, in a frame of this page, is listened to
+if (YT_WRAP) addEventListener('message', e => {
+  if (e.origin !== YT_WRAP_ORIGIN || e.data?.feedme !== 'yt' || !e.source) return;
+  const el = [...document.querySelectorAll('iframe[data-ytw]')].find(f => f.contentWindow === e.source);
+  if (!el) return;
+  const m = e.data;
+  let f = YTW.frames.get(e.source);
+  if (!f || f.el !== el) YTW.frames.set(e.source, f = { el, state: null, t: 0, d: 0, error: 0 });
+  if (m.type === 'ready') el.dataset.ready = '1';
+  else if (m.type === 'error') { f.error = Number(m.code) || -1; ytFallback(el); }
+  else if (m.type === 'state') {
+    if (Number.isFinite(m.t)) f.t = m.t;
+    if (Number.isFinite(m.d)) f.d = m.d;
+    if (m.state === 1 && f.state !== 1 && P.el && !P.el.paused) P.el.pause(); // one thing playing at a time
+    f.state = m.state;
+  }
+});
 // "1:02:03", "62:03" or "3723" → seconds
 function parseDur(v) {
   v = String(v ?? '').trim();
@@ -1399,7 +1456,7 @@ function playerInit() {
     tick();
   });
   au.addEventListener('timeupdate', () => { tick(); if (Date.now() - P.lastSave > 5000) savePos(); });
-  for (const ev of ['play', 'pause']) au.addEventListener(ev, () => { P.lastPlayed = Date.now(); if (ev === 'pause') { savePos(); flush(); } updateMini(); updateEpisodeUI(); });
+  for (const ev of ['play', 'pause']) au.addEventListener(ev, () => { P.lastPlayed = Date.now(); if (ev === 'play' && YT_WRAP) ytSend('pause'); if (ev === 'pause') { savePos(); flush(); } updateMini(); updateEpisodeUI(); });
   au.addEventListener('ended', finishEpisode);
   au.addEventListener('error', () => { if (au.src && P.id) toast(au.why || "Couldn't play this episode"); updateMini(); });
   const persist = () => { savePos(); flush(); };
@@ -2434,7 +2491,7 @@ function renderReader() {
   }
   const f = S.feedMap.get(a.feedId);
   const showFull = fullShown(a);
-  const content = httpsHtml(showFull ? a.full : a.html);
+  const content = ytWrapHtml(httpsHtml(showFull ? a.full : a.html));
   const words = showFull ? a.fullWords : a.words;
   const mins = Math.max(1, Math.round((words || 0) / 230));
   const vid = a.video;
@@ -2442,10 +2499,12 @@ function renderReader() {
   const aud = !vid && a.audio;
   const hm = a.home;
   const thin = !hm && !vid && !aud && !showFull && a.link && (a.words || 0) < 150;
-  // YouTube refuses to embed in a page with no web address (the app's bundled page: error 153), so there the picture
-  // opens the video in a browser sheet instead
-  const player = vid && !WEB_PAGE ? `<a class="player ext" href="https://www.youtube.com/watch?v=${encodeURIComponent(vid)}" target="_blank" rel="noopener" aria-label="Play on YouTube"><img src="https://i.ytimg.com/vi/${encodeURIComponent(vid)}/hqdefault.jpg" alt="" referrerpolicy="no-referrer"><span>&#9654;&#xFE0E;</span></a>`
-    : vid ? `<div class="player"><iframe src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(vid)}?rel=0&amp;playsinline=1" title="${esc(a.title)}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>` : '';
+  // YouTube refuses to embed in a page with no web address (the app's bundled page: error 153): there it plays in our
+  // player page (YT_WRAP), or else the picture opens the video in a browser sheet
+  const player = !vid ? ''
+    : YT_WRAP ? `<div class="player"><iframe src="${esc(ytWrapUrl(vid))}" data-ytw="${esc(vid)}" title="${esc(a.title)}" allow="${YT_ALLOW}" allowfullscreen></iframe></div>`
+    : !WEB_PAGE ? ytLink(vid)
+    : `<div class="player"><iframe src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(vid)}?rel=0&amp;playsinline=1" title="${esc(a.title)}" allow="${YT_ALLOW}" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>`;
   const nx = nextIn(1, a.id, true) || nextIn(1, a.id);
   body.innerHTML = `<article class="post">
     ${hm ? `<span class="kicker">${favicon(f)} ${esc(f?.title || '')}</span>` : `<a class="kicker" href="${esc(f?.siteUrl || a.link)}" target="_blank" rel="noopener">${favicon(f)} ${esc(f?.title || '')}</a>`}
@@ -2461,6 +2520,7 @@ function renderReader() {
     </div>
   </article>`;
   if (aud) { linkTimestamps($('.content', body), a.dur); updateEpisodeUI(); }
+  if (YT_WRAP) ytWatch(body);
   updateReaderBar();
 }
 

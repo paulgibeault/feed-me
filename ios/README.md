@@ -65,6 +65,19 @@ The app answers with `native.on('audio', s => …)` events: `s.type` is an `<aud
 Only the Feed Me page itself (`feedme-app://app`, or the `-FeedMeURL` copy in a development build; main frame) can
 use the bridge.
 
+## YouTube
+
+YouTube's player won't play in a page with no web address (on `feedme-app://` it shows error 153), so in the app the
+reader's video, and any YouTube iframe in an article, loads `https://paulgibeault.github.io/feed-me/yt.html?v=<id>`
+(`../site/yt.html`, `YT_WRAPPER` in `index.html`) in a frame, and that page embeds youtube-nocookie.com from a real
+https origin. It passes the player's state up (ready, playing/paused/ended, errors) and play/pause/seek down, only
+with a parent whose origin is `feedme-app://app` and only with YouTube's origins; the page uses it to pause a podcast
+when a video starts and the other way round. If the player page doesn't answer (offline, not published) or YouTube
+reports an error, the picture that opens the video in a Safari sheet takes its place. A Debug build can use another
+copy: `python3 -m http.server 8612 --directory site`, launch with `-ytWrapper http://localhost:8612/yt.html`;
+`-FeedMeYTTest <video id>` logs a `SELFTEST yt` line (the direct embed's error 153, then the wrapped player's states).
+The web app and desktop browsers embed YouTube directly, as before.
+
 ## Storage and the move from the HA-loaded app
 
 The page keeps localStorage and IndexedDB under the origin `feedme-app://app` (both persist across relaunches; the

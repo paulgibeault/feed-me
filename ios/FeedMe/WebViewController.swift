@@ -126,12 +126,16 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
 
     static func bridgeScript() -> String {
         let url = Bundle.main.url(forResource: "bridge", withExtension: "js")!
-        let info: [String: Any] = [
+        var info: [String: Any] = [
             "caps": ["audio", "fetch", "download", "net", "images", "auth"],
             "ha": HAAuth.shared.haURL ?? NSNull(), // Home Assistant's address, null until it's connected (Auth.swift)
             "bridge": 1,
             "app": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "",
         ]
+        #if DEBUG
+        // another copy of the YouTube player page (site/yt.html), e.g. -ytWrapper http://localhost:8612/yt.html
+        if let s = UserDefaults.standard.string(forKey: "ytWrapper") { info["ytWrapper"] = s }
+        #endif
         let json = String(data: try! JSONSerialization.data(withJSONObject: info), encoding: .utf8)!
         return try! String(contentsOf: url, encoding: .utf8).replacingOccurrences(of: "__INFO__", with: json)
     }
@@ -213,6 +217,8 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
 
     /// Only Feed Me itself stays in the app; everything else (articles, the hub, YouTube) opens in a Safari sheet, as
     /// links from the Home Screen web app open in a browser view. (Home Assistant sign-in is a native sheet.)
+    /// Frames inside the page load whatever they ask for: the YouTube player page (site/yt.html on github.io) and the
+    /// player in it, and embeds in articles. They never see the bridge (`isFeedMe`).
     private func staysInApp(_ url: URL) -> Bool {
         if AppScheme.isApp(home) { return AppScheme.isApp(url) || url.scheme == "about" }
         guard url.scheme == home.scheme, url.host == home.host, url.port == home.port else { return url.scheme == "about" }

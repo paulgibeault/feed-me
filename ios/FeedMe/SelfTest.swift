@@ -34,6 +34,7 @@ enum SelfTest {
 
     static func pageLoaded(_ web: WKWebView) {
         AuthSelfTest.pageLoaded(web) // Home Assistant sign-in self-test (-FeedMeAuthTest), AuthSelfTest.swift
+        ytCheck(web)
         guard let audio = audioURL else { return }
         if started {
             // the reload step: the page must come back to the same episode, still playing, at the same place
@@ -243,6 +244,59 @@ enum SelfTest {
             }
             try? await Task.sleep(for: .seconds(3)) // let WebKit write localStorage to disk before the script quits the app
             NSLog("SELFTEST bundle-done")
+        }
+    }
+
+    /// `-FeedMeYTTest <video id>` (with `-ytWrapper <copy of site/yt.html>` until the public page is up): first the old
+    /// way, YouTube's player straight in this page (error 153 expected on the bundled page), then the video in the
+    /// reader through the player page, with play and pause sent through it. Logs `SELFTEST yt-…` lines.
+    private static var ytStarted = false
+    static func ytCheck(_ web: WKWebView) {
+        guard let vid = UserDefaults.standard.string(forKey: "FeedMeYTTest"), !ytStarted else { return }
+        ytStarted = true
+        Task {
+            let js = """
+            for (let i = 0; i < 100 && !S.ready; i++) await new Promise(r => setTimeout(r, 100));
+            const wait = ms => new Promise(r => setTimeout(r, ms));
+            const out = { origin: location.origin, wrapper: YT_WRAP };
+            // 1. the old way: YouTube's player as a frame of this page, asked for its events
+            const f = document.createElement('iframe');
+            f.src = 'https://www.youtube-nocookie.com/embed/' + vid + '?rel=0&playsinline=1&enablejsapi=1&autoplay=1&mute=1';
+            f.allow = YT_ALLOW; f.referrerPolicy = 'strict-origin-when-cross-origin'; f.style.cssText = 'position:fixed;left:0;top:0;width:320px;height:180px;z-index:99';
+            const direct = []; const on = e => { if (e.source === f.contentWindow) { try { const m = JSON.parse(e.data); if (m.event !== 'infoDelivery' || m.info?.playerState != null) direct.push(m.event + ':' + JSON.stringify(m.info?.playerState ?? m.info ?? null).slice(0, 40)); } catch {} } };
+            addEventListener('message', on); document.body.append(f);
+            for (let i = 0; i < 60; i++) { await wait(250); f.contentWindow?.postMessage(JSON.stringify({ event: 'listening', id: 1, channel: 'widget' }), '*'); f.contentWindow?.postMessage(JSON.stringify({ event: 'command', func: 'addEventListener', args: ['onError'], id: 1, channel: 'widget' }), '*'); }
+            await wait(6000);
+            out.direct = [...new Set(direct)].slice(0, 12); f.remove(); removeEventListener('message', on);
+            // 2. the reader, through the player page
+            S.articles.set('st-yt', { id: 'st-yt', feedId: S.feeds[0]?.id, title: 'Self-test video', link: 'https://www.youtube.com/watch?v=' + vid, video: vid, date: Date.now(), html: '<p>Video</p>' });
+            selectArticle('st-yt');
+            const fr = () => [...YTW.frames.values()].find(x => x.el.isConnected);
+            const snap = () => { const x = fr(); const el = document.querySelector('#rbody iframe[data-ytw]'); return { ready: !!el?.dataset.ready, state: x?.state ?? null, t: x ? Math.round(x.t * 10) / 10 : null, d: x?.d || null, error: x?.error || 0, fallback: !!document.querySelector('#rbody .player.ext') }; };
+            for (let i = 0; i < 40 && !fr(); i++) await wait(250);
+            out.loaded = snap();
+            // a podcast "playing" (stand-in) must be paused when the video starts
+            const au = P.el, pause = au.pause; let podcastPaused = 0;
+            au.paused = false; au.pause = () => { podcastPaused++; au.paused = true; };
+            ytSend('play'); // as a tap on play would
+            for (let i = 0; i < 60 && fr()?.state !== 1; i++) await wait(250);
+            await wait(4000); out.playing = { ...snap(), podcastPaused }; au.pause = pause; au.paused = true;
+            ytSend('pause'); await wait(2000); out.paused = snap();
+            ytSend('seek', { t: 10 }); ytSend('play'); await wait(3000); out.resumed = snap();
+            au.dispatchEvent(new Event('play')); await wait(2000); out.podcastStarted = snap(); // the video pauses
+            // a YouTube iframe inside an article's own HTML
+            S.articles.set('st-yt2', { id: 'st-yt2', feedId: S.feeds[0]?.id, title: 'Self-test embed', link: 'https://example.com/', date: Date.now(),
+              html: sanitize('<p>Embed</p><iframe src="https://www.youtube.com/embed/' + vid + '?start=5"></iframe>', 'https://example.com/').html });
+            selectArticle('st-yt2'); await wait(6000);
+            if (!document.querySelector('#rbody .content iframe')?.dataset.ready) await wait(15000); // a page that never loads
+            const em = document.querySelector('#rbody .content iframe');
+            out.embed = { src: em?.getAttribute('src') || null, ready: !!em?.dataset.ready, state: [...YTW.frames.values()].find(x => x.el === em)?.state ?? null, fallback: !!document.querySelector('#rbody .content .player.ext') };
+            ['st-yt', 'st-yt2'].forEach(id => S.articles.delete(id));
+            return JSON.stringify(out);
+            """
+            let out = (try? await web.callAsyncJavaScript(js, arguments: ["vid": vid], contentWorld: .page)) as? String ?? "null"
+            NSLog("SELFTEST yt %@", out)
+            NSLog("SELFTEST yt-done")
         }
     }
 
