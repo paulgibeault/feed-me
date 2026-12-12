@@ -39,6 +39,9 @@ final class HAAuth: NSObject, ASWebAuthenticationPresentationContextProviding {
     override init() {
         super.init()
         session = Self.loadSession()
+        #if DEBUG
+        if UserDefaults.standard.string(forKey: "FeedMeAuthTest") != nil { resetForTest() } // the self-test starts with no HA
+        #endif
     }
 
     var haURL: String? { UserDefaults.standard.string(forKey: Self.haKey) }
@@ -189,6 +192,7 @@ final class HAAuth: NSObject, ASWebAuthenticationPresentationContextProviding {
         guard status == 200, let at = json["access_token"] as? String, let rt = json["refresh_token"] as? String else {
             throw AuthError("Home Assistant refused the sign-in (\(json["error_description"] as? String ?? json["error"] as? String ?? String(status)))")
         }
+        if session != nil { await signOut() } // signing in again: the earlier session goes
         store(Session(refresh: rt, clientID: client, ha: base, revoke: true))
         setAccess(at, json["expires_in"])
         if haURL == nil { UserDefaults.standard.set(base, forKey: Self.haKey) }
