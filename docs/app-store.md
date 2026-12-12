@@ -141,9 +141,13 @@ bundled web code, native sign-in, the standalone layer, https-only networking.
       with themes.
 - [ ] **App Privacy** (App Store Connect → App Privacy): **Data Not Collected**. Privacy policy URL
       <https://paulgibeault.github.io/feed-me/privacy.html>. Before answering, check the app still matches
-      the policy: today the web code loads feed icons from Google's favicon service and keeps rss2json.com as
-      a last-resort feed proxy. Both receive only a domain or feed address, but a reviewer may ask; replacing
-      them (icons from the publisher's site, no public proxy in the app) makes the answer simpler.
+      the policy. The app talks only to the publishers of the feeds a person follows (feeds, pages, pictures,
+      episodes and each site's own icon), to `paulgibeault.github.io` for the YouTube player page, to YouTube's
+      privacy-enhanced embed when a video plays, and to the person's own Home Assistant if they connect one. It
+      never uses Google's favicon service or rss2json.com (the web app still can, as it can't read other sites
+      without a proxy). `site/privacy.html` says so; publish it with `site/publish.sh` before submitting.
+- [ ] **Starter feeds**: `node scripts/check-starter-feeds.mjs` passes (every first-launch topic feed answers,
+      parses, has a recent item and https episodes).
 - [ ] **Age rating**: answer the questionnaire honestly. Feed Me shows whatever web content the feeds a
       person adds contain, and opens links in a Safari view, which the questionnaire may count as
       unrestricted web access and a higher rating. Expect that.
@@ -199,9 +203,10 @@ lock-screen controls, and take it all offline. No ads, no tracking.
 
 **Review notes** (App Review Information → Notes):
 
-> Feed Me is a feed and podcast reader. It works fully without signing in: on first launch, add a feed
-> (for example paste npr.org into Add) or use the starter feeds, open an article, and
-> play a podcast episode to see the native player, lock-screen controls and downloads.
+> Feed Me is a feed and podcast reader. It works fully without signing in: on first launch, pick a few topics
+> (News, Technology, Science and Podcasts are ticked) or add a feed of your own (for example paste npr.org into
+> Add), open an article, and play a podcast episode to see the native player, lock-screen controls and
+> downloads.
 >
 > "Sign in to Home Assistant" is optional. Home Assistant is open-source home automation software that
 > people run on their own server at home; Feed Me can use the person's own server to sync subscriptions

@@ -1,6 +1,6 @@
 # Feed Me
 
-An RSS reader in a single HTML page that you can install as an app. It's seeded with your Feedly subscriptions.
+An RSS reader in a single HTML page that you can install as an app. A first launch picks from a few topics of public feeds and podcasts (or starts empty).
 
 ## Run it
 
@@ -20,7 +20,7 @@ Put `index.html`, `sw.js`, `manifest.webmanifest`, and the `icon*` files on any 
 https://feedme-proxy.<you>.workers.dev/?url={url}
 ```
 
-With no proxy of your own, Feed Me falls back to rss2json.com: feeds only, about 10 items each, and no full-article text.
+With no proxy of your own, Feed Me falls back to rss2json.com: feeds only, about 10 items each, and no full-article text. (The iPhone app never uses a proxy: it reads feeds itself.)
 
 ### Hosting on Home Assistant
 
@@ -39,7 +39,7 @@ The NGINX SSL proxy add-on gets two extras from `nginx/`. They take effect only 
 
 ## iPhone app
 
-`ios/` holds a native iPhone app around the same page: podcast audio that AirPods and the lock screen can always resume, feeds fetched directly (no proxy), offline downloads, and Home Assistant sign-in and sync as an option. See [ios/README.md](ios/README.md); releasing through TestFlight and the App Store is in [docs/app-store.md](docs/app-store.md).
+`ios/` holds a native iPhone app around the same page: podcast audio that AirPods and the lock screen can always resume, feeds fetched directly (no proxy, never rss2json), feed icons from each publisher's own site (not Google's favicon service), the system share sheet and haptics, offline downloads, and Home Assistant sign-in and sync as an option. Things that only make sense in a browser (proxy settings, keyboard shortcuts, drag and drop) and YouTube channel search and suggestions (they read YouTube's own pages, which App Review doesn't allow, guideline 5.2.2) are web only. See [ios/README.md](ios/README.md); releasing through TestFlight and the App Store is in [docs/app-store.md](docs/app-store.md).
 
 `site/` is the app's public support page, privacy policy and YouTube player page, served at https://paulgibeault.github.io/feed-me/. Publish changes with `site/publish.sh`.
 
@@ -54,7 +54,7 @@ The NGINX SSL proxy add-on gets two extras from `nginx/`. They take effect only 
 - Works offline: articles live in IndexedDB and the app shell is cached by a service worker
 - Add a feed by pasting any site URL; it finds the feed automatically. Pasting a URL anywhere in the app opens Add.
 - **YouTube**: paste a channel (`youtube.com/@name`), playlist or video link to follow that channel or playlist. Videos play in the reader (privacy-enhanced embed). YouTube Shorts are never shown
-- **Find YouTube channels** (Add → YouTube…, or the bar at the top of Videos): search by name or topic; **Suggested for you** ranks channels YouTube recommends beside your channels' videos (up to 12 channels, cached 3 days, × hides one); a channel's view has **More like this**. No Google account or API key
+- **Find YouTube channels** (web app only; Add → YouTube…, or the bar at the top of Videos): search by name or topic; **Suggested for you** ranks channels YouTube recommends beside your channels' videos (up to 12 channels, cached 3 days, × hides one); a channel's view has **More like this**. No Google account or API key
 - **Substack**: paste a publication or a post. Paste a `substack.com/@name` profile (yours works) to tick from its publications and the newsletters it subscribes to (when the profile shows them); they go in a Substack folder
 - **Podcasts**: paste a podcast feed or an Apple Podcasts link (Spotify has no public feeds). Episodes play in a mini player that stays put while you browse: 15s back / 30s forward, 0.8–2× speed, lock-screen and headphone controls, and timestamps in show notes jump to that point. Each episode remembers where you stopped and is marked read when it finishes. New subscriptions bring in the last month of episodes (at least the latest three), not the whole back catalogue. `p` plays/pauses
 - **Overcast import**: export from overcast.fm/account and import the OPML (Settings → Import…). Your subscribed podcasts land in a Podcasts folder (unsubscribed ones in the file are skipped), and the "all data" export also carries over which episodes you've played, deleted, or are partway through.
@@ -68,7 +68,7 @@ The NGINX SSL proxy add-on gets two extras from `nginx/`. They take effect only 
 - **Accounts** (on Home Assistant): each person signs in with their own HA account, and their subscriptions and starred articles live in their HA profile (`frontend/set_user_data`, key `feed_me`), so they follow them to every device. Read state, settings and the article cache stay on the device. Opening Feed Me from Home View's **Apps** tab signs in with the hub's session (its manifest's `home_view_signin` asks the hub to hand it over), so there's nothing to type; from Feed Me's own Home Screen icon it's a one-time sign-in. Changes merge by time per feed and per star (removals leave a dated marker), so two phones don't undo each other. A device that someone else signs in on switches to their feeds.
 - **First start**: a new account picks from the household's starter feeds, all ticked, grouped by folder, with one tap to untick a folder or everything. The starter list is an admin's subscriptions (Settings → Account → Starter feeds; the first admin device to sync sets it), kept in HA's shared frontend data. The phone in use before accounts keeps its subscriptions and stars: they become that person's.
 
-Off Home Assistant (`serve.py`, other hosts) there's no account: everything stays on the device and new installs start from the built-in list.
+Off Home Assistant (`serve.py`, other hosts) there's no account: everything stays on the device and a new install starts with a topic picker: News, Technology, Science and Podcasts ticked, Design & Culture and Sports not, or Add your own. The topics' feeds live in `index.html` (`#starter-feeds`); `node scripts/check-starter-feeds.mjs` fetches every one and fails on anything broken, empty, stale (60 days) or with episodes not on https. Run it before changing the list or releasing. Closing the picker without choosing brings it back on the next launch.
 
 ## License
 
