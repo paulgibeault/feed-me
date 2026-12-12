@@ -3308,10 +3308,13 @@ async function haNativeLoad() {
   localStorage.removeItem('feedme.ha');
   try {
     let st = await nCall('auth.state');
-    if (!st.signedIn && old?.refresh_token && old.clientId) {
-      let ha = haBase(); try { ha = old.hassUrl || new URL(old.clientId).origin; } catch {}
+    if (!st.signedIn && old?.refresh_token) {
+      // An entry without clientId was issued to the page's own origin, which the migrated data came from (the web
+      // app's haClientId() fallback); hassUrl, when present, says the same.
+      let clientId = old.clientId; try { clientId ||= new URL(old.hassUrl || 'https://homeassistant.local').origin + '/'; } catch {}
+      let ha = haBase(); try { ha = old.hassUrl || new URL(clientId).origin; } catch {}
       const r = await nCall('auth.adopt', { refresh_token: old.refresh_token, access_token: old.access_token || '', expires: old.expires || 0,
-        clientId: old.clientId, ha, revoke: old.from === 'feedme' }).catch(() => ({}));
+        clientId, ha, revoke: old.from === 'feedme' }).catch(() => ({}));
       if (r.reload) return new Promise(() => {}); // the app reloads this page with Home Assistant's address
       st = await nCall('auth.state');
     }

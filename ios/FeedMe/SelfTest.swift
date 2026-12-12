@@ -211,7 +211,7 @@ enum SelfTest {
             const out = { phase, href: location.href, origin: location.origin, secure: isSecureContext, ready: !!S.ready,
               version: document.querySelector('meta[name=feedme-version]').content, sw: !!navigator.serviceWorker?.controller,
               feeds: S.feeds.length, firstFeed: S.feeds[0]?.title, articles: S.articles.size, fontSize: S.settings.fontSize, theme: S.settings.theme,
-              ha: localStorage.getItem('feedme.ha'), migArticles: mig.length, migRead: mig.filter(a => a.read).length,
+              ha: localStorage.getItem('feedme.ha'), nativeHA: window.native.ha || null, signedIn: !!(await window.native.call('auth.state').catch(() => ({}))).signedIn, migArticles: mig.length, migRead: mig.filter(a => a.read).length,
               bigKB: Math.round((S.articles.get('mig-big')?.full || '').length / 1024), bigStarred: !!S.articles.get('mig-big')?.starred,
               offerOld: localStorage.getItem('feedme.offerOld'), lsMarker: localStorage.getItem('selftest.marker'),
               idbMarker: (await req(kv.transaction('kv').objectStore('kv').get('marker'))) || null };
