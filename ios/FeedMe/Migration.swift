@@ -218,7 +218,8 @@ final class Migration: NSObject, WKNavigationDelegate {
         const feed = { id: 'mig-feed', url: 'https://example.invalid/feed.xml', title: 'Migrated feed', lastFetched: Date.now() };
         localStorage.setItem('feedme.feeds', JSON.stringify([feed]));
         localStorage.setItem('feedme.settings', JSON.stringify({ fontSize: 23, theme: 'dark' }));
-        localStorage.setItem('feedme.ha', JSON.stringify({ access_token: 'a', refresh_token: 'r', hassUrl: 'https://homeassistant.local' }));
+        // a reserved name that never resolves: the test never talks to a real Home Assistant, and the fake token isn't refused
+        localStorage.setItem('feedme.ha', JSON.stringify({ access_token: 'a', refresh_token: 'r', hassUrl: 'https://ha.invalid' }));
         const db = await new Promise((ok, no) => { const r = indexedDB.open('feedme', 1); r.onupgradeneeded = () => r.result.createObjectStore('articles', { keyPath: 'id' }); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
         const now = Date.now(), big = '<p>' + 'Cached article text. '.repeat(200000) + '</p>'; // ~4 MB
         await new Promise((ok, no) => {

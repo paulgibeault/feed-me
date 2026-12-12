@@ -80,7 +80,7 @@ check(rl.get('lsMarker') == f.get('wrote') and rl.get('idbMarker') == f.get('wro
 check(m.get('firstFeed') == 'Migrated feed' and m.get('fontSize') == 23 and m.get('migArticles') == 301 and m.get('migRead') == 150
       and m.get('bigKB', 0) > 4000 and m.get('bigStarred') and m.get('offerOld') is None
       # the web app's sign-in (feedme.ha) is handed to the app's Keychain and removed from page storage
-      and m.get('ha') is None and m.get('nativeHA') == 'https://homeassistant.local' and m.get('signedIn')
+      and m.get('ha') is None and m.get('nativeHA') == 'https://ha.invalid' and m.get('signedIn')
       and str(m.get('migration', '')).startswith('copied'), 'migrated: feeds, settings, read state, cache, HA tokens moved')
 check(m2.get('lsMarker') == m.get('wrote') and m2.get('idbMarker') == m.get('wrote') and m2.get('migArticles') == 301, 'migrated2: kept, not copied again')
 check(sl.get('migration') == 'nil' and sl.get('firstFeed') != 'Migrated feed' and sl.get('feeds', 0) > 1 and sl.get('migArticles') == 0,
