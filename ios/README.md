@@ -25,8 +25,33 @@ else (Safari, the Home Screen web app, desktop) `NATIVE` is null and nothing cha
 | `FeedMe/bridge.js` | The `window.native` object the page sees |
 | `FeedMe/SelfTest.swift` | Debug-only self-test driven by `scripts/selftest-sim.sh` |
 | `FeedMe/AuthSelfTest.swift` | Debug-only Home Assistant self-test driven by `scripts/authtest-sim.sh` against `scripts/mock_ha.py` |
+| `FeedMe/Tour.swift` | Debug-only walk through the screens a new person sees, for screenshots (`scripts/tour-sim.sh`) |
+| `FeedMe/ImageStore.swift` | Pictures saved for offline reading, and each site's icon (`feedme-img://`) |
 | `FeedMe/PrivacyInfo.xcprivacy` | Privacy manifest: no tracking, no data collected, required-reason APIs |
 | `Config/Base.xcconfig` | Team, bundle ID, version, export compliance |
+| `FeedMe/Assets.xcassets/AppBackground` | The page's background, light and dark: the launch screen (`Info.plist` `UILaunchScreen`) and the web view before the page paints |
+
+## An app, not a web page
+
+In the app (`window.native.caps` has `auth`) the page adds the class `app` to `<html>` and:
+
+- shows a first-launch topic picker (as the web app does away from Home Assistant; `#starter-feeds` in `index.html`,
+  checked by `node scripts/check-starter-feeds.mjs`), with podcasts among the defaults so the player is one tap away;
+- hides what only makes sense in a browser: Settings → Network (CORS proxies), keyboard shortcut hints and the `?`
+  overlay, the drag-and-drop banner; and YouTube channel search, "Suggested for you" and "More like this", which read
+  YouTube's own pages (App Review guideline 5.2.2). Following a channel by its address (its public feed) and playing
+  through YouTube's embed stay;
+- never uses a proxy (not even rss2json): the app reads every feed and page itself;
+- loads feed icons from the publisher (`findIcon`: the site's apple-touch-icon or `<link rel=icon>`, else
+  `/favicon.ico`), once per site, kept by `icon.save`; the web app still uses Google's favicon service, because a
+  web page can't read other sites without a proxy;
+- shares through the system share sheet (`share`) and taps the haptic engine (`haptic`) on swipe thresholds, starring,
+  pull to refresh and Mark read;
+- doesn't pinch-zoom (viewport `user-scalable=no`; the reader has its own text size), and buttons, lists and toolbars
+  have no text selection or callouts (article text stays selectable). Natively: no link previews, no rubber band of
+  the whole page;
+- has an About section in Settings (version, privacy policy, support page, licence) and puts Home Assistant below
+  the reading settings.
 
 ## https only
 
@@ -47,6 +72,9 @@ stored addresses; one added in the app by an `http://` address is stored as http
 | `audio.meta {title, artist, art}` | Lock screen title, show, artwork |
 | `audio.state` | Current state |
 | `audio.sleep {secs}` | Sleep timer (0 cancels); runs while the page is frozen |
+| `icon.save {url}` | Fetch a site's icon, keep it as a PNG of at most 128 px → its `feedme-img://` address (cap `icons`) |
+| `share {url, title}` | The system share sheet for a link (cap `share`) |
+| `haptic {style}` | `light`, `medium`, `success` or `selection` (cap `haptics`) |
 | `fetch {url, timeout}` | Read a feed or page without CORS → `{status, url, text}` |
 | `download.start` / `download.remove {url}`, `download.list {urls}` | Episode downloads; events on `native.on('download', …)` with `url, state, p` |
 | `ha.set {url}` | Connect Home Assistant (checks `/auth/providers` answers), or disconnect with no `url`; a different HA signs out. The page then reloads with the new `native.ha` |
@@ -104,6 +132,7 @@ read.
 ios/scripts/selftest-sim.sh        # simulator: build, serve this checkout, run the native-audio self-test,
                                    # then the bundled page: storage across relaunches and the data move
 ios/scripts/authtest-sim.sh        # simulator: Home Assistant sign-in, adoption, sync, sign-out against a mock HA
+ios/scripts/tour-sim.sh            # simulator: fresh install, screenshots of every screen a new person sees (APPEARANCE=dark)
 ios/scripts/install-device.sh      # build Release and install on the paired iPhone
 ios/scripts/testflight.sh          # archive Release and upload to App Store Connect for TestFlight
 ios/scripts/testflight.sh --export-only   # archive and export an .ipa locally, no upload
@@ -127,7 +156,7 @@ ios/scripts/testflight.sh --export-only   # archive and export an .ipa locally, 
 
 ## Home Assistant sign-in
 
-Home Assistant is optional in the app: without it the app starts with the built-in feeds, and the Home feed, Play on
+Home Assistant is optional in the app: without it the app starts with the topic picker, and the Home feed, Play on
 TV and sync stay hidden. Settings → Home Assistant connects an address, signs in, signs out, and has
 "Don't sync on this phone" (`feedme.local`, the web app's "Use on this device only").
 
