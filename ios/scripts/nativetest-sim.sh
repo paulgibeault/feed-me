@@ -5,6 +5,7 @@
 # Latest and Resume as the app starts, before its page, Resume after an episode ended, and an episode the page has
 # no article for. Draws the widgets to $WORK/widgets/*.png. Run by
 # selftest-sim.sh at its end; also on its own. Exits non-zero if a check fails.
+# First, on a new install, a feed added while the first-launch topics are open must not lose the topics.
 # Usage: ios/scripts/nativetest-sim.sh ["iPhone 16 Pro"]   (EXTENSIONS=NO: the free team's build, no App Group)
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -53,7 +54,7 @@ run() { # run <phase>: launch the bundled page with -FeedMeNativeTest <phase>
   kill $l 2>/dev/null || true; xcrun simctl terminate "$SIM" dev.garage.feedme 2>/dev/null || true
   grep -o "SELFTEST native-.*" "$log" | tee -a "$WORK/native.log" || true
 }
-run intents; run cold; run cold-resume; run cold-unknown
+run picker; run intents; run cold; run cold-resume; run cold-unknown
 # the widgets and the share extension, as iOS registered them from the installed app
 PLUGINS=$(xcrun simctl spawn "$SIM" pluginkit -mA 2>/dev/null || true) # whole, not piped to grep -q (pipefail)
 for x in widgets share; do
@@ -72,6 +73,12 @@ def get(step):
 def check(ok, what):
     if not ok: bad.append(what)
 add, snap, share = get('add'), get('snapshot'), get('share')
+pk = get('picker'); pb, pa = pk.get('before', {}), pk.get('after', {})
+ticked = pb.get('ticked', [])
+check(pb.get('open') and pb.get('feeds') == 0 and len(ticked) > 0 and pa.get('mid', {}).get('open')
+      and pa.get('mid', {}).get('feeds') == [pk.get('feed')] and not pa.get('open')
+      and set(pa.get('feeds', [])) == set(ticked) | {pk.get('feed')},
+      'new install: a feed added while the topics are open, then Follow, keeps the feed and adds the ticked topics')
 newest, older = add.get('newest'), add.get('older')
 check(add.get('subscribed') and add.get('title') == 'Self-test podcast' and add.get('episodes') == ['Newest self-test episode', 'Older self-test episode']
       and not add.get('dialogOpen') and add.get('view', {}).get('type') == 'feed', 'Add Feed: the page found the feed and subscribed')

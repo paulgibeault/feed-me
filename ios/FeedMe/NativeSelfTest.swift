@@ -4,6 +4,8 @@ import WebKit
 
 /// Development-only check of the native features (FeedMe/Shortcuts.swift), run by scripts/selftest-sim.sh with
 /// `-FeedMeNativeTest <phase>` and `-FeedMeNativeFeed <podcast feed URL>`:
+/// - `picker` (a new install): Add Feed while the first-launch topics are on screen, then Follow: the topics still ticked
+///   are added alongside the feed, not lost.
 /// - `intents`: Add Feed (the page finds and subscribes to the feed), the page's snapshot and the widget entries made
 ///   from it, Open List, feedme:// links opened through iOS, Play
 ///   Latest / Pause / Resume, a link shared with "Add to Feed Me"; draws the widgets into Documents/widgets/.
@@ -40,6 +42,7 @@ enum NativeSelfTest {
         Task {
             await waitReady(web)
             switch phase {
+            case "picker": await picker(web)
             case "intents": await intents(web)
             case "cold", "cold-resume", "cold-unknown": await cold(web)
             default: break
@@ -49,6 +52,24 @@ enum NativeSelfTest {
     }
 
     // MARK: phases
+
+    private static func picker(_ web: WKWebView) async {
+        let feed = UserDefaults.standard.string(forKey: "FeedMeNativeFeed") ?? ""
+        let before = await js(web, """
+            for (let i = 0; i < 40 && !$('#dlg-welcome').open; i++) await new Promise(r => setTimeout(r, 250));
+            return { open: $('#dlg-welcome').open, ticked: $$('#w-list input[data-u]:checked').map(i => i.dataset.u), feeds: S.feeds.length };
+            """) as? [String: Any] ?? [:]
+        _ = try? await AddFeedIntent(address: feed).perform()
+        let after = await js(web, """
+            for (let i = 0; i < 80 && !S.feeds.some(f => f.url === feed); i++) await new Promise(r => setTimeout(r, 250));
+            await new Promise(r => setTimeout(r, 500));
+            const mid = { open: $('#dlg-welcome').open, button: $('#w-go').textContent, feeds: S.feeds.map(f => f.url) };
+            $('#w-go').click(); // Follow
+            await new Promise(r => setTimeout(r, 500));
+            return { mid, open: $('#dlg-welcome').open, feeds: S.feeds.map(f => f.url) };
+            """, ["feed": feed])
+        log("picker", ["before": before, "after": after ?? NSNull(), "feed": feed])
+    }
 
     private static func intents(_ web: WKWebView) async {
         let feed = UserDefaults.standard.string(forKey: "FeedMeNativeFeed") ?? ""

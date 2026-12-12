@@ -110,7 +110,8 @@ Bridge info: `native.ha` is Home Assistant's address (`https://homeassistant.loc
 (UserDefaults `haURL`); `caps` includes `auth`, and `intents` (the two calls above and the `intent` event). Errors that mean "signed out" start with `AUTH: `.
 
 `native.on('intent', x => …)` hands the page something to do: `{action: 'add', url, go}` (fill in Add, and when
-`go` find the feed and subscribe at once; one dialog at a time), `{action: 'open', view}` (unread, starred, podcasts,
+`go` find the feed and subscribe at once; one dialog at a time; on a new install the first-launch topics stay open,
+and what they then follow joins the added feed), `{action: 'open', view}` (unread, starred, podcasts,
 today, all; unread and all set the Unread only switch as a tap would, and it stays; the other lists leave it alone),
 `{action: 'article', id}`, `{action: 'play', id, episode}` (an episode Siri or the widget started: show it; `episode`
 has its title, show, url, art, position and duration, which the page uses if it no longer has the article).

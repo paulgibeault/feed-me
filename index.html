@@ -1029,7 +1029,8 @@ function saveFeeds() {
   trackFeeds();
   // a list with feeds in it is a choice made (init: the first-launch topics); a feed added from Add instead of the
   // topics ends the pick too
-  if (S.feeds.length) { localStorage.setItem('feedme.picked', '1'); if (AC.welcome?.topics) AC.welcome = null; }
+  // (not while the topics are on screen: a feed added meanwhile, from Siri or the share sheet, joins what they pick)
+  if (S.feeds.length) { localStorage.setItem('feedme.picked', '1'); if (AC.welcome?.topics && !$('#dlg-welcome').open) AC.welcome = null; }
   localStorage.setItem('feedme.feeds', JSON.stringify(S.feeds));
   buildFeedMap();
 }
@@ -3249,7 +3250,7 @@ function bind() {
   $('#w-none').onclick = () => { $$('#w-list input[type=checkbox]').forEach(i => i.checked = false); welcomeCount(); };
   $('#w-go').onclick = welcomeDone;
   $('#w-add').onclick = () => { $('#dlg-welcome').close(); openAdd(); };
-  $('#dlg-welcome').addEventListener('close', () => renderList());
+  $('#dlg-welcome').addEventListener('close', () => { if (S.feeds.length && AC.welcome?.topics) AC.welcome = null; renderList(); });
   $$('#settings-body, #view-body').forEach(d => d.addEventListener('click', e => {
     const b = e.target.closest('.seg[data-set] button'); if (!b) return;
     setSetting(b.parentElement.dataset.set, b.dataset.v);
