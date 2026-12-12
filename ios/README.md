@@ -6,7 +6,8 @@ build phase (`scripts/bundle-web.sh`) copies `../index.html` (still the single s
 as `feedme-app://app/index.html`. The app starts with no Home Assistant at all, and **`../deploy-ha.sh` no longer
 changes the app's screens**: it updates the web app only. A new page reaches the app with a new app build.
 Native code adds what a web page can't do on iOS: podcast audio that AirPods and the lock screen can always
-pause **and resume** (iOS freezes a web page a few seconds after its audio stops).
+pause **and resume** (iOS freezes a web page a few seconds after its audio stops), Siri and Shortcuts, `feedme://`
+links, Home Screen and Lock Screen widgets, and "Add to Feed Me" in the share sheet (below).
 
 The page and the app talk through `window.native` (injected by `FeedMe/bridge.js`). In `index.html`,
 `NativeAudio` stands in for the `<audio>` element when `window.native.caps` includes `audio`; everywhere
@@ -22,13 +23,22 @@ else (Safari, the Home Screen web app, desktop) `NATIVE` is null and nothing cha
 | `FeedMe/Downloads.swift` | Background episode downloads, played from the file |
 | `FeedMe/HTTPS.swift` | https only: upgrades `http://` addresses, explains sites that have no https |
 | `FeedMe/Auth.swift` | Home Assistant, optional: its address, native sign-in (`ASWebAuthenticationSession`), tokens in the Keychain, REST calls for the page |
+| `FeedMe/Shortcuts.swift` | App Intents (Siri, Shortcuts, Spotlight), `feedme://` links, links shared to Feed Me, the widgets' data; hands the page intents |
 | `FeedMe/bridge.js` | The `window.native` object the page sees |
 | `FeedMe/SelfTest.swift` | Debug-only self-test driven by `scripts/selftest-sim.sh` |
 | `FeedMe/AuthSelfTest.swift` | Debug-only Home Assistant self-test driven by `scripts/authtest-sim.sh` against `scripts/mock_ha.py` |
 | `FeedMe/Tour.swift` | Debug-only walk through the screens a new person sees, for screenshots (`scripts/tour-sim.sh`) |
 | `FeedMe/ImageStore.swift` | Pictures saved for offline reading, and each site's icon (`feedme-img://`) |
+| `FeedMe/NativeSelfTest.swift` | Debug-only check of intents, links, sharing and the widgets' data, driven by `scripts/nativetest-sim.sh` |
+| `Shared/SharedStore.swift` | What the app shares with its extensions (App Group, or the app's own defaults without one): page and player snapshots, shared links |
+| `WidgetsShared/` | In the app and the widgets: the podcast intents the widget buttons run, widget entries and views |
+| `Widgets/` | The widget extension (`<bundle id>.widgets`): Listening and Unread widgets, its privacy manifest |
+| `Share/` | The share extension (`<bundle id>.share`): "Add to Feed Me", its privacy manifest |
 | `FeedMe/PrivacyInfo.xcprivacy` | Privacy manifest: no tracking, no data collected, required-reason APIs |
-| `Config/Base.xcconfig` | Team, bundle ID, version, export compliance |
+| `Config/Base.xcconfig` | Team, bundle ID, version, export compliance, `FEEDME_EXTENSIONS` (widgets and share extension on or off) |
+| `Config/AppGroup.entitlements` | The App Group, used by all three targets when the extensions are on |
+| `Config/Widgets-Info.plist`, `Config/Share-Info.plist` | The extensions' `NSExtension` keys |
+| `scripts/embed-extensions.sh` | Build phase: puts the extensions into `FeedMe.app/PlugIns` only when they are on |
 | `FeedMe/Assets.xcassets/AppBackground` | The page's background, light and dark: the launch screen (`Info.plist` `UILaunchScreen`) and the web view before the page paints |
 
 ## An app, not a web page
@@ -93,9 +103,15 @@ stored addresses; one added in the app by an `http://` address is stored as http
 | `auth.signOut` | Forget the session and revoke its refresh token |
 | `auth.adopt {refresh_token, access_token, expires, clientId, ha, revoke}` | Take over the web app's own earlier sign-in (`feedme.ha`) when the Keychain is empty; refreshes keep its `clientId`. → `{adopted, reload}` |
 | `ha.api {path, method, body}` | An HA REST call (`/api/…`) with the bearer token, from the app (the bundled page can't: CORS) → `{status, json}` |
+| `intents.ready` | The page has registered `native.on('intent', …)` → the intents that arrived before it was ready; later ones come as events |
+| `widget.snapshot {unread, starred, headlines, latest, rate}` | What the widgets, Siri and Shortcuts know of the page: counts, the newest unread headlines `{id, title, source, date}`, the newest unplayed episode `{id, title, show, url, art, position, duration}` |
 
 Bridge info: `native.ha` is Home Assistant's address (`https://homeassistant.local`), or null until it's connected
-(UserDefaults `haURL`); `caps` includes `auth`. Errors that mean "signed out" start with `AUTH: `.
+(UserDefaults `haURL`); `caps` includes `auth`, and `intents` (the two calls above and the `intent` event). Errors that mean "signed out" start with `AUTH: `.
+
+`native.on('intent', x => …)` hands the page something to do: `{action: 'add', url, go}` (fill in Add, and when
+`go` find the feed and subscribe at once; one dialog at a time), `{action: 'open', view}` (unread, starred, podcasts,
+today, all), `{action: 'article', id}`, `{action: 'play', id}` (an episode Siri or the widget started: show it).
 
 The app answers with `native.on('audio', s => …)` events: `s.type` is an `<audio>` event name
 (loadedmetadata, timeupdate, play, pause, ended, error) and `s` carries `url, t, d, paused, rate`.
@@ -114,6 +130,36 @@ reports an error, the picture that opens the video in a Safari sheet takes its p
 copy: `python3 -m http.server 8612 --directory site`, launch with `-ytWrapper http://localhost:8612/yt.html`;
 `-FeedMeYTTest <video id>` logs a `SELFTEST yt` line (the direct embed's error 153, then the wrapped player's states).
 The web app and desktop browsers embed YouTube directly, as before.
+
+## Siri, Shortcuts, widgets and the share sheet
+
+These give the app things a web page can't do (App Review guideline 4.2), all in `FeedMe/Shortcuts.swift`:
+
+- **App Intents**, in Shortcuts, Spotlight and Siri with phrases (`FeedMeShortcuts`): Resume Podcast, Play Latest
+  Episode, Pause Podcast, Open List (Unread, Starred, Podcasts, Last 24 Hours, All Articles), Add Feed. The podcast
+  ones are `AudioPlaybackIntent`s: they play natively, without the page and with the app in the background (the
+  episode the app last played, or the newest unplayed one from the page's snapshot), then tell the page which episode
+  it is. If the page then starts up and reopens its own older episode (`audio.load` with `restore`), AudioEngine keeps
+  the one playing (`pinned`). The others open the app and pass the page an `intent`.
+- **`feedme://` links**: `feedme://add?url=<address>` (only fills in Add: any app or page can open a link),
+  `feedme://open/<list>`, `feedme://article/<id>`. `feedme://auth-callback` stays the Home Assistant sign-in's.
+- **Widgets** (`Widgets/`): *Listening*, the episode in the player or the newest one, with a play/pause button that
+  runs the podcast intents (small, medium, Lock Screen), and *Unread*, the count and newest headlines, each opening
+  its article (small, medium, large, Lock Screen). The page sends `widget.snapshot` a second after its lists change,
+  AudioEngine writes the player's state and a small copy of the episode artwork; the app reloads the widgets' timelines
+  when either changes.
+- **"Add to Feed Me"** in the share sheet (`Share/`), for a web page or link. A share extension can't open its app, so
+  the link waits in the App Group and the app adds it, with the page's usual feed discovery, the next time it comes to
+  the front. Without an App Group it copies the link and says to paste it into Add.
+
+**The free personal team can't have the widgets or the share extension.** They share data with the app through an
+App Group, and a free team's provisioning profiles can't include App Groups (a device build fails with "Provisioning
+profile … doesn't include the App Groups capability"). So `FEEDME_EXTENSIONS = NO` in `Config/Base.xcconfig`: the
+extensions still compile (unsigned), but `scripts/embed-extensions.sh` leaves them out of the app and no target asks
+for an App Group, so the free-team build signs and installs exactly as before. Siri, Shortcuts, Spotlight and
+`feedme://` links need no capability and work either way. After enrolling in the paid program set
+`FEEDME_EXTENSIONS = YES` (and the paid team ID); automatic signing then registers `<bundle id>.widgets`,
+`<bundle id>.share` and the group `group.<bundle id>` (`docs/app-store.md`, Part 1).
 
 ## Storage and the move from the HA-loaded app
 
@@ -140,6 +186,8 @@ read.
 ```sh
 ios/scripts/selftest-sim.sh        # simulator: build, serve this checkout, run the native-audio self-test,
                                    # then the bundled page: storage across relaunches and the data move
+                                   # and finally nativetest-sim.sh (EXTENSIONS=NO builds as the free team does)
+ios/scripts/nativetest-sim.sh      # simulator: intents, feedme:// links, sharing, widget data; draws the widgets
 ios/scripts/authtest-sim.sh        # simulator: Home Assistant sign-in, adoption, sync, sign-out against a mock HA
 ios/scripts/tour-sim.sh            # simulator: fresh install, screenshots of every screen a new person sees (APPEARANCE=dark)
 ios/scripts/install-device.sh      # build Release and install on the paired iPhone
@@ -156,7 +204,10 @@ ios/scripts/testflight.sh --export-only   # archive and export an .ipa locally, 
   `ASC_KEY_PATH` are set, otherwise with the account in Xcode. Enrollment, the app record, the key, testers and
   the 90-day build expiry are in `../docs/app-store.md`.
 - `FeedMe/PrivacyInfo.xcprivacy` declares the required-reason APIs the app uses (UserDefaults, file
-  timestamps). Add an entry there when new code uses another one (disk space, boot time, and so on).
+  timestamps). Add an entry there when new code uses another one (disk space, boot time, and so on). Each
+  extension has its own (`Widgets/`, `Share/`: the App Group's UserDefaults, reason `1C8F.1`).
+- The simulator needs no provisioning, so the self-tests build with the extensions on (`FEEDME_EXTENSIONS=YES` on the
+  command line) and check they're registered; a device build with them on needs the paid team.
 - A Debug build can load another copy of the page instead of the bundled one: launch with
   `-FeedMeURL http://<mac>.local:8080/index.html` (`python3 serve.py` serves one; plain http is allowed only for
   local-network names). The self-test uses this for its audio run. Release builds always load the bundled page and

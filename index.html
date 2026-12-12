@@ -2508,6 +2508,7 @@ function renderNav() {
   $('#view-title').textContent = viewTitle();
   document.title = c.total ? `(${c.total}) Feed Me` : 'Feed Me';
   if (navigator.setAppBadge) (c.total ? navigator.setAppBadge(c.total) : navigator.clearAppBadge()).catch(() => {});
+  widgetSnapshot();
   $$('.seg[aria-label=Filter] button').forEach(b => b.classList.toggle('on', b.dataset.filter === S.settings.filter));
   patchHTML($('#folders'), [...new Set(S.feeds.map(f => f.folder).filter(Boolean))].map(f => `<option value="${esc(f)}"></option>`).join(''));
 }
@@ -4005,6 +4006,62 @@ async function accountAction(act) {
   }
 }
 
+/* ---------- the iPhone app: Siri, Shortcuts, widgets, the share sheet ---------- */
+// The app hands the page things to do (native.on('intent')): Siri and Shortcuts (Open List, Add Feed), feedme:// links
+// from the widgets and other apps, links shared with "Add to Feed Me", and an episode Siri or the widget started
+// playing. In return the page tells the app what its widgets show (widget.snapshot). Nothing here runs elsewhere.
+const APP_INTENTS = !!window.native?.caps?.includes('intents');
+const intentAdds = []; // one Add dialog at a time
+function appIntent(x) {
+  if (x.action === 'add') { intentAdds.push(x); if (intentAdds.length === 1) nextIntentAdd(); return; }
+  if (x.action === 'play') { if (P.id !== x.id && S.articles.get(x.id)?.audio) playEpisode(x.id, { autoplay: false }); return; } // already playing
+  $$('dialog[open]').forEach(d => { if (d.id !== 'dlg-add' || !intentAdds.length) d.close(); });
+  if (x.action === 'open') {
+    closeReader();
+    if (x.view === 'unread') { setView({ type: 'all' }); if (S.settings.filter !== 'unread') setFilter('unread'); }
+    else setView({ type: x.view === 'podcasts' ? 'audio' : x.view });
+  } else if (x.action === 'article') {
+    const a = S.articles.get(x.id);
+    if (!a) return toast("That article isn't here any more");
+    if (!S.list.includes(a.id)) setView(S.feedMap.has(a.feedId) ? { type: 'feed', id: a.feedId } : { type: 'all' });
+    selectArticle(a.id);
+  }
+}
+function nextIntentAdd() {
+  const x = intentAdds[0], d = $('#dlg-add');
+  if (!x) return;
+  if (d.open) d.close();
+  openAdd(x.url || '');
+  d.addEventListener('close', () => { intentAdds.shift(); setTimeout(nextIntentAdd, 300); }, { once: true });
+  if (x.go && x.url) $('#add-form').requestSubmit($('#add-go')); // from Siri or the share sheet: find the feed now
+}
+let snapTimer = 0, snapLast = '';
+function widgetSnapshot() {
+  if (!APP_INTENTS || !S.ready) return;
+  clearTimeout(snapTimer);
+  snapTimer = setTimeout(sendSnapshot, 1000);
+}
+function sendSnapshot() {
+  snapTimer = 0;
+  const c = counts(), arts = [...S.articles.values()].filter(a => S.feedMap.has(a.feedId)).sort((a, b) => (b.date || 0) - (a.date || 0));
+  const ep = arts.find(a => a.audio && !a.done), f = ep && S.feedMap.get(ep.feedId), art = ep && (ep.image || f?.image);
+  const snap = { unread: c.total, starred: c.starred, rate: S.settings.speed || 1,
+    headlines: arts.filter(a => !a.read && !a.home).slice(0, 6).map(a => ({ id: a.id, title: a.title || '', source: S.feedMap.get(a.feedId)?.title || '', date: a.date || 0 })),
+    latest: ep ? { id: ep.id, title: ep.title || '', show: f?.title || '', url: epUrl(ep.audio), art: art ? epUrl(art) : null, position: ep.pos || 0, duration: ep.dur || 0 } : null };
+  const j = JSON.stringify(snap);
+  if (j === snapLast) return;
+  snapLast = j;
+  window.native.call('widget.snapshot', snap).catch(() => { snapLast = ''; });
+}
+function intentsInit() {
+  if (!APP_INTENTS) return;
+  window.native.on('intent', appIntent);
+  window.native.call('intents.ready').then(list => list.forEach(appIntent)).catch(() => {});
+  // timers stop in the background: what the widgets show goes out as the app leaves the screen
+  document.addEventListener('visibilitychange', () => { if (document.hidden && snapTimer) { clearTimeout(snapTimer); sendSnapshot(); } });
+  widgetSnapshot();
+}
+
 /* ---------- boot ---------- */
 async function init() {
   loadSettings(); applyTheme();
@@ -4076,7 +4133,7 @@ async function init() {
     else if (AC.auth && Date.now() - AC.last > 60e3) sync();
   });
 }
-init();
+init().then(intentsInit);
 </script>
 </body>
 </html>

@@ -3,10 +3,20 @@ import SwiftUI
 @main
 struct FeedMeApp: App {
     @UIApplicationDelegateAdaptor private var delegate: AppDelegate
+    @Environment(\.scenePhase) private var phase
+
+    #if DEBUG
+    init() { NativeSelfTest.atLaunch() } // self-test: an intent as the app starts (NativeSelfTest.swift)
+    #endif
+
     var body: some Scene {
         WindowGroup {
             ShellView()
                 .ignoresSafeArea()
+                .onOpenURL { Shortcuts.open($0) } // feedme:// links from the widgets and other apps
+        }
+        .onChange(of: phase) { _, now in
+            if now == .active { Shortcuts.becameActive() } // links shared with "Add to Feed Me" meanwhile
         }
     }
 }

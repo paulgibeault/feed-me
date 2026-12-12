@@ -56,6 +56,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
 
         AudioEngine.shared.onEvent = { [weak self] type, state in self?.emit("audio", ["type": type].merging(state) { a, _ in a }) }
         Downloads.shared.onEvent = { [weak self] state in self?.emit("download", state) }
+        IntentInbox.shared.deliver = { [weak self] x in self?.emit("intent", x) } // Siri, Shortcuts, links (Shortcuts.swift)
         _ = NetState.shared // start watching the network now, so the first answer isn't a guess
     }
 
@@ -141,6 +142,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
             "bridge": 1,
             "app": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "",
         ]
+        info["caps"] = (info["caps"] as? [String] ?? []) + Shortcuts.caps // Siri, Shortcuts, widgets (Shortcuts.swift)
         #if DEBUG
         // another copy of the YouTube player page (site/yt.html), e.g. -ytWrapper http://localhost:8612/yt.html
         if let s = UserDefaults.standard.string(forKey: "ytWrapper") { info["ytWrapper"] = s }
@@ -227,7 +229,10 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
                 do { replyHandler(try await NativeFetch.fetch(u, timeout: timeout, binary: args["binary"] as? Bool ?? false), nil) }
                 catch { replyHandler(nil, (error as NSError).code == NSURLErrorTimedOut ? "Timed out" : error.localizedDescription) }
             }
-        default: if !HAAuth.shared.handle(method, args, webView, replyHandler) { replyHandler(nil, "Unknown method \(method)") }
+        default:
+            if !Shortcuts.handle(method, args, replyHandler) && !HAAuth.shared.handle(method, args, webView, replyHandler) {
+                replyHandler(nil, "Unknown method \(method)")
+            }
         }
     }
 
@@ -282,6 +287,10 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         let safari = SFSafariViewController(url: url)
         safari.dismissButtonStyle = .close
         (presentedViewController ?? self).present(safari, animated: true)
+    }
+
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        IntentInbox.shared.pageGone() // a new page: hold intents until it says it's ready
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {

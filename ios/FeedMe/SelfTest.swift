@@ -34,6 +34,7 @@ enum SelfTest {
 
     static func pageLoaded(_ web: WKWebView) {
         AuthSelfTest.pageLoaded(web) // Home Assistant sign-in self-test (-FeedMeAuthTest), AuthSelfTest.swift
+        NativeSelfTest.pageLoaded(web) // Siri, Shortcuts, links, widgets (-FeedMeNativeTest), NativeSelfTest.swift
         ytCheck(web)
         guard let audio = audioURL else { return }
         if started {
