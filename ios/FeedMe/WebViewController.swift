@@ -18,6 +18,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
     private var lastExternal: (URL, Date)?
     private let errorView = UIStackView()
     private var migration: Migration? // the one run allowed at a time; a run that is no longer this one is ignored
+    private var pageStyle: UIUserInterfaceStyle = .unspecified // the page's theme (bridge `theme`)
 
     override func loadView() {
         let config = WKWebViewConfiguration()
@@ -65,10 +66,24 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         load()
     }
 
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        applyPageStyle()
+    }
+
+    /// Light, Sepia or Dark chosen in the page's settings: the window takes that style, so the status bar's text is
+    /// dark on a light page and light on a dark one. Auto (.unspecified) follows the iPhone's appearance, as the page
+    /// does. (The page's own Auto reads prefers-color-scheme, which this override would change, so Auto never sets one.)
+    private func applyPageStyle() {
+        guard let w = view.window, w.overrideUserInterfaceStyle != pageStyle else { return }
+        w.overrideUserInterfaceStyle = pageStyle
+    }
+
     // MARK: loading (the bundled page; the first time, after copying the data the HA-loaded app kept)
 
     private func load() {
         errorView.isHidden = true
+        webView.scrollView.accessibilityElementsHidden = false
         if AppScheme.isApp(home) && Migration.needed { return migrate() }
         webView.load(URLRequest(url: home, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 12))
     }
@@ -137,7 +152,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
     static func bridgeScript() -> String {
         let url = Bundle.main.url(forResource: "bridge", withExtension: "js")!
         var info: [String: Any] = [
-            "caps": ["audio", "fetch", "download", "net", "images", "auth", "icons", "share", "haptics"],
+            "caps": ["audio", "fetch", "download", "net", "images", "auth", "icons", "share", "haptics", "announce", "theme"],
             "ha": HAAuth.shared.haURL ?? NSNull(), // Home Assistant's address, null until it's connected (Auth.swift)
             "bridge": 1,
             "app": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "",
@@ -213,6 +228,15 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
             case "selection": UISelectionFeedbackGenerator().selectionChanged()
             case "medium": UIImpactFeedbackGenerator(style: .medium).impactOccurred()
             default: UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            }
+            replyHandler(true, nil)
+        case "theme": // the page's theme: the status bar (and the system's sheets) follow it; Auto follows the iPhone
+            pageStyle = args["style"] as? String == "dark" ? .dark : args["style"] as? String == "light" ? .light : .unspecified
+            applyPageStyle()
+            replyHandler(true, nil)
+        case "announce": // a message for VoiceOver (a toast), spoken by iOS itself
+            if let t = args["text"] as? String, !t.isEmpty, UIAccessibility.isVoiceOverRunning {
+                UIAccessibility.post(notification: .announcement, argument: t)
             }
             replyHandler(true, nil)
         case "image.save":
@@ -296,6 +320,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         hasPage = true
         errorView.isHidden = true
+        webView.scrollView.accessibilityElementsHidden = false
         #if DEBUG
         SelfTest.pageLoaded(webView)
         SelfTest.bundleCheck(webView)
@@ -372,6 +397,9 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         errorLabel.numberOfLines = 0
         errorLabel.textAlignment = .center
         errorLabel.textColor = .secondaryLabel
+        // the iPhone's text size, as the page's own text follows it (Dynamic Type); the buttons' titles follow it already
+        errorLabel.font = .preferredFont(forTextStyle: .body)
+        errorLabel.adjustsFontForContentSizeCategory = true
         let button = UIButton(configuration: .borderedProminent(), primaryAction: UIAction(title: "Try again") { [weak self] _ in self?.load() })
         errorView.axis = .vertical
         errorView.spacing = 16
@@ -394,5 +422,8 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         skipButton.configuration?.title = skip
         skipButton.isHidden = skip == nil
         errorView.isHidden = false
+        // VoiceOver: only the message and its buttons, starting with the message
+        webView.scrollView.accessibilityElementsHidden = true
+        UIAccessibility.post(notification: .screenChanged, argument: errorLabel)
     }
 }

@@ -40,7 +40,9 @@ enum Tour {
         Step(name: "settings", wait: 2, js: "document.querySelector('#btn-settings').click();"),
         Step(name: "settings-2", wait: 1.5, js: "for (const b of document.querySelectorAll('#dlg-settings, #settings-body')) b.scrollTop = b.scrollHeight / 2 - 300;"),
         Step(name: "settings-3", wait: 1.5, js: "for (const b of document.querySelectorAll('#dlg-settings, #settings-body')) b.scrollTop = b.scrollHeight;"),
-        Step(name: "add", wait: 2, js: "document.querySelector('#dlg-settings').close(); openAdd();"),
+        // the Dark theme chosen in the app while the iPhone is light (or Light while it's dark): the status bar follows it
+        Step(name: "theme-other", wait: 2, js: "setSetting('theme', darkMQ.matches ? 'light' : 'dark');"),
+        Step(name: "add", wait: 2, js: "setSetting('theme', 'auto'); document.querySelector('#dlg-settings').close(); openAdd();"),
         Step(name: "starred-empty", wait: 2, js: "document.querySelector('#dlg-add').close(); setView({ type: 'starred' });"),
         Step(name: "landscape", wait: 3, js: "setView({ type: 'all' });"),
         Step(name: "landscape-article", wait: 3, js: """
