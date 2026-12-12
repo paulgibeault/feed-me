@@ -74,7 +74,10 @@ empty page in that origin with `loadHTMLString(_:baseURL:)` (no network), export
 database as JSON, passes it through native in 1 MB chunks and writes it into the new origin: feeds, settings, read
 state, the article cache, and the `feedme.ha` sign-in tokens, verbatim. It only adds (nothing already in the new
 origin is replaced), never touches the old data, and is marked done in UserDefaults (`FeedMe.migration.ha`). If it
-fails the app says so, with Try again and Continue (without the old data).
+fails or takes over a minute the app says so, with Try again and Continue. Only one move runs at a time, and a run
+that timed out is cancelled before it can write anything. Continue starts without the old data for this launch only:
+the move runs again on the next launch, and that run lets the old settings and feed list win over what the skipped
+launch wrote (each value it replaces is kept under `feedme.beforeMove.<key>`).
 
 A new install (no data moved over) offers once, after its first feeds load, to mark everything from before today as
 read.
