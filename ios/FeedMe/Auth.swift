@@ -39,6 +39,15 @@ final class HAAuth: NSObject, ASWebAuthenticationPresentationContextProviding {
     override init() {
         super.init()
         session = Self.loadSession()
+        if let s = session, s.ha != haURL {
+            // The Keychain outlives the app but UserDefaults doesn't: with no (or another) HA address this is a sign-in
+            // left from before the app was deleted and installed again. Deleting the app is how people start over,
+            // and a session the page can't use (native.ha null) only breaks sync, so it ends here, as a sign-out would.
+            // (Every path that changes haURL or the session keeps them in step, so nothing else leads here.)
+            NSLog("FeedMe: dropping a Home Assistant sign-in left from an earlier install")
+            clear()
+            Task { await Self.revoke(s) }
+        }
         #if DEBUG
         if UserDefaults.standard.string(forKey: "FeedMeAuthTest") != nil { resetForTest() } // the self-test starts with no HA
         #endif
@@ -302,6 +311,10 @@ final class HAAuth: NSObject, ASWebAuthenticationPresentationContextProviding {
     func signOut() async {
         guard let s = session else { return }
         clear()
+        await Self.revoke(s)
+    }
+
+    private static func revoke(_ s: Session) async {
         guard s.revoke else { return }
         var req = URLRequest(url: URL(string: s.ha + "/auth/revoke")!, timeoutInterval: 10)
         req.httpMethod = "POST"

@@ -17,6 +17,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
     private var downloads: [ObjectIdentifier: URL] = [:]
     private var lastExternal: (URL, Date)?
     private let errorView = UIStackView()
+    private var migration: Migration? // the one run allowed at a time; a run that is no longer this one is ignored
 
     override func loadView() {
         let config = WKWebViewConfiguration()
@@ -63,15 +64,64 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
     }
 
     private func migrate() {
+        guard migration == nil else { return } // one is running (Try again, or a reload while it runs)
         let m = Migration(in: view)
-        let failed = { [weak self] in self?.showError("Feed Me couldn't move your feeds and settings to this version.", skip: "Continue without them") }
-        var settled = false
+        migration = m
         Task {
-            do { _ = try await m.run(); settled = true; load() }
-            catch { settled = true; NSLog("FeedMe migration failed: %@", error.localizedDescription); failed() }
+            do {
+                _ = try await m.run()
+                guard migration === m else { return discarded(m) }
+                migration = nil
+                load()
+            } catch {
+                guard migration === m else { return discarded(m) }
+                migration = nil
+                NSLog("FeedMe migration failed: %@", error.localizedDescription)
+                migrationFailed()
+            }
         }
         // it takes about a second; don't leave an empty screen if WebKit never answers
-        DispatchQueue.main.asyncAfter(deadline: .now() + 60) { if !settled { NSLog("FeedMe migration timed out"); failed() } }
+        var timeout = 60.0
+        #if DEBUG
+        if UserDefaults.standard.double(forKey: "FeedMeMigrationTimeout") > 0 { timeout = UserDefaults.standard.double(forKey: "FeedMeMigrationTimeout") }
+        #endif
+        watch(m, after: timeout, lastChance: false)
+    }
+
+    /// Gives up on a run that takes too long: it is cancelled (never writes or marks done after this) before the
+    /// person can choose to continue without it. One that is already writing into the new origin gets one more period,
+    /// so that the page doesn't start on half-written storage unless WebKit really is stuck.
+    private func watch(_ m: Migration, after seconds: Double, lastChance: Bool) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self] in
+            guard let self, self.migration === m else { return }
+            if m.importing && !lastChance {
+                NSLog("FeedMe migration still writing; waiting once more")
+                return self.watch(m, after: seconds, lastChance: true)
+            }
+            NSLog("FeedMe migration timed out")
+            self.migration = nil
+            m.cancel()
+            self.migrationFailed()
+        }
+    }
+
+    private func discarded(_ m: Migration) {
+        NSLog("FeedMe migration: a run that timed out has ended; it was cancelled, so it wrote nothing more and isn't marked done")
+        #if DEBUG
+        SelfTest.discardedMigrations += 1
+        #endif
+    }
+
+    private func migrationFailed() {
+        showError("Feed Me couldn't move your feeds and settings over to this version. If you continue without them, "
+                  + "it tries again the next time you open the app; your old data stays safe until then.", skip: "Continue without them")
+        #if DEBUG
+        // self-test (-FeedMeMigrationContinue YES): press Continue, as the person would
+        if UserDefaults.standard.bool(forKey: "FeedMeMigrationContinue") {
+            NSLog("SELFTEST pressing Continue without them")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.skipButton.sendActions(for: .primaryActionTriggered) }
+        }
+        #endif
     }
 
     static func bridgeScript() -> String {
@@ -255,7 +305,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
 
     private let errorLabel = UILabel()
     private lazy var skipButton = UIButton(configuration: .bordered(), primaryAction: UIAction(title: "Continue") { [weak self] _ in
-        Migration.markDone("skipped") // the old data stays where it is
+        Migration.skipForNow() // for this launch only; the old data stays where it is, and the next launch tries again
         self?.load()
     })
 

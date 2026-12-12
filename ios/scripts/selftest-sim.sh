@@ -53,24 +53,28 @@ phase() { # phase <name> [launch args…]
   local l=$!
   for _ in $(seq 1 60); do grep -q "SELFTEST bundle-done" "$WORK/bundle-$p.log" && break; sleep 1; done
   kill $l 2>/dev/null || true; xcrun simctl terminate "$SIM" dev.garage.feedme 2>/dev/null || true
-  grep -o "SELFTEST bundle.*\|FeedMe migration.*" "$WORK/bundle-$p.log" | tee -a "$WORK/bundle.log" || true
+  grep -o "SELFTEST bundle.*\|FeedMe migration.*\|FeedMe: dropping.*" "$WORK/bundle-$p.log" | tee -a "$WORK/bundle.log" || true
 }
 fresh_install() { xcrun simctl uninstall "$SIM" dev.garage.feedme; xcrun simctl install "$SIM" "$WORK/dd/Build/Products/Debug-iphonesimulator/FeedMe.app"; }
 : > "$WORK/bundle.log"
 fresh_install; phase fresh; phase relaunch
 fresh_install; phase migrated -FeedMeSeedHA YES; phase migrated2
+# a move slower than its timeout: the person continues without it, the late run must change nothing, and the next
+# launch moves the data in (the old data winning over the starter feeds the skipped launch wrote)
+fresh_install; phase slow -FeedMeSeedHA YES -FeedMeMigrationDelay 25 -FeedMeMigrationTimeout 15 -FeedMeMigrationContinue YES; phase retried
 python3 - "$WORK/bundle.log" <<'PY'
 import json, re, sys
 log = open(sys.argv[1]).read(); r = {}; bad = []
 for m in re.finditer(r'SELFTEST bundle (\{.*\}) migration=(.*)', log):
     j = json.loads(m.group(1)); j['migration'] = m.group(2); r[j['phase']] = j
 old = [json.loads(x) for x in re.findall(r'SELFTEST bundle-old-origin (\{.*\})', log)]
+late = [json.loads(x) for x in re.findall(r'SELFTEST bundle-late (\{.*\})', log)]
 def check(ok, what):
     if not ok: bad.append(what)
-for p in ('fresh', 'relaunch', 'migrated', 'migrated2'):
+for p in ('fresh', 'relaunch', 'migrated', 'migrated2', 'slow', 'retried'):
     j = r.get(p); check(j, p + ' ran')
     if j: check(j['href'] == 'feedme-app://app/index.html' and j['ready'] and not j['sw'], p + ': bundled page booted')
-f, rl, m, m2 = (r.get(p, {}) for p in ('fresh', 'relaunch', 'migrated', 'migrated2'))
+f, rl, m, m2, sl, rt = (r.get(p, {}) for p in ('fresh', 'relaunch', 'migrated', 'migrated2', 'slow', 'retried'))
 check(f.get('migration') == 'nothing' and f.get('offerOld') == '1' and f.get('feeds', 0) > 1, 'fresh: starter feeds, offer pending')
 check(rl.get('lsMarker') == f.get('wrote') and rl.get('idbMarker') == f.get('wrote'), 'relaunch: localStorage and IndexedDB kept')
 check(m.get('firstFeed') == 'Migrated feed' and m.get('fontSize') == 23 and m.get('migArticles') == 301 and m.get('migRead') == 150
@@ -79,7 +83,18 @@ check(m.get('firstFeed') == 'Migrated feed' and m.get('fontSize') == 23 and m.ge
       and m.get('ha') is None and m.get('nativeHA') == 'https://homeassistant.local' and m.get('signedIn')
       and str(m.get('migration', '')).startswith('copied'), 'migrated: feeds, settings, read state, cache, HA tokens moved')
 check(m2.get('lsMarker') == m.get('wrote') and m2.get('idbMarker') == m.get('wrote') and m2.get('migArticles') == 301, 'migrated2: kept, not copied again')
-check(len(old) >= 2 and all(o.get('articles') == 301 and o.get('feeds') == 1 for o in old), 'old origin untouched')
+check(sl.get('migration') == 'nil' and sl.get('firstFeed') != 'Migrated feed' and sl.get('feeds', 0) > 1 and sl.get('migArticles') == 0,
+      'slow: timed out, continued on the starter feeds')
+# a reinstall: the Keychain still has the sign-in adopted in 'migrated', UserDefaults (haURL) doesn't: it is dropped
+check(sl.get('signedIn') is False and sl.get('nativeHA') is None and 'dropping a Home Assistant sign-in left from an earlier install' in log,
+      'slow: sign-in left in the Keychain from before the reinstall dropped')
+lt = late[0] if late else {}
+check(lt.get('discarded') == 1 and lt.get('migration') == 'nil' and lt.get('skipped') is True
+      and lt.get('page', {}).get('firstFeed') == sl.get('firstFeed') and lt.get('page', {}).get('fontSize') != 23,
+      'slow: the late run was discarded (wrote nothing, not marked done)')
+check(rt.get('firstFeed') == 'Migrated feed' and rt.get('fontSize') == 23 and rt.get('migArticles') == 301 and rt.get('migRead') == 150
+      and rt.get('beforeMoveFeeds') and str(rt.get('migration', '')).startswith('copied'), 'retried: moved on the next launch, old data won')
+check(len(old) >= 3 and all(o.get('articles') == 301 and o.get('feeds') == 1 for o in old), 'old origin untouched')
 print('bundle checks: ' + ('all passed' if not bad else 'FAILED: ' + '; '.join(bad)))
 sys.exit(1 if bad else 0)
 PY
