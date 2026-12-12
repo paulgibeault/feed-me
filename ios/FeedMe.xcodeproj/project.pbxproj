@@ -65,7 +65,7 @@
 				FE0000000000000000000007 /* Sources */,
 				FE0000000000000000000003 /* Frameworks */,
 				FE0000000000000000000008 /* Resources */,
-				FE0000000000000000000010 /* Bundle web page */,
+				FE0000000000000000000012 /* Bundle web page */,
 			);
 			buildRules = (
 			);
@@ -124,7 +124,7 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
-		FE0000000000000000000010 /* Bundle web page */ = {
+		FE0000000000000000000012 /* Bundle web page */ = {
 			isa = PBXShellScriptBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
