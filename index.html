@@ -6,6 +6,15 @@
      declares it, and reads just the first 10 kB, so this stays near the top. -->
 <link rel="redirect_uri" href="feedme://auth-callback">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<script>
+// The iPhone app (window.native, injected before the page runs; 'auth' marks the current, https-only app) shows this
+// page as its whole interface: class "app" makes the chrome behave like native controls, and the interface doesn't
+// pinch-zoom (reading text has its own size setting). Browsers and the Home Screen web app are unchanged.
+if (window.native?.caps?.includes('auth')) {
+  document.documentElement.classList.add('app');
+  document.querySelector('meta[name=viewport]').content += ', maximum-scale=1, user-scalable=no';
+}
+</script>
 <title>Feed Me</title>
 <meta name="description" content="A calm, fast, offline-friendly RSS reader.">
 <meta name="feedme-version" content="dev">
@@ -37,6 +46,11 @@
 html,body{height:100%;margin:0;overscroll-behavior:none}
 body{background:var(--bg);color:var(--text);font:15px/1.45 var(--ui);-webkit-font-smoothing:antialiased;overflow:hidden;-webkit-tap-highlight-color:transparent}
 button,input,select,textarea{font:inherit;color:inherit}
+/* the app: no text selection, callouts or tap flashes on buttons, lists and toolbars; article text and fields stay
+   selectable. Things that only make sense in a browser (proxies, keyboard shortcuts, drag and drop) are hidden. */
+.app body{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.app :is(#rbody,input,textarea,[contenteditable]){-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}
+.app .web-only{display:none!important}
 button{cursor:pointer;background:none;border:0;padding:0}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:6px}
 .ic{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
@@ -383,6 +397,7 @@ textarea.input{font-family:var(--mono);font-size:12.5px;min-height:90px;resize:v
 .row2{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .setrow{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:11px 0;border-bottom:1px solid var(--border)}
 .setrow:last-child{border-bottom:0}
+.alink{color:inherit;text-decoration:none}.alink .ic{color:var(--faint);width:18px;height:18px}
 .sect{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--faint);font-weight:600;margin:22px 0 2px}
 .err-msg{color:#c0392b;font-size:13px;min-height:1em}
 .linkbtn{color:var(--accent);font:inherit;padding:0;text-decoration:underline;text-underline-offset:2px;cursor:pointer}
@@ -420,10 +435,15 @@ textarea.input{font-family:var(--mono);font-size:12.5px;min-height:90px;resize:v
 .whead{display:flex;align-items:center;gap:6px}
 .whead label{display:flex;align-items:center;gap:10px;padding:9px 6px;flex:1;min-width:0;cursor:pointer;font-size:14.5px}
 .whead input{width:18px;height:18px;accent-color:var(--accent);flex:none}
+.whead .wt{display:flex;flex-direction:column;min-width:0}
+.whead .wt small{color:var(--muted);font-size:12.5px;font-weight:400;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.topics .whead label{padding:11px 6px;font-size:15.5px}
+.topics .whead input{width:22px;height:22px}
 .wmore{display:flex;align-items:center;gap:4px;color:var(--muted);font-size:12.5px;padding:8px 6px;border-radius:8px}
 .wmore .ic{width:15px;height:15px;transition:transform .15s}
 .wmore[aria-expanded=true] .ic{transform:rotate(180deg)}
 .wgrp .pick{max-height:none;margin:0 0 6px 22px}
+.wgrp .pick[hidden],.wtools[hidden],#w-add[hidden]{display:none}
 input[type=range]{accent-color:var(--accent);width:160px}
 input[type=checkbox]{accent-color:var(--accent);width:18px;height:18px}
 select.input{width:auto;padding:6px 10px}
@@ -611,7 +631,7 @@ body.dragging #drop{display:grid}
       <div id="add-pick" hidden></div>
       <div class="err-msg" id="add-err"></div>
       <div class="row2" style="justify-content:space-between;margin-top:8px">
-        <div class="row2"><button type="button" class="btn" id="add-import" data-ic="upload">Import…</button><button type="button" class="btn" id="add-yt" data-ic="search">YouTube…</button></div>
+        <div class="row2"><button type="button" class="btn" id="add-import" data-ic="upload">Import…</button><button type="button" class="btn web-only" id="add-yt" data-ic="search">YouTube…</button></div>
         <button class="btn primary" id="add-go" value="go">Subscribe</button>
       </div>
     </div>
@@ -680,19 +700,27 @@ body.dragging #drop{display:grid}
       <button class="btn" id="s-export" data-ic="download">Export OPML</button>
     </div>
     <p class="hint">Import takes an OPML file (Feedly, Overcast, any reader) or YouTube's <code>subscriptions.csv</code> from Google Takeout. For podcasts, export from <b>overcast.fm/account</b>: the OPML with all data also brings over which episodes you've played and where you left off.</p>
-    <div class="sect">Network</div>
+    <div class="web-only"><div class="sect">Network</div>
     <div class="field">
       <label for="s-proxies">CORS proxies</label>
       <textarea class="input" id="s-proxies" spellcheck="false"></textarea>
       <span class="hint">Most sites don't let browsers read their feeds directly, so Feed Me tries a direct request first, then each proxy in order (one per line; <code>{url}</code> is replaced with the encoded feed address, <code>{target}</code> with <code>https/host/path</code>). <code>./proxy/{target}</code> is the private proxy from <code>serve.py</code> or the Home Assistant NGINX add-on. When hosting Feed Me online, deploy <code>proxy-worker.js</code> to Cloudflare Workers (free) and put its URL first. rss2json is a public fallback with limited items.</span>
-    </div>
+    </div></div>
     <div class="sect">Data</div>
     <div class="row2" style="margin-top:10px">
       <button class="btn" id="s-clear">Clear cached articles</button>
       <button class="btn danger" id="s-reset">Reset everything</button>
     </div>
-    <p class="hint" style="margin-top:18px">Press <kbd>?</kbd> anytime for keyboard shortcuts. <span id="s-local">Everything is stored on this device only.</span></p>
+    <p class="hint" style="margin-top:18px"><span class="web-only">Press <kbd>?</kbd> anytime for keyboard shortcuts. </span><span id="s-local">Everything is stored on this device only.</span></p>
     <p class="hint" id="s-version"></p>
+    <div id="s-about" hidden>
+      <div class="sect">About</div>
+      <div class="setrow"><span>Version</span><span class="hint" id="s-about-ver"></span></div>
+      <a class="setrow alink" href="https://paulgibeault.github.io/feed-me/privacy.html" target="_blank" rel="noopener"><span>Privacy policy</span><span class="ach" data-ic="chev"></span></a>
+      <a class="setrow alink" href="https://paulgibeault.github.io/feed-me/" target="_blank" rel="noopener"><span>Help and support</span><span class="ach" data-ic="chev"></span></a>
+      <a class="setrow alink" href="https://github.com/paulgibeault/feed-me/blob/main/LICENSE" target="_blank" rel="noopener"><span>Open-source licence</span><span class="ach" data-ic="chev"></span></a>
+      <p class="hint">No ads, no analytics, no tracking. Feed Me has no server of its own: it fetches feeds straight from the sites that publish them, and what you read stays on this iPhone. Subscriptions and stars sync only through your own Home Assistant, if you connect one. Feed Me is open source under the MIT licence, with no third-party libraries.</p>
+    </div>
   </div>
 </dialog>
 
@@ -702,9 +730,40 @@ body.dragging #drop{display:grid}
     <p class="hint" id="w-intro" style="margin-top:0"></p>
     <div class="row2 wtools"><button type="button" class="btn" id="w-all">Tick all</button><button type="button" class="btn" id="w-none">Untick all</button></div>
     <div class="wpick" id="w-list"></div>
-    <div class="row2" style="justify-content:flex-end;margin-top:12px"><button type="button" class="btn primary" id="w-go">Follow</button></div>
+    <div class="row2" style="justify-content:flex-end;margin-top:12px"><button type="button" class="btn" id="w-add" data-ic="plus" hidden>Add your own</button><button type="button" class="btn primary" id="w-go">Follow</button></div>
   </div>
 </dialog>
+
+<!-- First launch away from Home Assistant: topics to start from (welcomeOpen). Only public feeds that the publisher
+     offers over https, with episodes on https; scripts/check-starter-feeds.mjs checks every one still works. Topics
+     with "on" start ticked. -->
+<script type="application/json" id="starter-feeds">[
+{"topic":"News","on":true,"feeds":[
+ {"title":"NPR News","url":"https://feeds.npr.org/1001/rss.xml","siteUrl":"https://www.npr.org"},
+ {"title":"BBC News","url":"https://feeds.bbci.co.uk/news/rss.xml","siteUrl":"https://www.bbc.co.uk/news"},
+ {"title":"Al Jazeera","url":"https://www.aljazeera.com/xml/rss/all.xml","siteUrl":"https://www.aljazeera.com"}]},
+{"topic":"Technology","on":true,"feeds":[
+ {"title":"Ars Technica","url":"https://feeds.arstechnica.com/arstechnica/index","siteUrl":"https://arstechnica.com"},
+ {"title":"The Verge","url":"https://www.theverge.com/rss/index.xml","siteUrl":"https://www.theverge.com"},
+ {"title":"Hackaday","url":"https://hackaday.com/blog/feed/","siteUrl":"https://hackaday.com"}]},
+{"topic":"Science","on":true,"feeds":[
+ {"title":"NASA","url":"https://www.nasa.gov/news-release/feed/","siteUrl":"https://www.nasa.gov"},
+ {"title":"Quanta Magazine","url":"https://api.quantamagazine.org/feed/","siteUrl":"https://www.quantamagazine.org"},
+ {"title":"ScienceDaily","url":"https://www.sciencedaily.com/rss/all.xml","siteUrl":"https://www.sciencedaily.com"}]},
+{"topic":"Podcasts","on":true,"feeds":[
+ {"title":"Up First","url":"https://feeds.npr.org/510318/podcast.xml","siteUrl":"https://www.npr.org/podcasts/510318/up-first","podcast":true},
+ {"title":"Short Wave","url":"https://feeds.npr.org/510351/podcast.xml","siteUrl":"https://www.npr.org/podcasts/510351/short-wave","podcast":true},
+ {"title":"99% Invisible","url":"https://feeds.simplecast.com/BqbsxVfO","siteUrl":"https://99percentinvisible.org","podcast":true},
+ {"title":"Radiolab","url":"https://feeds.simplecast.com/EmVW7VGp","siteUrl":"https://radiolab.org","podcast":true}]},
+{"topic":"Design & Culture","feeds":[
+ {"title":"Colossal","url":"https://www.thisiscolossal.com/feed/","siteUrl":"https://www.thisiscolossal.com"},
+ {"title":"Dezeen","url":"https://www.dezeen.com/feed/","siteUrl":"https://www.dezeen.com"},
+ {"title":"Kottke","url":"https://feeds.kottke.org/main","siteUrl":"https://kottke.org"},
+ {"title":"Open Culture","url":"https://www.openculture.com/feed","siteUrl":"https://www.openculture.com"}]},
+{"topic":"Sports","feeds":[
+ {"title":"ESPN","url":"https://www.espn.com/espn/rss/news","siteUrl":"https://www.espn.com"},
+ {"title":"BBC Sport","url":"https://feeds.bbci.co.uk/sport/rss.xml","siteUrl":"https://www.bbc.co.uk/sport"}]}
+]</script>
 
 <dialog id="dlg-help">
   <div class="dh"><h2>Keyboard shortcuts</h2><button class="iconbtn" data-close data-ic="x" aria-label="Close"></button></div>
@@ -732,14 +791,15 @@ body.dragging #drop{display:grid}
 <!-- no accept=: iOS greys out .opml files (it has no type for them); the importer checks the contents -->
 <input type="file" id="file-opml" hidden>
 <div id="toast" role="status" aria-live="polite"></div>
-<div id="drop">Drop an OPML file (Feedly, Overcast…) or YouTube subscriptions.csv to import</div>
+<div id="drop" class="web-only">Drop an OPML file (Feedly, Overcast…) or YouTube subscriptions.csv to import</div>
 
 <script>
 'use strict';
 
-/* ---------- seed subscriptions (from your Feedly export) ---------- */
+/* ---------- the household starter list on Home Assistant, until an admin offers their own (welcomeOpen); everywhere else a
+   first launch picks from the topics in #starter-feeds ---------- */
 const DEFAULT_OPML = `<?xml version="1.0" encoding="UTF-8"?>
-<opml version="1.0"><head><title>Paul subscriptions in feedly Cloud</title></head><body>
+<opml version="1.0"><head><title>Feed Me household starter feeds</title></head><body>
 <outline text="Gaming" title="Gaming">
   <outline type="rss" text="GameSpot" title="GameSpot" xmlUrl="http://www.gamespot.com/rss/game_updates.php" htmlUrl="https://www.gamespot.com/feeds/mashup"/>
   <outline type="rss" text="IGN" title="IGN" xmlUrl="http://feeds.ign.com/ign/games-all" htmlUrl="https://www.ign.com/articles"/>
@@ -781,6 +841,9 @@ const host = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } ca
 const absUrl = (u, base) => { try { return new URL(u, base).href; } catch { return ''; } };
 // false for the page bundled in the iPhone app (feedme-app://app/): no same-origin proxy, no service worker, no hub
 const WEB_PAGE = /^https?:$/.test(location.protocol);
+// the current iPhone app (the bundled page, or a development copy loaded into it): see the "app" class at the top
+const IN_APP = !!window.native?.caps?.includes('auth');
+const nativeHas = cap => !!window.native?.caps?.includes(cap);
 const isNarrow = () => matchMedia('(max-width:1180px)').matches;
 const isPhone = () => matchMedia('(max-width:760px)').matches;
 const typing = () => { const e = document.activeElement; return e && (e.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(e.tagName)); };
@@ -828,7 +891,57 @@ function favicon(feed, cls = 'fav') {
   const h = host(feed?.siteUrl || feed?.url || '');
   const letter = esc((feed?.title || h || '?').trim()[0] || '?');
   if (!h) return `<span class="fav-l">${letter}</span>`;
+  if (nativeHas('icons')) {
+    const u = siteIcon(h, feed);
+    return u ? `<img class="${cls}" data-l="${letter}" data-fh="${esc(h)}" src="${esc(u)}" alt="">` : `<span class="fav-l" data-fh="${esc(h)}">${letter}</span>`;
+  }
   return `<img class="${cls}" data-l="${letter}" src="https://www.google.com/s2/favicons?sz=64&domain=${encodeURIComponent(h)}" alt="" loading="lazy">`;
+}
+// In the app, a feed's icon comes from the publisher's own site, not a third party: its apple-touch-icon or
+// <link rel=icon>, else /favicon.ico. It's looked up once per site (three at a time, after the list has drawn), and
+// the app keeps a small copy (icon.save), so lists only read feedme.icons; until then, and for sites with no icon, the
+// letter shows. A site with none is asked again after a week. (The web app can't read other sites' pages without a
+// proxy, so it keeps using Google's favicon service.)
+let iconMap = null;
+const iconWant = new Map(), iconAsked = new Set();
+let iconBusy = 0;
+const iconCache = () => iconMap ||= lsGet('feedme.icons', {});
+function siteIcon(h, feed) {
+  const e = iconCache()[h];
+  if (e?.u) return e.u;
+  if ((!e || Date.now() - e.at > 7 * 864e5) && !iconAsked.has(h) && !iconWant.has(h)) { iconWant.set(h, feed); setTimeout(iconPump, 300); }
+  return '';
+}
+function iconPump() {
+  while (iconBusy < 3 && iconWant.size) {
+    const [h, feed] = iconWant.entries().next().value;
+    iconWant.delete(h); iconAsked.add(h); iconBusy++;
+    findIcon(h, feed).catch(() => '').then(u => {
+      iconBusy--;
+      iconCache()[h] = { u, at: Date.now() }; lsSet('feedme.icons', iconMap);
+      if (u) for (const el of $$(`.fav-l[data-fh="${CSS.escape(h)}"]`)) el.outerHTML = `<img class="fav" data-l="${esc(el.textContent)}" data-fh="${esc(h)}" src="${esc(u)}" alt="">`;
+      iconPump();
+    });
+  }
+}
+async function findIcon(h, feed) {
+  const site = /^https?:/i.test(feed?.siteUrl || '') ? new URL(feed.siteUrl).origin : 'https://' + h;
+  const found = [];
+  try {
+    const r = await window.native.call('fetch', { url: site + '/', timeout: 10 });
+    if (r.status < 400) {
+      const head = r.text.match(/<head[\s>][\s\S]*?<\/head>/i)?.[0] || r.text.slice(0, 100000);
+      const links = $$('link[rel][href]', new DOMParser().parseFromString(head, 'text/html')).map(l => ({
+        rel: l.getAttribute('rel').toLowerCase().split(/\s+/), href: absUrl(l.getAttribute('href'), r.url),
+        size: Math.max(0, ...(l.getAttribute('sizes') || '').split(/\s+/).map(s => parseInt(s) || 0)) }));
+      // apple-touch-icon first (square, made for small sizes), then the biggest plain icon; no SVG (the app can't shrink it)
+      const pick = k => links.filter(l => l.rel.includes(k) && /^https?:/i.test(l.href) && !/\.svg(\?|$)/i.test(l.href)).sort((a, b) => b.size - a.size).map(l => l.href);
+      found.push(...pick('apple-touch-icon'), ...pick('apple-touch-icon-precomposed'), ...pick('icon'));
+    }
+  } catch {}
+  found.push(site + '/favicon.ico');
+  for (const url of [...new Set(found)].slice(0, 4)) { try { return await window.native.call('icon.save', { url }); } catch {} }
+  return '';
 }
 function ago(t) {
   const s = (Date.now() - t) / 1000;
@@ -903,6 +1016,9 @@ function loadSettings() {
 function saveSettings() { S.settings.view = S.view; localStorage.setItem('feedme.settings', JSON.stringify(S.settings)); }
 function saveFeeds() {
   trackFeeds();
+  // a first launch that hasn't picked its topics yet keeps no list at all, so the picker comes back next launch
+  if (!S.feeds.length && AC.welcome?.topics && localStorage.getItem('feedme.feeds') === null) return buildFeedMap();
+  if (AC.welcome?.topics) AC.welcome = null; // they added a feed of their own instead: the pick is over
   localStorage.setItem('feedme.feeds', JSON.stringify(S.feeds));
   buildFeedMap();
 }
@@ -1083,7 +1199,9 @@ async function keepPictures(html) {
 }
 async function fetchVia(url, prefer, accept = t => t, { page = false } = {}) {
   const direct = location.protocol === 'https:' ? url.replace(/^http:/i, 'https:') : toHttps(url);
-  let routes = [{ via: 'direct', u: direct }, ...S.settings.proxies.filter(p => p && !(page && feedOnlyProxy(p)) && (WEB_PAGE || /^https?:/i.test(p))).map(p => ({ via: p, u: proxyUrl(p, url) }))];
+  // The app reads every site itself and never sends addresses to a proxy (least of all the public rss2json): no
+  // proxies at all, even ones kept in settings moved over from the web app.
+  let routes = [{ via: 'direct', u: direct }, ...(IN_APP ? [] : S.settings.proxies).filter(p => p && !(page && feedOnlyProxy(p)) && (WEB_PAGE || /^https?:/i.test(p))).map(p => ({ via: p, u: proxyUrl(p, url) }))];
   if (feedOnlyProxy(prefer)) prefer = null; // a last resort stays last, even after it once worked
   if (prefer) routes.sort((a, b) => (b.via === prefer) - (a.via === prefer));
   if (APP_FETCH) routes.unshift({ via: 'app', u: url }); // the app asks for http addresses over https (and says so when a site has none)
@@ -2423,12 +2541,12 @@ function buildList() {
     let msg;
     const vf = S.view.type === 'feed' && S.feedMap.get(S.view.id);
     if (vf && vf.error) msg = `<div class="big">⚠️</div><b>Couldn't load this feed</b><p>${esc(vf.error)}</p><p class="hint" style="word-break:break-all">${esc(vf.url)}</p><button class="btn primary" data-act="retry">${ic('refresh')} Try again</button>`;
-    else if (!S.feeds.length && AC.welcome) msg = `<div class="big">🍽️</div><b>Pick your feeds</b><p>Start from a ready-made list and untick what you don't want.</p><button class="btn primary" data-act="welcome">${ic('check')} Pick feeds</button>`;
+    else if (!S.feeds.length && AC.welcome) msg = `<div class="big">🍽️</div><b>Pick your feeds</b><p>${AC.welcome.topics ? 'Choose a few topics to start with, or add your own.' : "Start from a ready-made list and untick what you don't want."}</p><button class="btn primary" data-act="welcome">${ic('check')} Pick feeds</button>${AC.welcome.topics ? `<p><button class="btn" data-act="add">${ic('plus')} Add a feed</button></p>` : ''}`;
     else if (!S.feeds.length && haHosted() && !AC.auth && !localStorage.getItem('feedme.local')) msg = `<div class="big">🍽️</div><b>Sign in to get your feeds</b><p>Your subscriptions and starred articles live in your Home Assistant account, on every device.</p><button class="btn primary" data-act="signin">Sign in</button><p><button class="btn" data-act="local">Use on this device only</button></p>`;
     else if (!S.feeds.length && AC.busy) msg = `<div class="big">⏳</div><b>Getting your feeds…</b>`;
     else if (!S.feeds.length) msg = `<div class="big">🍽️</div><b>Nothing on the menu yet</b><p>Add a feed to get started.</p><button class="btn primary" data-act="add">${ic('plus')} Add a feed</button>`;
     else if (q) msg = `<div class="big">🔎</div><b>No matches for “${esc(q)}”</b>`;
-    else if (S.view.type === 'starred') msg = `<div class="big">⭐</div><b>No starred articles</b><p>Press <kbd>s</kbd> or swipe left on anything worth keeping.</p>`;
+    else if (S.view.type === 'starred') msg = `<div class="big">⭐</div><b>No starred articles</b><p>${IN_APP ? 'Swipe an article left, or tap the star, to keep it here.' : 'Press <kbd>s</kbd> or swipe left on anything worth keeping.'}</p>`;
     else if (S.refreshing) msg = `<div class="big">⏳</div><b>Fetching your feeds…</b>`;
     else if (S.settings.filter === 'unread') msg = `<div class="big">✨</div><b>You're all caught up</b><p>Nothing unread here.</p><button class="btn" data-act="showall">Show read articles</button>`;
     else msg = `<div class="big">📭</div><b>No articles</b><p>Try refreshing.</p>`;
@@ -2487,8 +2605,8 @@ function renderReader() {
     const c = counts();
     body.innerHTML = `<div class="welcome"><img src="icon.svg" alt="">
       <h2>${S.feeds.length ? (c.total ? `${c.total} unread article${c.total === 1 ? '' : 's'}` : "You're all caught up") : 'Welcome to Feed Me'}</h2>
-      <p>${S.feeds.length ? `from ${S.feeds.length} feed${S.feeds.length === 1 ? '' : 's'}. Pick something to read, or press <kbd>j</kbd> to start at the top.` : 'Add a website or import an OPML file to begin.'}</p>
-      <div class="kbd-hint hide-phone"><kbd>j</kbd>/<kbd>k</kbd> move · <kbd>space</kbd> read on · <kbd>s</kbd> star · <kbd>o</kbd> open · <kbd>?</kbd> all shortcuts</div></div>`;
+      <p>${S.feeds.length ? `from ${S.feeds.length} feed${S.feeds.length === 1 ? '' : 's'}. Pick something to read${IN_APP ? '.' : ', or press <kbd>j</kbd> to start at the top.'}` : 'Add a website or import an OPML file to begin.'}</p>
+      <div class="kbd-hint hide-phone web-only"><kbd>j</kbd>/<kbd>k</kbd> move · <kbd>space</kbd> read on · <kbd>s</kbd> star · <kbd>o</kbd> open · <kbd>?</kbd> all shortcuts</div></div>`;
     return;
   }
   const f = S.feedMap.get(a.feedId);
@@ -2576,12 +2694,16 @@ function toggleRead(a = S.articles.get(S.selectedId)) {
 function toggleStar(a = S.articles.get(S.selectedId)) {
   if (!a) return;
   a.starred = !a.starred; markDirty(a); updateItem(a); updateReaderBar(); renderNav(); starChanged(a);
+  haptic(a.starred ? 'medium' : 'light');
   toast(a.starred ? 'Starred' : 'Removed from starred');
 }
+// a tap of the iPhone's haptic engine, in the app only: light / medium / success / selection
+const haptic = style => { if (nativeHas('haptics')) window.native.call('haptic', { style }).catch(() => {}); };
 function markRead(items) {
   items = items.filter(a => !a.read);
   if (!items.length) return toast('Nothing unread here');
   items.forEach(a => { a.read = true; markDirty(a); });
+  haptic('success');
   S.sticky.clear(); renderNav(); renderList(); updateReaderBar();
   toast(`Marked ${items.length} as read`, 'Undo', () => { items.forEach(a => { a.read = false; markDirty(a); }); renderNav(); renderList(); updateReaderBar(); });
 }
@@ -2589,6 +2711,8 @@ const markAllRead = () => markRead(visibleArticles());
 function openOriginal(a = S.articles.get(S.selectedId)) { if (a?.home) homeOpen(a.link); else if (a?.link) window.open(a.link, '_blank', 'noopener'); }
 async function share(a = S.articles.get(S.selectedId)) {
   if (!a?.link) return;
+  // in the app: the system share sheet, shown by the app (the same one as everywhere else on the iPhone)
+  if (nativeHas('share')) return window.native.call('share', { url: a.link, title: a.title || '' }).catch(() => {});
   if (navigator.share) { try { await navigator.share({ title: a.title, url: a.link }); } catch {} return; }
   try { await navigator.clipboard.writeText(a.link); toast('Link copied'); } catch { toast(a.link); }
 }
@@ -2761,7 +2885,8 @@ const YT = { list: new Map(), run: 0 };
 function ytBar() {
   const v = S.view, f = v.type === 'feed' && S.feedMap.get(v.id);
   const yt = v.type === 'video' || (v.type === 'folder' && v.name === 'YouTube') || ytChan(f);
-  if (!yt || S.query) return '';
+  // not in the app: finding channels reads YouTube's own pages, which App Review counts as using YouTube's content without permission (5.2.2)
+  if (!yt || S.query || IN_APP) return '';
   return `<li class="ytbar"><button class="btn" data-act="ytfind">${ic('search')}Find channels</button>`
     + (ytChan(f) ? `<button class="btn" data-act="ytlike">${ic('play')}More like this</button>` : `<button class="btn" data-act="ytsuggest">${ic('star')}Suggested for you</button>`) + '</li>';
 }
@@ -2862,6 +2987,12 @@ function syncSettingsUI() {
   });
   $('#fs-val').textContent = s.fontSize + 'px';
   $('#s-version').textContent = 'Version ' + $('meta[name=feedme-version]').content + (window.native ? ' · iPhone app' : matchMedia('(display-mode: standalone)').matches ? ' · installed app' : ' · browser');
+  if (IN_APP && $('#s-about').hidden) {
+    // the app: an About section instead of the version line, and Home Assistant (optional) further down, not first
+    $('#s-about').hidden = false; $('#s-version').hidden = true;
+    $('#s-about-ver').textContent = $('meta[name=feedme-version]').content;
+    $('#s-about').before($('#s-account'));
+  }
   $('#s-proxies').value = s.proxies.join('\n');
 }
 function setSetting(k, v) {
@@ -2931,7 +3062,11 @@ function bind() {
     const el = e.target; if (el.tagName !== 'IMG') return;
     // in the app an http picture can't load (e.g. an artwork address saved before toHttps): try it over https once
     if (toHttps(el.src) !== el.src) { el.removeAttribute('srcset'); el.src = toHttps(el.src); return; }
-    if (el.classList.contains('fav')) el.outerHTML = `<span class="fav-l">${esc(el.dataset.l || '?')}</span>`;
+    if (el.classList.contains('fav')) {
+      // the app's copy of a site icon is gone: forget it, so it's looked up again next time
+      if (el.dataset.fh && iconMap?.[el.dataset.fh]) { delete iconMap[el.dataset.fh]; lsSet('feedme.icons', iconMap); }
+      el.outerHTML = `<span class="fav-l">${esc(el.dataset.l || '?')}</span>`;
+    }
     else if (el.classList.contains('cimg')) { const it = el.closest('.item'); el.closest('.media')?.remove(); it?.classList.remove('hero'); it?.classList.add('noimg'); }
     else if (el.classList.contains('thumb') || el.closest('figure.hero')) (el.closest('figure.hero') || el).remove();
   }, true);
@@ -3086,6 +3221,7 @@ function bind() {
   $('#w-all').onclick = () => { $$('#w-list input[type=checkbox]').forEach(i => i.checked = true); welcomeCount(); };
   $('#w-none').onclick = () => { $$('#w-list input[type=checkbox]').forEach(i => i.checked = false); welcomeCount(); };
   $('#w-go').onclick = welcomeDone;
+  $('#w-add').onclick = () => { $('#dlg-welcome').close(); openAdd(); };
   $('#dlg-welcome').addEventListener('close', () => renderList());
   $$('#settings-body, #view-body').forEach(d => d.addEventListener('click', e => {
     const b = e.target.closest('.seg[data-set] button'); if (!b) return;
@@ -3166,6 +3302,8 @@ function bindTouch() {
         const lim = sw.it.offsetWidth * 0.55, d = Math.max(-lim, Math.min(lim, dx));
         sw.it.querySelector('.inner').style.transform = `translateX(${d}px)`;
         sw.bg.className = 'swbg ' + (dx > 0 ? 'r' : 'l') + (Math.abs(dx) > SWIPE ? ' armed' : '');
+        // a tick each time the swipe crosses the point where letting go marks read / stars
+        const armed = Math.abs(dx) > SWIPE; if (armed !== !!sw.armed) { sw.armed = armed; if (armed) haptic('selection'); }
         return;
       }
     }
@@ -3174,6 +3312,8 @@ function bindTouch() {
       if (d <= 0 || list.scrollTop > 0 || Math.abs(t.clientX - pull.x) > d) { resetPtr(); pull = null; return; }
       pull.d = d;
       ptr.classList.add('pulling'); ptr.classList.toggle('armed', d > PULL);
+      if (d > PULL && !pull.armed) haptic('medium'); // far enough: letting go refreshes
+      pull.armed = d > PULL;
       ptr.style.top = list.offsetTop + 'px';
       ptr.style.opacity = Math.min(1, d / PULL);
       ptr.style.transform = `translateY(${Math.min(d * 0.5, 64) - 20}px) rotate(${d * 3}deg)`;
@@ -3262,7 +3402,7 @@ function onKey(e) {
     case 'A': return go(markAllRead);
     case 'a': return go(() => openAdd());
     case '/': return go(() => $('#search').focus());
-    case '?': return go(() => $('#dlg-help').showModal());
+    case '?': return IN_APP ? undefined : go(() => $('#dlg-help').showModal());
     case '1': return go(() => setView({ type: 'all' }));
     case '2': return go(() => setView({ type: 'today' }));
     case '3': return go(() => setView({ type: 'starred' }));
@@ -3640,7 +3780,7 @@ function applySync(v) {
   lsSet('feedme.stars', v.stars);
   return added;
 }
-// The built-in starter list (your Feedly subscriptions), for new accounts until an admin offers their own.
+// The built-in household list (DEFAULT_OPML), for new Home Assistant accounts until an admin offers their own.
 const SEED = () => $$('outline[xmlUrl]', new DOMParser().parseFromString(DEFAULT_OPML, 'application/xml')).map(o => {
   const p = o.parentElement;
   return { title: o.getAttribute('title') || o.getAttribute('text') || '', url: o.getAttribute('xmlUrl'), siteUrl: o.getAttribute('htmlUrl') || '', folder: p.localName === 'outline' ? p.getAttribute('title') || p.getAttribute('text') || '' : '' };
@@ -3649,6 +3789,9 @@ const SEED = () => $$('outline[xmlUrl]', new DOMParser().parseFromString(DEFAULT
 function customized() {
   if (!S.feeds.length) return false;
   if ([...S.articles.values()].some(a => a.starred)) return true;
+  // feeds only ticked from the first-launch topics aren't a choice worth keeping over an account's own
+  const topics = new Set(TOPICS().map(f => f.url));
+  if (S.feeds.every(f => topics.has(f.url))) return false;
   const seed = new Set(SEED().map(f => f.url));
   return S.feeds.length !== seed.size || S.feeds.some(f => !seed.has(f.url));
 }
@@ -3719,19 +3862,30 @@ function syncSoon(ms = 2000) {
   clearTimeout(syncTimer); syncTimer = setTimeout(() => { syncTimer = null; sync(); }, ms);
 }
 
-// --- first start on an empty profile: pick from the starter feeds, all ticked ---
-function welcomeOpen(list) {
-  AC.welcome = list;
+// The first-launch topics away from Home Assistant (#starter-feeds), as a starter list: each topic is a folder, and
+// only the topics marked "on" start ticked.
+const TOPICS = () => JSON.parse($('#starter-feeds').textContent).flatMap(t => t.feeds.map(f => ({ ...f, folder: t.topic, on: !!t.on })));
+
+// --- first start on an empty profile: pick from the starter feeds, all ticked (or, with topics, the topics marked on) ---
+function welcomeOpen(list, { topics = !!list.topics } = {}) {
+  AC.welcome = list; list.topics = topics;
   const by = new Map();
   for (const f of list) { const k = f.folder || ''; if (!by.has(k)) by.set(k, []); by.get(k).push(f); }
-  const groups = [...by].sort((a, b) => !a[0] - !b[0]);
+  const groups = topics ? [...by] : [...by].sort((a, b) => !a[0] - !b[0]);
   $('#w-title').textContent = AC.user?.name ? `Welcome, ${AC.user.name}` : 'Welcome to Feed Me';
-  $('#w-intro').textContent = `${AC.starter?.by ? `These are ${AC.starter.by}'s feeds` : 'Here are some feeds to start with'}, all ticked. Untick what you don't want; you can add and remove feeds anytime.`
-    + (AC.auth ? ' Your subscriptions and starred articles stay with your Home Assistant account.' : '');
+  $('#w-intro').textContent = topics
+    ? 'Pick a few topics to start with. Feed Me follows the sites and podcasts in them; you can add your own, or remove any, anytime.'
+    : `${AC.starter?.by ? `These are ${AC.starter.by}'s feeds` : 'Here are some feeds to start with'}, all ticked. Untick what you don't want; you can add and remove feeds anytime.`
+      + (AC.auth ? ' Your subscriptions and starred articles stay with your Home Assistant account.' : '');
+  $('#w-list').classList.toggle('topics', topics);
+  $('.wtools', $('#dlg-welcome')).hidden = topics;
+  $('#w-add').hidden = !topics;
+  // topics fold their feeds away (their names show under the topic); a household list shows small folders open
+  const open = fs => !topics && (groups.length === 1 || fs.length <= 4);
   $('#w-list').innerHTML = groups.map(([folder, fs]) => `<div class="wgrp">
-      <div class="whead"><label><input type="checkbox" class="wfold" checked><b>${esc(folder || 'Other')}</b></label>
-        <button type="button" class="wmore" aria-expanded="${groups.length === 1 || fs.length <= 4}"><span class="wn"></span>${ic('down')}</button></div>
-      <div class="pick"${groups.length === 1 || fs.length <= 4 ? '' : ' hidden'}>${fs.map(f => `<label><input type="checkbox" checked data-u="${esc(f.url)}"><span>${esc(f.title || host(f.url))}<small>${esc(host(f.siteUrl || f.url))}</small></span></label>`).join('')}</div></div>`).join('');
+      <div class="whead"><label><input type="checkbox" class="wfold"${fs.some(f => f.on !== false) ? ' checked' : ''}><span class="wt"><b>${esc(folder || 'Other')}</b>${topics ? `<small>${esc(fs.map(f => f.title).join(', '))}</small>` : ''}</span></label>
+        <button type="button" class="wmore" aria-expanded="${open(fs)}"><span class="wn"></span>${ic('down')}</button></div>
+      <div class="pick"${open(fs) ? '' : ' hidden'}>${fs.map(f => `<label><input type="checkbox"${f.on !== false ? ' checked' : ''} data-u="${esc(f.url)}"><span>${esc(f.title || host(f.url))}<small>${esc(host(f.siteUrl || f.url))}</small></span></label>`).join('')}</div></div>`).join('');
   welcomeCount();
   if (!$('#dlg-welcome').open) $('#dlg-welcome').showModal();
   renderList();
@@ -3747,11 +3901,11 @@ function welcomeCount() {
 }
 function welcomeDone() {
   const urls = new Set($$('#w-list input[data-u]:checked').map(i => i.dataset.u));
-  const pick = (AC.welcome || []).filter(f => urls.has(f.url));
+  const pick = (AC.welcome || []).filter(f => urls.has(f.url)), topics = !!AC.welcome?.topics;
   AC.welcome = null; $('#dlg-welcome').close();
   for (const f of pick) if (!S.feeds.some(x => x.url === f.url)) S.feeds.push({ id: hash(f.url), url: f.url, title: f.title || host(f.url), folder: f.folder || '', siteUrl: f.siteUrl || '', error: '' });
   if (AC.user) lsSet('feedme.acct', { userId: AC.user.id, name: AC.user.name });
-  else localStorage.setItem('feedme.local', '1');
+  else if (!topics) localStorage.setItem('feedme.local', '1'); // the HA page's "Use on this device only"
   saveFeeds(); render();
   if (AC.auth) sync();
   const fresh = S.feeds.filter(f => !f.lastFetched);
@@ -3828,9 +3982,11 @@ async function init() {
   if (shorts.length) DB.write([], shorts); // stored before Shorts were filtered out
   try { S.feeds = JSON.parse(localStorage.getItem('feedme.feeds') || 'null'); } catch { S.feeds = null; }
   if (window.native?.caps?.includes('auth') && localStorage.getItem('feedme.feeds') === null) localStorage.setItem('feedme.offerOld', '1'); // a new install
-  // On Home Assistant a new device waits for the person's account (or their pick) instead of the built-in list.
-  if (!Array.isArray(S.feeds)) { S.feeds = []; if (!haHosted()) importOPML(DEFAULT_OPML); }
-  saveFeeds();
+  // On Home Assistant a new device waits for the person's account (or their pick from the household list); anywhere
+  // else a first launch picks from the topics, and the empty list isn't saved until then (saveFeeds).
+  let firstPick = false;
+  if (!Array.isArray(S.feeds)) { S.feeds = []; firstPick = !haHosted(); }
+  if (firstPick) { trackFeeds(); buildFeedMap(); } else saveFeeds();
   if (S.view.type === 'feed' && !S.feedMap.has(S.view.id)) S.view = { type: 'all' };
   if (S.view.type === 'folder' && !S.feeds.some(f => f.folder === S.view.name)) S.view = { type: 'all' };
   bind(); playerInit();
@@ -3846,6 +4002,7 @@ async function init() {
     $('#rscroll').scrollTop = resume.rs || 0;
     if (resume.reading && isPhone()) { document.body.classList.add('reading'); if (!history.state?.reader) history.pushState({ reader: 1 }, ''); }
   }
+  if (firstPick) welcomeOpen(TOPICS(), { topics: true });
   S.ready = true;
   if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
     // a new version took over (deploy): reload so this page isn't left running old code — but only while
