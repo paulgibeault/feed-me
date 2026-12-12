@@ -37,6 +37,12 @@ The NGINX SSL proxy add-on gets two extras from `nginx/`. They take effect only 
 - **Folder redirect:** HA's `/local/` answers 403 for a bare folder, so `/local/feed-me/` redirects to `index.html`.
 - **Private feed proxy:** `/local/feed-me/proxy/<scheme>/<host>/<path>`. It follows redirects itself, sends no cookies or auth upstream, and refuses IP addresses, ports, `.local`/LAN names and HA's internal `*.hass.io` names. Responses always come back as sandboxed `text/plain`: they're served from HA's own origin, where the Home dashboard keeps its token.
 
+## iPhone app
+
+`ios/` holds a native iPhone app around the same page: podcast audio that AirPods and the lock screen can always resume, feeds fetched directly (no proxy), offline downloads, and Home Assistant sign-in and sync as an option. See [ios/README.md](ios/README.md); releasing through TestFlight and the App Store is in [docs/app-store.md](docs/app-store.md).
+
+`site/` is the app's public support page, privacy policy and YouTube player page, served at https://paulgibeault.github.io/feed-me/. Publish changes with `site/publish.sh`.
+
 ## Features
 
 - Three panes on desktop, a drawer on tablet, and a slide-over reader on phone (the back gesture works)
@@ -63,3 +69,7 @@ The NGINX SSL proxy add-on gets two extras from `nginx/`. They take effect only 
 - **First start**: a new account picks from the household's starter feeds, all ticked, grouped by folder, with one tap to untick a folder or everything. The starter list is an admin's subscriptions (Settings → Account → Starter feeds; the first admin device to sync sets it), kept in HA's shared frontend data. The phone in use before accounts keeps its subscriptions and stars: they become that person's.
 
 Off Home Assistant (`serve.py`, other hosts) there's no account: everything stays on the device and new installs start from the built-in list.
+
+## License
+
+MIT, see [LICENSE](LICENSE). The name Feed Me and the app icon are not covered by the license for use in other published apps.

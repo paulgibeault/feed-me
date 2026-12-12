@@ -117,33 +117,13 @@ What works today with the free team: `install-device.sh` (7-day installs), simul
 
 ## Publishing the support site
 
-The `site/` folder is the support page and privacy policy for <https://paulgibeault.github.io/feed-me/>.
+The `site/` folder is the support page, privacy policy and YouTube player page for <https://paulgibeault.github.io/feed-me/>.
 It is **needed before the app's Home Assistant sign-in works**: Home Assistant fetches that page as the app's
 OAuth `client_id` and reads `<link rel="redirect_uri" href="feedme://auth-callback">` from it. Your Home
 Assistant must be able to reach github.io.
 
-GitHub Pages can publish only the repo root or `/docs` from a branch, and the repo root is the web app, so
-publish `site/` with a workflow. When you're ready, add `.github/workflows/pages.yml`:
-
-```yaml
-name: Pages
-on:
-  push: { branches: [main], paths: [site/**] }
-  workflow_dispatch:
-permissions: { contents: read, pages: write, id-token: write }
-jobs:
-  deploy:
-    runs-on: ubuntu-latest
-    environment: { name: github-pages, url: "${{ steps.d.outputs.page_url }}" }
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/upload-pages-artifact@v3
-        with: { path: site }
-      - id: d
-        uses: actions/deploy-pages@v4
-```
-
-Then repo Settings → Pages → Source: GitHub Actions. Check that
+The repo is public, and GitHub Pages serves the `gh-pages` branch, whose root is `site/`. To publish a change to
+`site/`, commit it and run `site/publish.sh`. It publishes the committed `site/` of the current checkout. Check that
 `curl -s https://paulgibeault.github.io/feed-me/ | grep redirect_uri` prints the link.
 
 ## Part 2. App Store submission (later)
