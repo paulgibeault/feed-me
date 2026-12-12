@@ -7,6 +7,13 @@
 	<array>
 		<string>audio</string>
 	</array>
+	<!-- The launch screen is the page's background (--bg in index.html), light or dark, so opening the app in dark
+	     mode doesn't flash white; the web view uses the same colour until the page paints. -->
+	<key>UILaunchScreen</key>
+	<dict>
+		<key>UIColorName</key>
+		<string>AppBackground</string>
+	</dict>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<!-- No exception for the internet: every remote load is https. Feeds, pictures and episodes named with

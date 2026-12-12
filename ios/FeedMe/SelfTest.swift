@@ -12,7 +12,7 @@ enum SelfTest {
     private static var started = false
     static var discardedMigrations = 0 // migration runs that ended after they were cancelled (WebViewController)
     /// Feeds the https step reads through the app (one per line; `-FeedMeCheckFeeds "$(cat list)"` checks others):
-    /// by default the http:// feeds in the starter list, which must all work over https.
+    /// by default http:// feeds (the old built-in list, now the household list on Home Assistant), which must all work over https.
     /// Episodes the https step loads into the player (one per line, `-FeedMeCheckEpisodes`).
     private static var checkEpisodes: String {
         UserDefaults.standard.string(forKey: "FeedMeCheckEpisodes")
@@ -66,7 +66,9 @@ enum SelfTest {
             try { const r = await fetchVia('https://feeds.npr.org/1001/rss.xml', null, t => t.length); out.feed = r; } catch (e) { out.feed = e.message; }
             try { const r = await fetchVia('https://www.npr.org/', null, t => /<html/i.test(t), { page: true }); out.page = r; } catch (e) { out.page = e.message; }
             try { await fetchVia('https://www.npr.org/no-such-page-feedme-selftest', null); out.missing = 'loaded?'; } catch (e) { out.missing = e.message; }
-            // a full refresh of every subscribed feed, as away from home: no proxy at all
+            // a full refresh of every subscribed feed, as away from home: no proxy at all (with none, the ticked
+            // first-launch topics, as a new install would take them, so the starter feeds are what gets refreshed)
+            if (!S.feeds.length) { if (!AC.welcome?.topics) welcomeOpen(TOPICS(), { topics: true }); welcomeDone(); }
             while (S.refreshing) await new Promise(r => setTimeout(r, 300));
             S.feeds.forEach(f => { delete f.via; delete f.error; });
             await refreshAll(S.feeds, { quiet: true });
@@ -207,6 +209,8 @@ enum SelfTest {
         Task {
             let js = """
             for (let i = 0; i < 100 && !S.ready; i++) await new Promise(r => setTimeout(r, 100));
+            // a new install shows the first-launch topics: take the ones ticked, as a person tapping Follow would
+            if (AC.welcome?.topics) welcomeDone();
             const req = r => new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
             const kv = await new Promise((ok, no) => { const r = indexedDB.open('selftest', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
             const mig = [...S.articles.values()].filter(a => a.id.startsWith('mig-'));

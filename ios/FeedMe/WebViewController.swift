@@ -37,8 +37,17 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         webView.uiDelegate = self
         webView.allowsBackForwardNavigationGestures = false // the page has its own edge swipe
         webView.scrollView.contentInsetAdjustmentBehavior = .never // the page pads for the notch itself
+        // the page's own background (Assets: AppBackground, the page's --bg in light and dark), shared with the launch
+        // screen, so there's no white flash in dark mode before the page paints
+        let bg = UIColor(named: "AppBackground") ?? .systemBackground
         webView.isOpaque = false
-        webView.backgroundColor = .systemBackground
+        webView.backgroundColor = bg
+        webView.scrollView.backgroundColor = bg
+        webView.underPageBackgroundColor = bg
+        // an app, not a page: no rubber band of the whole page (the lists scroll and bounce inside it), and no link
+        // previews on long press (links open in a Safari sheet on tap)
+        webView.scrollView.bounces = false
+        webView.allowsLinkPreview = false
         #if DEBUG
         webView.isInspectable = true
         #endif
@@ -127,7 +136,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
     static func bridgeScript() -> String {
         let url = Bundle.main.url(forResource: "bridge", withExtension: "js")!
         var info: [String: Any] = [
-            "caps": ["audio", "fetch", "download", "net", "images", "auth"],
+            "caps": ["audio", "fetch", "download", "net", "images", "auth", "icons", "share", "haptics"],
             "ha": HAAuth.shared.haURL ?? NSNull(), // Home Assistant's address, null until it's connected (Auth.swift)
             "bridge": 1,
             "app": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "",
@@ -186,6 +195,24 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         case "download.all":
             Task { replyHandler(await Downloads.shared.all(), nil) }
         case "net": replyHandler(NetState.shared.state, nil)
+        case "icon.save": // a site's icon, from the site itself (the page finds it; see findIcon in index.html)
+            guard let s = args["url"] as? String, let u = URL(string: s), u.scheme?.hasPrefix("http") == true else { return replyHandler(nil, "Bad URL") }
+            Task {
+                do { replyHandler(try await ImageStore.shared.saveIcon(u, fresh: args["fresh"] as? Bool ?? false), nil) }
+                catch { replyHandler(nil, error.localizedDescription) }
+            }
+        case "share": // web links only (an article's link)
+            guard let s = args["url"] as? String, let u = URL(string: s), u.scheme == "https" || u.scheme == "http" else { return replyHandler(nil, "Bad URL") }
+            share(u, title: args["title"] as? String ?? "")
+            replyHandler(true, nil)
+        case "haptic":
+            switch args["style"] as? String {
+            case "success": UINotificationFeedbackGenerator().notificationOccurred(.success)
+            case "selection": UISelectionFeedbackGenerator().selectionChanged()
+            case "medium": UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            default: UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            }
+            replyHandler(true, nil)
         case "image.save":
             guard let s = args["url"] as? String, let u = URL(string: s), u.scheme?.hasPrefix("http") == true else { return replyHandler(nil, "Bad URL") }
             Task {
@@ -263,6 +290,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         #if DEBUG
         SelfTest.pageLoaded(webView)
         SelfTest.bundleCheck(webView)
+        Tour.pageLoaded(webView)
         #endif
     }
 
@@ -295,6 +323,21 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         let share = UIActivityViewController(activityItems: [file], applicationActivities: nil)
         share.popoverPresentationController?.sourceView = view
         (presentedViewController ?? self).present(share, animated: true)
+    }
+
+    /// The system share sheet for an article's link (the page's Share button), with its title as the subject in Mail.
+    private func share(_ url: URL, title: String) {
+        let sheet = UIActivityViewController(activityItems: [ShareLink(url: url, title: title)], applicationActivities: nil)
+        sheet.popoverPresentationController?.sourceView = view
+        (presentedViewController ?? self).present(sheet, animated: true)
+    }
+
+    private final class ShareLink: NSObject, UIActivityItemSource {
+        let url: URL, title: String
+        init(url: URL, title: String) { self.url = url; self.title = title }
+        func activityViewControllerPlaceholderItem(_ c: UIActivityViewController) -> Any { url }
+        func activityViewController(_ c: UIActivityViewController, itemForActivityType t: UIActivity.ActivityType?) -> Any? { url }
+        func activityViewController(_ c: UIActivityViewController, subjectForActivityType t: UIActivity.ActivityType?) -> String { title }
     }
 
     func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {

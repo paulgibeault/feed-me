@@ -65,10 +65,49 @@ final class ImageStore: NSObject, WKURLSchemeHandler, @unchecked Sendable {
         return "\(Self.scheme)://p/\(n)"
     }
 
-    /// Remove pictures not used for `days` (their articles have aged out).
+    /// A site's icon (apple-touch-icon, favicon.ico, …) → its feedme-img address: a PNG at most 128 px, transparency
+    /// kept. Small icons are fine here (16 px favicons); servers often call .ico files application/octet-stream, so
+    /// anything ImageIO can read counts. The page remembers the address and asks again with `fresh` once a month (the
+    /// site may have a new icon); `prune` removes icons not fetched for 90 days.
+    func saveIcon(_ original: URL, fresh: Bool = false) async throws -> String {
+        let url = original.upgradedToHTTPS
+        let n = String(name(url.absoluteString).dropLast(4)) + ".png", file = dir.appendingPathComponent(n)
+        if !fresh && FileManager.default.fileExists(atPath: file.path) { return "\(Self.scheme)://p/\(n)" }
+        var req = URLRequest(url: url, timeoutInterval: 15)
+        req.httpShouldHandleCookies = false
+        req.setValue("Mozilla/5.0 (compatible; FeedMe/1.0; +RSS reader)", forHTTPHeaderField: "User-Agent")
+        let data: Data, response: URLResponse
+        do { (data, response) = try await URLSession.shared.data(for: req, delegate: UpgradeRedirects.shared) }
+        catch { throw HTTPSOnly.explain(error, upgraded: url != original) }
+        guard (response as? HTTPURLResponse)?.statusCode ?? 0 < 300, response.mimeType?.hasPrefix("text/") != true else { throw NativeFetch.FetchError("Not a picture") }
+        guard data.count < 2_000_000 else { throw NativeFetch.FetchError("Icon too large") }
+        let png = try await Task.detached(priority: .utility) { () throws -> Data in
+            // an .ico holds several sizes: take the largest
+            guard let src = CGImageSourceCreateWithData(data as CFData, nil), CGImageSourceGetCount(src) > 0 else { throw NativeFetch.FetchError("Unreadable icon") }
+            var best = 0, bestW = 0.0
+            for i in 0..<CGImageSourceGetCount(src) {
+                let p = CGImageSourceCopyPropertiesAtIndex(src, i, nil) as? [CFString: Any]
+                let w = p?[kCGImagePropertyPixelWidth] as? Double ?? 0
+                if w > bestW { best = i; bestW = w }
+            }
+            guard bestW >= 16, let img = CGImageSourceCreateThumbnailAtIndex(src, best, [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: 128,
+            ] as CFDictionary), let d = UIImage(cgImage: img).pngData() else { throw NativeFetch.FetchError("Unreadable icon") }
+            return d
+        }.value
+        try png.write(to: file, options: .atomic)
+        return "\(Self.scheme)://p/\(n)"
+    }
+
+    /// Remove pictures not used for `days` (their articles have aged out), and site icons (.png) not fetched for 90
+    /// days: the page fetches the icon of every site it still follows afresh each month, so those are the sites
+    /// nobody follows any more (one still followed just gets looked up again if its file is gone).
     func prune(olderThan days: Double) {
-        let cutoff = Date().addingTimeInterval(-days * 86400)
+        let pictures = Date().addingTimeInterval(-days * 86400), icons = Date().addingTimeInterval(-90 * 86400)
         for f in (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [] {
+            let cutoff = f.pathExtension == "png" ? icons : pictures
             if let d = (try? f.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate, d < cutoff {
                 try? FileManager.default.removeItem(at: f)
             }
@@ -80,10 +119,10 @@ final class ImageStore: NSObject, WKURLSchemeHandler, @unchecked Sendable {
     func webView(_ webView: WKWebView, start task: any WKURLSchemeTask) {
         let n = task.request.url?.lastPathComponent ?? ""
         let file = dir.appendingPathComponent(n)
-        guard n.hasSuffix(".jpg"), !n.contains("/"), let data = try? Data(contentsOf: file) else {
+        guard n.hasSuffix(".jpg") || n.hasSuffix(".png"), !n.contains("/"), let data = try? Data(contentsOf: file) else {
             task.didFailWithError(URLError(.fileDoesNotExist)); return
         }
-        task.didReceive(URLResponse(url: task.request.url!, mimeType: "image/jpeg", expectedContentLength: data.count, textEncodingName: nil))
+        task.didReceive(URLResponse(url: task.request.url!, mimeType: n.hasSuffix(".png") ? "image/png" : "image/jpeg", expectedContentLength: data.count, textEncodingName: nil))
         task.didReceive(data)
         task.didFinish()
     }
