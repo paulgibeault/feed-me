@@ -85,27 +85,40 @@ player and the full player's controls stop growing at the largest standard size 
 do, and their icons and buttons grow with them (`--sc`). From Extra Extra Large (`dt-xl`) the list's title moves under
 its buttons, the first card is no longer a headline over its picture, the mini player keeps only play and close, and
 the reader's previous/next buttons go (Up next stays at the end of each article); at the accessibility sizes (`dt-ax`)
-titles and labels wrap instead of being cut short. The web app has `--fa` = 0 and is unchanged. The native error view
-uses the body text style.
+titles and labels wrap instead of being cut short. The sizes below the default keep the default (the smallest text is
+11 px). The web app has `--fa` = 0 and is unchanged. The native error view uses the body text style.
 
 **VoiceOver.** Each article in a list is one button whose label starts with its title (then the source, kind, age,
 unread, starred); group names are headings; counts are read as "12 unread". Toggles carry their state (`aria-pressed`
 on Star, Full article, chips, the settings' choices; `aria-expanded` on groups and folders), the play buttons say
 Play or Pause, the position slider reads "1:23 of 45:00, 43 minutes left" and moves with a swipe up or down. Dialogs
 are named by their titles and modal (`showModal`); the full-screen player, the drawer and the reader on a phone make
-what's behind them `inert`, and focus moves into them and back. Toasts are spoken by iOS (`announce` over the bridge;
+what's behind them `inert` (at once, not on the next frame, so focus can move), and focus moves into them and back:
+the article's title, Close player, then the list item or the Play button that opened them. Toasts are spoken by iOS (`announce` over the bridge;
 the web app uses a live region, `#announce`). A card's swipe actions (read, star) are the reader's own buttons. A
-checkbox covers its whole row, so the row is one control named by its label.
+checkbox covers its whole row, so the row is one control named by its label's texts joined with commas ("News, NPR
+News, BBC News, Al Jazeera"); its box and tick are drawn by the page (positioned, not a grid, which iOS 17 lays out
+differently). A settings row's choices and lists are labelled by the row's own text (`aria-labelledby`). On the web,
+a list row takes Enter or Space only when it isn't the open article, so after a click Space still pages the article
+and Enter opens the original, and the keyboard's focus follows j / k.
 
 **Contrast.** Text in `--muted` and `--accent` is at least 4.5:1 on every background of its theme (Light, Sepia,
 Dark), `--faint` is for icons only (3:1), and `--on-accent` is the text on an accent fill (white, dark in Dark).
 
 **Audits.** `scripts/uitest-sim.sh` runs `FeedMeUITests`: a fresh install with fixture feeds served from the Mac (no
 internet), through the first-launch picker, add, list, article, podcast episode, player and settings, with Xcode's
-`performAccessibilityAudit()` on each, at the default text size and the largest accessibility size. It excuses one
+`performAccessibilityAudit()` on each, at the default text size and the largest accessibility size, on iOS 17 and
+iOS 18 (`ios/scripts/uitest-sim.sh "iPhone 15 Pro"`, `"iPhone 16 Pro"`; a name or a simulator id). It excuses one
 kind of issue (`ignored(_:)`): "hit area too small" on plain text, which WebKit reports as pressable; every other
 issue fails the test. Screenshots land in `$WORK/shots`. XCUITest can't see `aria-pressed`, so the test checks the
-star through the article's label in the list ("…, Starred").
+star through the article's label in the list ("…, Starred"). The widgets and the share extension (PR #23) aren't
+audited: XCUITest can't place a widget or open the share sheet's extension; their views label themselves (SwiftUI).
+
+**Full articles.** `extractArticle` keeps the story's own part of the page; `tidyLead` then drops the page's chrome
+before the first real paragraph (bylines, dates, share and save buttons, breadcrumbs, the title again), and nothing
+else: pictures, embeds, figures, line breaks, and ledes or standfirsts that merely start with "By…" or hold a date stay.
+`node scripts/check-extract.mjs` (Playwright) runs its synthetic cases; with `--pages DIR --base OLD.html` it also
+compares saved pages, and NPR, Wired and Ars Technica pages must come out exactly as before.
 
 ## https only
 

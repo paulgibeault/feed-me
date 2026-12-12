@@ -23,9 +23,10 @@ if (window.native?.caps?.includes('auth')) {
   probe.style.cssText = 'font:-apple-system-body;position:absolute;left:-9999px;top:0;visibility:hidden;pointer-events:none';
   root.append(probe);
   const dynType = () => {
-    const fa = Math.round((parseFloat(getComputedStyle(probe).fontSize) || 17) - 17), fc = Math.max(-2, Math.min(6, fa));
+    // the sizes below the default (14 to 16) keep the default: the smallest text here is 11 px, and less is too small
+    const fa = Math.max(0, Math.round((parseFloat(getComputedStyle(probe).fontSize) || 17) - 17)), fc = Math.min(6, fa);
     root.style.setProperty('--fa', fa + 'px'); root.style.setProperty('--fc', fc + 'px');
-    root.style.setProperty('--sc', 1 + Math.max(0, fc) / 20);
+    root.style.setProperty('--sc', 1 + fc / 20);
     root.classList.toggle('dt-xl', fa >= 4); root.classList.toggle('dt-ax', fa >= 11);
     if (root.dataset.dt !== String(fa)) { root.dataset.dt = fa; dispatchEvent(new Event('feedme-textsize')); }
   };
@@ -63,7 +64,7 @@ if (window.native?.caps?.includes('auth')) {
   color-scheme:light;
 }
 [data-theme=dark]{--bg:#141416;--bg2:#1a1a1d;--bg3:#25252a;--text:#e8e6e3;--muted:#a19d97;--faint:#7c7871;--border:#2b2b30;--accent:#f0875a;--accent-soft:rgba(240,135,90,.14);--on-accent:#141416;--accent-inv:#a83d18;--danger:#ff7b6b;--warn:#e8890c;--star:#e0a100;--sel:#24242a;--shadow:0 12px 40px rgba(0,0,0,.5);--card:#212125;--cshadow:0 0 0 1px rgba(255,255,255,.045);color-scheme:dark}
-[data-theme=sepia]{--bg:#f5edda;--bg2:#eee4cd;--bg3:#e5d9bd;--text:#3a2e1f;--muted:#6a5b44;--faint:#887759;--border:#dfd1b3;--accent:#9a4218;--accent-soft:rgba(154,66,24,.1);--sel:#e9ddc1;--card:#fbf5e7}
+[data-theme=sepia]{--bg:#f5edda;--bg2:#eee4cd;--bg3:#e5d9bd;--text:#3a2e1f;--muted:#6a5b44;--faint:#887759;--border:#dfd1b3;--accent:#9a4218;--accent-soft:rgba(154,66,24,.1);--danger:#ad3227;--warn:#944406;--sel:#e9ddc1;--card:#fbf5e7}
 *{box-sizing:border-box}
 html,body{height:100%;margin:0;overscroll-behavior:none}
 body{background:var(--bg);color:var(--text);font:calc(15px + var(--fa))/1.45 var(--ui);-webkit-font-smoothing:antialiased;overflow:hidden;-webkit-tap-highlight-color:transparent}
@@ -103,9 +104,12 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .nav-item.folder{font-weight:600}
 .chev{display:inline-flex;margin-left:-6px;color:var(--faint);transition:transform .15s}
 .chev .ic{width:calc(14px*var(--sc));height:calc(14px*var(--sc))}
-.navf{display:flex;align-items:center}
-.navf .nav-item{flex:1;min-width:0;padding-left:2px}
-.chevbtn{display:inline-grid;place-items:center;width:26px;min-height:32px;flex:none;border-radius:8px}
+.navf{display:flex;align-items:center;border-radius:8px}
+.navf:hover{background:var(--bg3)}
+.navf:has(>.nav-item.active){background:var(--accent-soft)}
+.navf .nav-item{flex:1;min-width:0;padding-left:2px;background:none!important}
+.navf:has(>.nav-item.active) .chev{color:var(--accent)}
+.chevbtn{display:inline-grid;place-items:center;width:26px;min-height:32px;flex:none;border-radius:8px;padding-left:4px}
 .chevbtn .chev{margin:0}
 .navf.open .chev{transform:rotate(90deg)}
 .gh{display:flex;flex:1;min-width:0;margin:0;font:inherit}
@@ -416,6 +420,7 @@ kbd{font-family:var(--mono);font-size:calc(11.5px + var(--fa));background:var(--
 /* dialogs */
 dialog{border:1px solid var(--border);border-radius:16px;background:var(--bg);color:var(--text);padding:0;width:min(560px,calc(100vw - 24px));max-height:calc(100dvh - 40px);box-shadow:var(--shadow)}
 dialog::backdrop{background:rgba(10,8,5,.35);backdrop-filter:blur(2px)}
+.app dialog::backdrop{background:rgba(10,8,5,.4);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
 dialog.wide{width:min(820px,calc(100vw - 24px))}
 .dh{display:flex;align-items:center;padding:16px 16px 8px 22px;position:sticky;top:0;background:var(--bg);z-index:1}
 .dh h2{flex:1;margin:0;font-size:calc(18px + var(--fa));letter-spacing:-.01em}
@@ -423,6 +428,7 @@ dialog.wide{width:min(820px,calc(100vw - 24px))}
 .field{display:flex;flex-direction:column;gap:6px;margin:14px 0}
 .field>label,.flabel{font-size:calc(13px + var(--fa));font-weight:600}
 .hint{font-size:calc(12.5px + var(--fa));color:var(--muted);line-height:1.45}
+::placeholder{color:var(--muted);opacity:1}
 .input{width:100%;padding:9px 11px;border:1px solid var(--border);border-radius:9px;background:var(--bg2);outline:none}
 .input:focus{border-color:var(--accent);background:var(--bg)}
 textarea.input{font-family:var(--mono);font-size:calc(12.5px + var(--fa));min-height:90px;resize:vertical}
@@ -553,18 +559,22 @@ body.dragging #drop{display:grid}
    play and close; at the accessibility sizes (dt-ax) titles and labels wrap instead of being cut short */
 .app .iconbtn,.app .chevbtn{min-width:44px;min-height:44px}
 /* the app's checkboxes: drawn here, so the box can sit in a 44-point target (the negative margin keeps the layout) */
-.app input[type=checkbox]{-webkit-appearance:none;appearance:none;display:inline-grid;place-items:center;width:44px;height:44px;margin:-13px -11px;padding:0;border:0;background:none;flex:none;cursor:pointer}
-.app input[type=checkbox]::before,.app input[type=checkbox]::after{content:"";grid-area:1/1}
-.app input[type=checkbox]::before{width:calc(20px*var(--sc));height:calc(20px*var(--sc));border-radius:6px;border:2px solid var(--muted);box-sizing:border-box;background:var(--bg)}
+.app input[type=checkbox]{-webkit-appearance:none;appearance:none;position:relative;display:inline-block;width:44px;height:44px;margin:-13px -11px;padding:0;border:0;background:none;flex:none;cursor:pointer;--cbx:50%}
+/* the box and its mark are placed absolutely about the same point (--cbx across, the middle down), so the tick sits in
+   the middle of the box in every WebKit (a grid inside an input isn't laid out the same in iOS 17) */
+.app{--cb:calc(20px*var(--sc))} /* the checkbox's box */
+.app input[type=checkbox]::before,.app input[type=checkbox]::after{content:"";position:absolute;left:var(--cbx);top:50%;box-sizing:border-box}
+.app input[type=checkbox]::before{width:var(--cb);height:var(--cb);transform:translate(-50%,-50%);border-radius:6px;border:2px solid var(--muted);background:var(--bg)}
 .app input[type=checkbox]:is(:checked,:indeterminate)::before{background:var(--accent);border-color:var(--accent)}
-.app input[type=checkbox]:checked::after{width:calc(5px*var(--sc));height:calc(10px*var(--sc));margin-top:-2px;border:solid var(--on-accent);border-width:0 2.5px 2.5px 0;transform:rotate(45deg)}
-.app input[type=checkbox]:indeterminate::after{width:calc(10px*var(--sc));height:2.5px;background:var(--on-accent)}
+.app input[type=checkbox]:checked::after{width:calc(var(--cb)*.3);height:calc(var(--cb)*.55);border:solid var(--on-accent);border-width:0 2.5px 2.5px 0;transform:translate(-50%,-62%) rotate(45deg)}
+.app input[type=checkbox]:indeterminate::after{width:calc(var(--cb)*.5);height:2.5px;background:var(--on-accent);transform:translate(-50%,-50%)}
 .app input[type=checkbox]:focus-visible{outline:none}
+/* a checkbox with its label: it covers the whole row, so the row is one control; the box is at its start or end */
 .app :is(.whead label,.pick label,.setrow:has(>input[type=checkbox])){position:relative}
-.app :is(.whead label,.pick label)>input[type=checkbox]{position:absolute;inset:0;width:100%;height:100%;margin:0;place-items:center start;padding-left:2px}
-.app :is(.whead label,.pick label){padding-left:40px}
-.app .setrow>input[type=checkbox]{position:absolute;inset:0;width:100%;height:100%;margin:0;place-items:center end;padding-right:2px}
-.app .setrow:has(>input[type=checkbox])>label{padding-right:36px}
+.app :is(.whead label,.pick label)>input[type=checkbox]{position:absolute;inset:0;width:100%;height:100%;margin:0;--cbx:calc(6px + var(--cb)/2)}
+.app :is(.whead label,.pick label){padding-left:calc(16px + var(--cb))}
+.app .setrow>input[type=checkbox]{position:absolute;inset:0;width:100%;height:100%;margin:0;--cbx:calc(100% - 2px - var(--cb)/2)}
+.app .setrow:has(>input[type=checkbox])>label{padding-right:calc(14px + var(--cb))}
 .app .btn,.app .chip,.app .gread,.app .seg button{min-height:44px}
 .app input[type=range]{height:44px}
 .app input[type=checkbox]:focus-visible::before{outline:2px solid var(--accent);outline-offset:2px}
@@ -639,9 +649,8 @@ body.dragging #drop{display:grid}
   </main>
 </div>
 
-<!-- VoiceOver seeks in the full-screen player (its Position slider); the mini player's thin seek bar is for touch -->
 <div id="mini" aria-label="Now playing">
-  <input type="range" id="mini-seek" min="0" max="1000" value="0" step="1" aria-label="Seek" aria-hidden="true" tabindex="-1">
+  <input type="range" id="mini-seek" min="0" max="1000" value="0" step="1" aria-label="Seek">
   <div class="mrow">
     <button class="mopen" id="mini-open" title="Show episode"><img id="mini-art" src="" alt=""><span><b id="mini-title"></b><small id="mini-sub"></small></span></button>
     <button class="iconbtn skip" id="mini-back" title="Back 15 seconds" aria-label="Back 15 seconds"></button>
@@ -968,10 +977,10 @@ function favicon(feed, cls = 'fav') {
   if (feed?.home) return '<span class="fav-l home" aria-hidden="true">🏠</span>';
   const h = host(feed?.siteUrl || feed?.url || '');
   const letter = esc((feed?.title || h || '?').trim()[0] || '?');
-  if (!h) return `<span class="fav-l">${letter}</span>`;
+  if (!h) return `<span class="fav-l" aria-hidden="true">${letter}</span>`;
   if (nativeHas('icons')) {
     const u = siteIcon(h, feed);
-    return u ? `<img class="${cls}" data-l="${letter}" data-fh="${esc(h)}" src="${esc(u)}" alt="">` : `<span class="fav-l" data-fh="${esc(h)}">${letter}</span>`;
+    return u ? `<img class="${cls}" data-l="${letter}" data-fh="${esc(h)}" src="${esc(u)}" alt="">` : `<span class="fav-l" aria-hidden="true" data-fh="${esc(h)}">${letter}</span>`;
   }
   return `<img class="${cls}" data-l="${letter}" src="https://www.google.com/s2/favicons?sz=64&domain=${encodeURIComponent(h)}" alt="" loading="lazy">`;
 }
@@ -1896,10 +1905,14 @@ function npHide(then) {
   if (!NP.open) return then?.();
   NP.open = false; NP.drag = null;
   const el = $('#np'); el.classList.remove('open', 'dragging'); el.style.transform = ''; el.inert = true; document.body.classList.remove('np-open');
-  if (document.activeElement && el.contains(document.activeElement)) {
-    document.activeElement.blur();
-    const back = NP.from?.isConnected && !NP.from.closest('[inert]') ? NP.from : $('#mini-open');
-    if (document.body.classList.contains('has-mini') || NP.from?.isConnected) back.focus({ preventScroll: true });
+  a11yLayers(); // what was behind the player isn't inert now, so it can take the focus
+  // focus was in the player (or nowhere: Safari drops it to the page on a tap of a button) → back where it came from
+  if (!document.activeElement || document.activeElement === document.body || el.contains(document.activeElement)) {
+    document.activeElement?.blur();
+    // back to what opened it (Safari doesn't focus a button on a tap: then the episode's Play, or the mini player)
+    const from = NP.from !== document.body && NP.from?.isConnected && !NP.from.closest('#np,[inert]') && NP.from;
+    const back = from || (document.body.classList.contains('reading') && $('#rbody .episode [data-act=play]')) || $('#mini-open');
+    if (document.body.classList.contains('has-mini') || NP.from?.isConnected) focusSoon(back);
   }
   if (history.state?.np) { NP.popping = true; NP.after = then || null; history.back(); } else then?.();
 }
@@ -2495,6 +2508,7 @@ function groupArticles(arr, g) {
 // DOM node, so images don't reload and nothing flickers. Only changed/new children are created.
 const tplEl = document.createElement('template');
 function patchHTML(parent, html) {
+  const had = parent.contains(document.activeElement) && document.activeElement.closest('[data-id]')?.dataset.id;
   tplEl.innerHTML = html;
   const next = [...tplEl.content.children];
   const pool = new Map();
@@ -2503,6 +2517,7 @@ function patchHTML(parent, html) {
   nodes.forEach((n, i) => { const at = parent.children[i]; if (at !== n) parent.insertBefore(n, at || null); });
   while (parent.children.length > nodes.length) parent.lastElementChild.remove();
   tplEl.innerHTML = '';
+  if (had && !parent.contains(document.activeElement)) $(`[data-id="${had}"] > .inner`, parent)?.focus({ preventScroll: true });
 }
 
 /* place keeping: the list only moves when you move it */
@@ -2730,7 +2745,9 @@ function updateItem(a) {
   if (!el) return;
   tplEl.innerHTML = itemHtml(a, el.dataset.v);
   const n = tplEl.content.firstElementChild; n._h = n.outerHTML;
+  const had = el.contains(document.activeElement);
   el.replaceWith(n); tplEl.innerHTML = '';
+  if (had) $(':scope > .inner', n)?.focus({ preventScroll: true });
 }
 
 function nextIn(dir = 1, fromId = S.selectedId, unreadOnly = false) {
@@ -2825,11 +2842,17 @@ function selectArticle(id, { fromList = false } = {}) {
 let navQueued = false;
 function scheduleNavOnly() { if (navQueued) return; navQueued = true; requestAnimationFrame(() => { navQueued = false; renderNav(); }); }
 
+// focus an element now, or on the next frame if it can't take it yet (it stopped being inert in this same task)
+function focusSoon(el) {
+  if (!el) return;
+  el.focus({ preventScroll: true });
+  if (document.activeElement !== el) requestAnimationFrame(() => { if (el.isConnected) el.focus({ preventScroll: true }); });
+}
 function closeReader() {
   const was = document.body.classList.contains('reading');
-  document.body.classList.remove('reading');
+  document.body.classList.remove('reading'); a11yLayers(); // the list isn't inert now, so it can take the focus
   // VoiceOver (and the keyboard) carry on from the article that was open
-  if (was) $(`#list .item[data-id="${S.selectedId}"] .inner`)?.focus({ preventScroll: true });
+  if (was && isPhone()) focusSoon($(`#list .item[data-id="${S.selectedId}"] > .inner`));
 }
 // VoiceOver reaches only what's on screen: the drawer when it's hidden, the reader while it's off to the side on a
 // phone, and whatever is behind the open drawer or the full-screen player are inert
@@ -2850,7 +2873,10 @@ function move(dir, unreadOnly = false) {
   if (!a) { if (unreadOnly) toast('No more unread articles here'); return; }
   const idx = S.list.indexOf(a.id);
   if (idx >= S.listLimit) { S.listLimit = idx + 50; renderList(); }
+  const inList = $('#list').contains(document.activeElement);
   selectArticle(a.id);
+  // the keyboard's focus follows j / k when it's in the list, so Space and Enter act on the article now open
+  if (inList) $(`#list .item[data-id="${a.id}"] > .inner`)?.focus({ preventScroll: true });
 }
 function toggleRead(a = S.articles.get(S.selectedId)) {
   if (!a) return;
@@ -3233,21 +3259,28 @@ function bind() {
   // VoiceOver: dialogs are named by their title; a settings row's control (a choice of buttons, a list, a slider) by
   // the row's label
   $$('dialog').forEach((d, i) => { const h = $('.dh h2', d); if (h) { h.id ||= 'dlg-title-' + i; d.setAttribute('aria-labelledby', h.id); } });
-  $$('dialog .setrow').forEach(row => {
-    const name = row.firstElementChild?.matches('span') && row.firstElementChild.firstChild?.textContent.trim();
+  $$('dialog .setrow').forEach((row, i) => {
+    const name = row.firstElementChild?.matches('span') && row.firstElementChild;
     const c = $(':scope > .seg, :scope > select, :scope > input[type=range]', row);
     if (!name || !c) return;
     if (c.classList.contains('seg')) c.setAttribute('role', 'group');
-    c.setAttribute('aria-label', name);
+    name.id ||= 'setrow-' + i; c.setAttribute('aria-labelledby', name.id);
   });
+  // the mini player's thin seek bar: the keyboard's on the web; in the app VoiceOver seeks in the full player instead
+  if (IN_APP) { $('#mini-seek').setAttribute('aria-hidden', 'true'); $('#mini-seek').tabIndex = -1; }
   labelControls(document);
   if (nativeHas('announce')) $('#announce').remove();
   new MutationObserver(a11yLayers).observe(document.body, { attributes: true, attributeFilter: ['class'] });
   for (const q of ['(max-width:1180px)', '(max-width:760px)']) matchMedia(q).addEventListener?.('change', a11yLayers);
   a11yLayers();
-  // an article in the list opens with Enter or Space too (each is a button for VoiceOver and the keyboard)
+  // an article in the list opens with Enter or Space too (each is a button for VoiceOver and the keyboard); on the one
+  // already open they keep their usual jobs (Space pages the article, Enter opens the original), so a click on a row
+  // followed by the keyboard works as it always did
   $('#list').addEventListener('keydown', e => {
-    if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.item > .inner')) { e.preventDefault(); e.stopPropagation(); e.target.click(); }
+    if ((e.key !== 'Enter' && e.key !== ' ') || e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) return;
+    const row = e.target.matches('.item > .inner') && e.target.parentElement;
+    if (!row || row.dataset.id === S.selectedId) return;
+    e.preventDefault(); e.stopPropagation(); e.target.click();
   });
 
   $('#nav').addEventListener('click', e => {
@@ -3294,7 +3327,7 @@ function bind() {
     if (el.classList.contains('fav')) {
       // the app's copy of a site icon is gone: forget it, so it's looked up again next time
       if (el.dataset.fh && iconMap?.[el.dataset.fh]) { delete iconMap[el.dataset.fh]; lsSet('feedme.icons', iconMap); }
-      el.outerHTML = `<span class="fav-l">${esc(el.dataset.l || '?')}</span>`;
+      el.outerHTML = `<span class="fav-l" aria-hidden="true">${esc(el.dataset.l || '?')}</span>`;
     }
     else if (el.classList.contains('cimg')) { const it = el.closest('.item'); el.closest('.media')?.remove(); it?.classList.remove('hero'); it?.classList.add('noimg'); }
     else if (el.classList.contains('thumb') || el.closest('figure.hero')) (el.closest('figure.hero') || el).remove();
@@ -3509,7 +3542,9 @@ function labelControls(root) {
   for (const l of $$('label', root)) {
     const c = l.htmlFor ? document.getElementById(l.htmlFor) : $('input,select,textarea', l);
     if (!c || c.hasAttribute('aria-label')) continue;
-    const t = [...l.childNodes].filter(n => n !== c).map(n => n.textContent).join(' ').replace(/\s+/g, ' ').trim();
+    const parts = [], w = document.createTreeWalker(l, NodeFilter.SHOW_TEXT);
+    while (w.nextNode()) { const v = w.currentNode.nodeValue.replace(/\s+/g, ' ').trim(); if (v && !c.contains(w.currentNode)) parts.push(v); }
+    const t = parts.join(', ');
     if (!t) continue;
     c.setAttribute('aria-label', t);
     if (l.contains(c)) { for (const n of l.children) if (n !== c) n.setAttribute('aria-hidden', 'true'); }
@@ -4145,7 +4180,8 @@ function welcomeCount() {
     const all = $$('input[data-u]', g), on = all.filter(i => i.checked).length, fold = $('.wfold', g);
     fold.checked = on === all.length; fold.indeterminate = on > 0 && on < all.length;
     $('.wn', g).textContent = `${on} of ${all.length}`;
-    $('.wmore', g).setAttribute('aria-label', `Feeds in ${$('.wt b', g)?.textContent || 'this topic'}, ${on} of ${all.length} ticked`);
+    // the name starts with what it shows ("3 of 3"), for Voice Control and the accessibility audit
+    $('.wmore', g).setAttribute('aria-label', `${on} of ${all.length} feeds in ${$('.wt b', g)?.textContent || 'this topic'} ticked`);
   }
   const n = $$('#w-list input[data-u]:checked').length;
   $('#w-go').textContent = n ? `Follow ${n} feed${n === 1 ? '' : 's'}` : 'Start with no feeds';

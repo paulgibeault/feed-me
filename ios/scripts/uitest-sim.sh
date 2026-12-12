@@ -7,6 +7,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 SIM=${1:-iPhone 16 Pro}
+# the simulator's id (a name or an id may be given; a name can belong to several simulators, on several iOS versions)
+UDID=$(xcrun simctl list devices available -j | python3 -c 'import json, sys; a = sys.argv[1]; print(next(d["udid"] for r in json.load(sys.stdin)["devices"].values() for d in r if a in (d["name"], d["udid"])))' "$SIM")
 WORK=${WORK:-${TMPDIR:-/tmp}/feedme-uitest}; FIX="$WORK/fixtures"; SHOTS="$WORK/shots"; mkdir -p "$FIX" "$SHOTS"
 MEDIA_PORT=${MEDIA_PORT:-8099}
 SIZES=${SIZES:-large accessibility-extra-extra-extra-large}
@@ -31,10 +33,10 @@ for a in a1 a2 a3; do echo "<!doctype html><html><head><title>$a</title></head><
 python3 ios/scripts/range_serve.py "$FIX" "$MEDIA_PORT" & P=$!
 trap 'kill $P 2>/dev/null || true' EXIT
 
-xcrun simctl boot "$SIM" 2>/dev/null || true
-xcrun simctl bootstatus "$SIM" -b >/dev/null
-xcrun simctl ui "$SIM" content_size large
-xcodebuild -project ios/FeedMe.xcodeproj -scheme FeedMe -destination "platform=iOS Simulator,name=$SIM" \
+xcrun simctl boot "$UDID" 2>/dev/null || true
+xcrun simctl bootstatus "$UDID" -b >/dev/null
+xcrun simctl ui "$UDID" content_size large
+xcodebuild -project ios/FeedMe.xcodeproj -scheme FeedMe -destination "id=$UDID" \
   -derivedDataPath "$WORK/dd" build-for-testing -quiet
 # simctl's names for the text sizes → UIKit's (the app is launched with the same size, so the test needn't wait on it)
 category() {
@@ -47,18 +49,18 @@ category() {
 }
 status=0
 for size in $SIZES; do
-  xcrun simctl uninstall "$SIM" dev.garage.feedme 2>/dev/null || true # a fresh install: the first-launch picker
+  xcrun simctl uninstall "$UDID" dev.garage.feedme 2>/dev/null || true # a fresh install: the first-launch picker
   cat_name=$(category "$size")
-  xcrun simctl ui "$SIM" content_size "$size"
+  xcrun simctl ui "$UDID" content_size "$size"
   echo "== $size"
   rm -rf "$WORK/result-$size.xcresult"
   TEST_RUNNER_FEEDME_FIXTURES="$BASE" TEST_RUNNER_FEEDME_CONTENT_SIZE="$cat_name" TEST_RUNNER_FEEDME_SHOTS="$SHOTS" \
   TEST_RUNNER_FEEDME_SHOT_PREFIX="$size-" TEST_RUNNER_FEEDME_DUMP="${DUMP:-0}" xcodebuild -project ios/FeedMe.xcodeproj -scheme FeedMe \
-    -destination "platform=iOS Simulator,name=$SIM" -derivedDataPath "$WORK/dd" -resultBundlePath "$WORK/result-$size.xcresult" \
+    -destination "id=$UDID" -derivedDataPath "$WORK/dd" -resultBundlePath "$WORK/result-$size.xcresult" \
     test-without-building > "$WORK/test-$size.log" 2>&1 || status=1
   grep -o "UITEST.*" "$WORK/test-$size.log" || true
   grep -E "error:|\*\* TEST" "$WORK/test-$size.log" | tail -8 || true
 done
-xcrun simctl ui "$SIM" content_size large
+xcrun simctl ui "$UDID" content_size large
 echo "screenshots: $SHOTS; logs: $WORK/test-*.log"
 exit $status
