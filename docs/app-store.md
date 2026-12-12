@@ -19,13 +19,22 @@ Nothing here is automatic: each step is done by the owner, in a browser or in Xc
   (10 characters; also shown at developer.apple.com → Account → Membership details).
 - Put that team ID in `ios/Config/Base.xcconfig` (`DEVELOPMENT_TEAM`) and commit it. From then on both
   `install-device.sh` and `testflight.sh` sign with the paid team. Development installs now last a year, not 7 days.
+- In the same file set **`FEEDME_EXTENSIONS = YES`**. This turns on the Home Screen and Lock Screen widgets and
+  "Add to Feed Me" in the share sheet, which share data with the app through an App Group (the free team can't have
+  one, so they're off until now). Then run `ios/scripts/install-device.sh` once with Xcode signed in to the paid
+  account: automatic signing registers the extensions' App IDs (`dev.garage.feedme.widgets`,
+  `dev.garage.feedme.share`) and the App Group `group.dev.garage.feedme`, and adds the group to all three. If it
+  says it can't, do step 2 first, then add them by hand: Identifiers → **+** → App Groups →
+  `group.dev.garage.feedme`; then each of the three App IDs → App Groups → Configure → tick it. Check on the phone:
+  long-press the Home Screen → Edit → Add Widget → Feed Me; and Safari → Share → Feed Me.
 
 ### 2. Register the bundle ID and create the app record
 
 1. developer.apple.com → Certificates, Identifiers & Profiles → Identifiers → **+** → App IDs → App.
-   Description "Feed Me", Bundle ID **Explicit** `dev.garage.feedme`. No extra capabilities are needed today
-   (background audio is an Info.plist setting, not a capability). Later: App Groups, Siri, iCloud as the
-   plan's milestones add them.
+   Description "Feed Me", Bundle ID **Explicit** `dev.garage.feedme`. Capability: **App Groups** (for the widgets
+   and the share extension; automatic signing usually adds it, step 1). Background audio is an Info.plist setting,
+   and Siri and Shortcuts (App Intents) need no capability. The extensions' IDs (`.widgets`, `.share`) belong to the
+   same app record; App Store Connect needs nothing more for them. Later: iCloud, as the plan's milestones add it.
    - If Apple says the bundle ID is not available, the free personal team may still hold it. Try again after
      a few days, or choose another ID (for example `dev.garage.feedme.app`): set it in `Base.xcconfig`. A new
      bundle ID is a different app on the phone, so the old install and its downloads stay separate.
@@ -110,9 +119,11 @@ description and a feedback email under Test Information.
 | App ID and App Store Connect record | Enrollment |
 | API key | Enrollment (Account Holder) |
 | `testflight.sh` upload | All of the above. Today it stops with "free personal team: enroll first" |
-| iCloud sync, App Groups, Siri capabilities | Enrollment |
+| Widgets and "Add to Feed Me" (`FEEDME_EXTENSIONS = YES`: the App Group) | Enrollment |
+| iCloud sync | Enrollment |
 
-What works today with the free team: `install-device.sh` (7-day installs), simulator builds, and
+What works today with the free team: `install-device.sh` (7-day installs), simulator builds (with the widgets and
+share extension too: the simulator needs no provisioning), Siri, Shortcuts and `feedme://` links on the phone, and
 `testflight.sh --export-only`, which archives fine and then explains that App Store export needs the paid program.
 
 ## Publishing the support site
@@ -137,8 +148,10 @@ bundled web code, native sign-in, the standalone layer, https-only networking.
 - [ ] **Screenshots**: iPhone 6.9" (1320 × 2868) or 6.5" (1284 × 2778), 3 to 10. iPhone only, so no iPad
       screenshots. Use feeds we can show: our own, public-domain or Creative Commons content, or made-up
       demo items. **No publishers' logos, names or article pictures** (guideline 5.2, intellectual property).
-      Suggested set: card list, article reader, Now Playing with lock-screen controls, downloads, settings
-      with themes.
+      Suggested set: card list, article reader, Now Playing with lock-screen controls, the Home Screen with the
+      Listening and Unread widgets, "Add to Feed Me" in Safari's share sheet, downloads, settings with themes.
+- [ ] **Extensions on**: the build has `FEEDME_EXTENSIONS = YES` (Part 1, step 1), so the widgets and the share
+      extension are in it. They and Siri are what reviewers see as more than a web page (guideline 4.2).
 - [ ] **App Privacy** (App Store Connect → App Privacy): **Data Not Collected**. Privacy policy URL
       <https://paulgibeault.github.io/feed-me/privacy.html>. Before answering, check the app still matches
       the policy. The app talks only to the publishers of the feeds a person follows (feeds, pages, pictures,
@@ -221,6 +234,12 @@ lock-screen controls, and take it all offline. No ads, no tracking.
 >
 > Articles and episodes are fetched directly from the publishers' public feeds. The app uses only standard
 > HTTPS (ITSAppUsesNonExemptEncryption = NO).
+>
+> Native iOS features to try: podcasts play through the system player (lock screen, AirPods, Control Center,
+> sleep timer, background downloads). Home Screen and Lock Screen widgets: "Listening" with a play/pause button
+> and "Unread" with the newest headlines. In Safari, Share → Feed Me adds the site's feed. Siri and the Shortcuts
+> app: "Resume my podcast in Feed Me", "Play the latest episode in Feed Me", "Open Starred in Feed Me", "Add a feed
+> to Feed Me".
 
 Attach a short screen recording (under a minute): sign in to Home Assistant, add a feed, see it appear on a
 second device.

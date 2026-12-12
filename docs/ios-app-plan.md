@@ -320,8 +320,12 @@ Decided 2026-12-05: the app reads, adds, refreshes and downloads on its own; Hom
 - [ ] Briefing task with a JSON schema: topics, lines, article links
 - [ ] Pre-computed when the app is opened on home Wi-Fi; shows its age
 - [ ] Read aloud through the native audio engine, so AirPods control it like an episode
-- [ ] App Intents: "Catch me up", "Play my latest podcast", "What's new in Feed Me"
-- [ ] Widgets: now playing, and unread count with the briefing's first line
+- [x] App Intents without the briefing: Resume Podcast, Play Latest Episode, Pause, Open List, Add Feed, with Siri
+      phrases; `feedme://` links; "Add to Feed Me" in the share sheet (`ios/FeedMe/Shortcuts.swift`)
+- [ ] App Intents: "Catch me up", "What's new in Feed Me"
+- [x] Widgets: Listening (now playing or the newest episode, play/pause) and Unread (count, newest headlines). They
+      and the share extension need the App Group, so the paid team (`FEEDME_EXTENSIONS`, `ios/README.md`)
+- [ ] Widgets: the briefing's first line
 
 ### M5. Ask and the library assistant
 
