@@ -66,9 +66,9 @@ enum SelfTest {
             try { const r = await fetchVia('https://feeds.npr.org/1001/rss.xml', null, t => t.length); out.feed = r; } catch (e) { out.feed = e.message; }
             try { const r = await fetchVia('https://www.npr.org/', null, t => /<html/i.test(t), { page: true }); out.page = r; } catch (e) { out.page = e.message; }
             try { await fetchVia('https://www.npr.org/no-such-page-feedme-selftest', null); out.missing = 'loaded?'; } catch (e) { out.missing = e.message; }
-            // a full refresh of every subscribed feed, as away from home: no proxy at all (a new install takes the
-            // first-launch topics first, so the starter feeds are what gets refreshed)
-            if (AC.welcome?.topics) welcomeDone();
+            // a full refresh of every subscribed feed, as away from home: no proxy at all (with none, the ticked
+            // first-launch topics, as a new install would take them, so the starter feeds are what gets refreshed)
+            if (!S.feeds.length) { if (!AC.welcome?.topics) welcomeOpen(TOPICS(), { topics: true }); welcomeDone(); }
             while (S.refreshing) await new Promise(r => setTimeout(r, 300));
             S.feeds.forEach(f => { delete f.via; delete f.error; });
             await refreshAll(S.feeds, { quiet: true });
