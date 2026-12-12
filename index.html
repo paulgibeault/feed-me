@@ -1738,7 +1738,7 @@ function npInit() {
    another (script.feedme_tv_queue in HA, so a locked phone doesn't stop it) and shows how each start is going:
    play/pause, next, stop and the volume all live there now. What has played the hub notes in this origin's storage
    (hv-yt-played: [{ id, at }]); when that's shared with this page (same browser), those videos are marked read here. */
-const HUB = (location.pathname.startsWith('/local/') ? '' : 'https://homeassistant.local') + '/local/hub/index.html';
+const HUB = (location.pathname.startsWith('/local/') ? '' : window.native?.ha || 'https://homeassistant.local') + '/local/hub/index.html';
 // This video, then the unread videos after it in the list as it's shown.
 function tvQueueFrom(id) {
   const ids = [id];
@@ -3191,7 +3191,10 @@ function onKey(e) {
 // and the newest change wins, so two phones never undo each other. Each write reads the profile first.
 const AC = { auth: null, user: null, starter: null, sig: null, applying: false, busy: null, again: false, last: 0, err: '', welcome: null };
 const SYNC_KEY = 'feed_me';
-const haHosted = () => location.pathname.startsWith('/local/');
+// Where Home Assistant is: the page's own origin when HA serves it; in the iOS app (bundled page) the address the
+// app reports as native.ha, or none (no HA features). Every HA request goes through haBase().
+const haBase = () => window.native?.ha || location.origin;
+const haHosted = () => location.pathname.startsWith('/local/') || !!window.native?.ha;
 const haClientId = () => location.origin + '/';
 const lsGet = (k, d) => { try { return JSON.parse(localStorage.getItem(k) || 'null') ?? d; } catch { return d; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
@@ -3227,7 +3230,7 @@ function haLogin() {
     + `&redirect_uri=${encodeURIComponent(location.origin + location.pathname + '?auth_callback=1')}&state=feedme`;
 }
 async function haTokenRequest(body) {
-  const r = await fetch('/auth/token', { method: 'POST', body: new URLSearchParams(body) });
+  const r = await fetch(haBase() + '/auth/token', { method: 'POST', body: new URLSearchParams(body) });
   if (r.status === 400 || r.status === 403) throw authErr('Your Home Assistant sign-in expired');
   if (!r.ok) throw new Error(`Home Assistant answered ${r.status}`);
   const t = await r.json();
@@ -3256,7 +3259,7 @@ let wsP = null, wsIdle;
 function wsOpen(force) {
   if (wsP) return wsP;
   wsP = haToken(force).then(token => new Promise((res, rej) => {
-    const ws = new WebSocket(location.origin.replace(/^http/, 'ws') + '/api/websocket'), pend = new Map(); let id = 1;
+    const ws = new WebSocket(haBase().replace(/^http/, 'ws') + '/api/websocket'), pend = new Map(); let id = 1;
     const conn = {
       send: msg => new Promise((ok, no) => { const i = id++; pend.set(i, { ok, no }); ws.send(JSON.stringify({ ...msg, id: i })); }),
       close: () => ws.close(),
@@ -3321,7 +3324,7 @@ function homeHtml(body) {
 async function homeCreate() {
   if (Date.now() - homeCreated < 6e4) return; homeCreated = Date.now();
   const token = await haToken();
-  const api = (path, body) => fetch(path, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+  const api = (path, body) => fetch(haBase() + path, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
     .then(r => { if (!r.ok) throw new Error(`Home Assistant answered ${r.status}`); return r.json(); });
   const flow = await api('/api/config/config_entries/flow', { handler: 'local_todo' });
   const done = await api(`/api/config/config_entries/flow/${flow.flow_id}`, { todo_list_name: 'Home Feed' });
@@ -3396,7 +3399,7 @@ function homeOpen(url) {
   if (!url) return;
   let u; try { u = new URL(url, location.href); } catch { return; }
   const d = AC.auth;
-  if (u.origin === location.origin && u.pathname.startsWith('/local/') && d?.access_token) {
+  if (u.origin === new URL(haBase()).origin && u.pathname.startsWith('/local/') && d?.access_token) {
     const t = { access_token: d.access_token, refresh_token: d.refresh_token || null, expires: d.expires || 0, llat: !!d.llat, clientId: d.clientId || haClientId() };
     u.hash = (u.hash.length > 1 ? u.hash + '&' : '#') + 'hv-signin=' + encodeURIComponent(btoa(JSON.stringify(t)));
   }
@@ -3613,7 +3616,7 @@ async function accountAction(act) {
   if (act === 'signout') {
     if (!confirm('Sign out of Feed Me on this device? Your feeds stay here, and stay in your Home Assistant profile.')) return;
     const d = AC.auth; haSave(null); AC.user = null; AC.last = 0; localStorage.setItem('feedme.signedout', '1');
-    if (d?.from === 'feedme' && d.refresh_token) fetch('/auth/revoke', { method: 'POST', body: new URLSearchParams({ token: d.refresh_token }) }).catch(() => {});
+    if (d?.from === 'feedme' && d.refresh_token) fetch(haBase() + '/auth/revoke', { method: 'POST', body: new URLSearchParams({ token: d.refresh_token }) }).catch(() => {});
     return renderAccount();
   }
   if (act === 'starter') {

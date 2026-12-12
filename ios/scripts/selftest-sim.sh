@@ -5,8 +5,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 SIM=${1:-iPhone 16 Pro}
-WORK=${TMPDIR:-/tmp}/feedme-selftest; mkdir -p "$WORK/media"
-APP_PORT=8093; MEDIA_PORT=8094
+# WORK, APP_PORT and MEDIA_PORT can be set so several checkouts can run self-tests at once (on different simulators).
+WORK=${WORK:-${TMPDIR:-/tmp}/feedme-selftest}; mkdir -p "$WORK/media"
+APP_PORT=${APP_PORT:-8093}; MEDIA_PORT=${MEDIA_PORT:-8094}
 
 # a ~2 minute spoken "episode"
 [ -f "$WORK/media/episode.m4a" ] || say -r 160 --file-format=m4af --data-format=aac -o "$WORK/media/episode.m4a" \
