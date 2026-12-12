@@ -10,6 +10,26 @@ import WebKit
 enum SelfTest {
     static var audioURL: String? { UserDefaults.standard.string(forKey: "FeedMeSelfTest") }
     private static var started = false
+    /// Feeds the https step reads through the app (one per line; `-FeedMeCheckFeeds "$(cat list)"` checks others):
+    /// by default the http:// feeds in the starter list, which must all work over https.
+    /// Episodes the https step loads into the player (one per line, `-FeedMeCheckEpisodes`).
+    private static var checkEpisodes: String {
+        UserDefaults.standard.string(forKey: "FeedMeCheckEpisodes")
+            ?? "http://sphinx.acast.com/p/open/s/6317334a1d831c0012694122/e/6b03e7e05b787c2d4bede0f7/media.mp3"
+    }
+    private static var checkFeeds: String {
+        UserDefaults.standard.string(forKey: "FeedMeCheckFeeds") ?? """
+        http://feeds.feedburner.com/GiantRobotsSmashingIntoOtherGiantRobots
+        http://feeds.feedburner.com/PSBlog
+        http://feeds.ign.com/ign/games-all
+        http://feeds.wired.com/wired/index
+        http://www.gamespot.com/rss/game_updates.php
+        http://www.hackaday.com/rss.xml
+        http://www.idahopress.com/search/?f=rss&t=article&c=eyeonboise&l=50&s=start_time&sd=desc
+        http://www.idahopress.com/search/?f=rss&t=article&l=50&s=start_time&sd=desc&k%5B%5D=%23topstory
+        http://www.npr.org/rss/rss.php?id=1001
+        """
+    }
 
     static func pageLoaded(_ web: WKWebView) {
         guard let audio = audioURL else { return }
@@ -55,6 +75,40 @@ enum SelfTest {
             """
             let fetched = (try? await web.callAsyncJavaScript(fetchJS, contentWorld: .page)) as? String ?? "null"
             NSLog("SELFTEST fetch %@", fetched)
+            // no http to the internet (ATS): http feeds, redirects, pictures and episodes go over https instead,
+            // and a site with no https says so plainly
+            let httpsJS = """
+            const keep = S.settings.proxies; S.settings.proxies = [];
+            const out = { feeds: {} };
+            const feeds = \(json(checkFeeds)).split('\\n').map(x => x.trim()).filter(Boolean);
+            await Promise.all(feeds.map(async u => { try { const r = await fetchVia(u, null, t => parseFeed(t, u).items.length); out.feeds[u] = r.via + ' ' + r.result + ' items'; } catch (e) { out.feeds[u] = 'FAILED ' + e.message; } }));
+            const r = await window.native.call('fetch', { url: 'http://www.npr.org/rss/rss.php?id=1001' }); out.finalUrl = r.url;
+            const say = async (k, url) => { try { const x = await window.native.call('fetch', { url }); out[k] = x.status + ' ' + x.url; } catch (e) { out[k] = String(e.message || e); } };
+            await say('httpOnly', 'http://httpforever.com/'); // no https at all: must say so
+            await say('redirect', 'https://httpbin.org/redirect-to?url=http%3A%2F%2Fexample.com%2F'); // followed over https
+            try { await fetchVia('http://httpforever.com/', null); out.httpOnlyPage = 'loaded?'; } catch (e) { out.httpOnlyPage = e.message; }
+            out.toHttps = [toHttps('http://example.com/a.jpg'), toHttps('http://127.0.0.1:8/x'), toHttps('http://mac.local/x'), toHttps('http://localhost/x')];
+            const img = new Image(); document.body.append(img);
+            const done = new Promise(res => { img.onload = res; setTimeout(res, 8000); });
+            img.src = 'http://httpbin.org/image/png'; // blocked over http; the page's error handler retries over https
+            await done; out.httpPicture = img.naturalWidth + ' ' + img.src.slice(0, 8); img.remove();
+            out.picture = await window.native.call('image.save', { url: 'http://httpbin.org/image/jpeg' }).catch(e => 'FAILED ' + e);
+            out.reader = httpsHtml('<img src="http://httpbin.org/image/png" srcset="http://a.com/1.jpg 1x, http://192.168.1.2/2.jpg 2x"><video poster="http://b.org/p.jpg"></video>');
+            // an episode on an http address plays over https; one on an http-only site says why it can't
+            const ep = async url => { const p = new Promise(res => { const off = window.native.on('audio', s => { if (s.type === 'loadedmetadata' || s.type === 'error') res(s.type + ' ' + s.url + (s.error ? ' ' + s.error : '')); }); setTimeout(() => res('timeout'), 15000); });
+              await window.native.call('audio.load', { url, dl: 'st-ep', gen: 0, at: 0, rate: 1 }); const r = await p; await window.native.call('audio.unload'); return r; };
+            out.episodes = [];
+            for (const u of \(json(checkEpisodes)).split('\\n').map(x => x.trim()).filter(Boolean)) out.episodes.push((await ep(u)).slice(0, 60));
+            out.episodeHttpOnly = await ep('http://httpforever.com/episode.mp3');
+            // a background download of an http episode runs over https
+            const dl = new Promise(res => { window.native.on('download', x => { if (x.key === 'st-https' && (x.p > 0 || x.state !== 'progress')) res(x.state + ' ' + (x.p || 0).toFixed(2) + (x.error ? ' ' + x.error : '')); }); setTimeout(() => res('timeout'), 20000); });
+            await window.native.call('download.start', { key: 'st-https', url: 'http://sphinx.acast.com/p/open/s/6317334a1d831c0012694122/e/6b03e7e05b787c2d4bede0f7/media.mp3' });
+            out.download = await dl; await window.native.call('download.remove', { key: 'st-https' });
+            S.settings.proxies = keep;
+            return JSON.stringify(out);
+            """
+            let https = (try? await web.callAsyncJavaScript(httpsJS, contentWorld: .page)) as? String ?? "null"
+            NSLog("SELFTEST https %@", https)
             // download the episode first: it must then play from the file, and finishing it removes the file
             let dlJS = """
             S.articles.set('selftest', { id: 'selftest', title: 'Self-test episode', audio: \(json(audio)), feedId: null, pos: 0 });
