@@ -9,18 +9,9 @@
 	<array/>
 	<key>NSPrivacyCollectedDataTypes</key>
 	<array/>
+	<!-- No required-reason APIs: the shared link is a small file in the App Group's folder until the app adds it
+	     (SharedStore); no UserDefaults, no file dates. -->
 	<key>NSPrivacyAccessedAPITypes</key>
-	<array>
-		<!-- UserDefaults: the shared link waits in the App Group's defaults until the app adds it (SharedStore).
-		     Only Feed Me and its extensions can read them. -->
-		<dict>
-			<key>NSPrivacyAccessedAPIType</key>
-			<string>NSPrivacyAccessedAPICategoryUserDefaults</string>
-			<key>NSPrivacyAccessedAPITypeReasons</key>
-			<array>
-				<string>1C8F.1</string>
-			</array>
-		</dict>
-	</array>
+	<array/>
 </dict>
 </plist>

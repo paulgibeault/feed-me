@@ -33,11 +33,11 @@ struct ListeningView: View {
                 VStack(alignment: .leading, spacing: 1) {
                     Label { Text(status(e)) } icon: { Image(systemName: "headphones") }
                         .font(.caption2.weight(.semibold))
-                    Text(e.title).font(.headline).lineLimit(2)
+                    Text(e.title).font(.headline).lineLimit(2).privacySensitive()
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             case .accessoryInline:
-                Label(e.title, systemImage: "headphones")
+                Label { Text(e.title).privacySensitive() } icon: { Image(systemName: "headphones") }
             case .systemMedium, .systemLarge, .systemExtraLarge:
                 HStack(alignment: .top, spacing: 14) {
                     artwork(size: 110)
@@ -173,17 +173,18 @@ struct UnreadView: View {
             ZStack {
                 AccessoryWidgetBackground()
                 VStack(spacing: -2) {
-                    Text(entry.empty ? "–" : Self.count(entry.unread)).font(.title3.weight(.bold)).minimumScaleFactor(0.6)
+                    Text(countText).font(.title3.weight(.bold)).minimumScaleFactor(0.6)
                     Text("unread").font(.system(size: 9))
                 }
             }
             .accessibilityElement(children: .combine)
         case .accessoryInline:
-            Label("\(entry.unread) unread", systemImage: "tray.full")
+            Label("\(countText) unread", systemImage: "tray.full")
         case .accessoryRectangular:
             VStack(alignment: .leading, spacing: 1) {
-                Label("\(entry.unread) unread", systemImage: "tray.full").font(.caption2.weight(.semibold))
-                Text(entry.headlines.first?.title ?? String(localized: "You're all caught up")).font(.headline).lineLimit(2)
+                Label("\(countText) unread", systemImage: "tray.full").font(.caption2.weight(.semibold))
+                Text(entry.headlines.first?.title ?? (entry.empty ? String(localized: "Open Feed Me to see your articles") : String(localized: "You're all caught up")))
+                    .font(.headline).lineLimit(2).privacySensitive()
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         case .systemMedium:
@@ -194,7 +195,7 @@ struct UnreadView: View {
         case .systemLarge, .systemExtraLarge:
             VStack(alignment: .leading, spacing: 10) {
                 HStack(alignment: .firstTextBaseline) {
-                    Text(entry.empty ? "–" : Self.count(entry.unread)).font(.system(size: 34, weight: .bold, design: .rounded))
+                    Text(countText).font(.system(size: 34, weight: .bold, design: .rounded))
                     Text("unread").font(.headline).foregroundStyle(.secondary)
                     Spacer()
                     Image(systemName: "dot.radiowaves.up.forward").foregroundStyle(Color.feedMe).accessibilityHidden(true)
@@ -217,7 +218,7 @@ struct UnreadView: View {
         VStack(alignment: .leading, spacing: 0) {
             Image(systemName: "dot.radiowaves.up.forward").font(.footnote.weight(.semibold)).foregroundStyle(Color.feedMe)
                 .accessibilityHidden(true)
-            Text(entry.empty ? "–" : Self.count(entry.unread))
+            Text(countText)
                 .font(.system(size: 38, weight: .bold, design: .rounded)).minimumScaleFactor(0.5).lineLimit(1)
             Text("Unread").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
         }
@@ -251,6 +252,9 @@ struct UnreadView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
+
+    /// "–" until the app has shared anything, in every size.
+    private var countText: String { entry.empty ? "–" : Self.count(entry.unread) }
 
     static func count(_ n: Int) -> String { n > 999 ? "999+" : "\(n)" }
 }

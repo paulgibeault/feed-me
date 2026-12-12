@@ -3,8 +3,8 @@ import UIKit
 import UniformTypeIdentifiers
 
 /// "Add to Feed Me" in the share sheet, for a web page or link. A share extension can't open its app, so the link
-/// waits in the App Group (SharedStore) and the app adds it, with its usual feed discovery, the next time it comes to
-/// the front. Without an App Group the sheet copies the link instead and says to paste it into Feed Me.
+/// waits in the App Group (SharedStore, which also tells an app that's open) and the app adds it with its usual feed
+/// discovery, at once or the next time it comes to the front. Without an App Group the sheet copies the link instead and says to paste it into Feed Me.
 final class ShareViewController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()

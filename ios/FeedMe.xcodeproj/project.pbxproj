@@ -256,6 +256,7 @@
 		D3D0E0BE6040396B666166E1 /* Embed extensions */ = {
 			isa = PBXShellScriptBuildPhase;
 			buildActionMask = 2147483647;
+			alwaysOutOfDate = 1;
 			files = (
 			);
 			inputFileListPaths = (

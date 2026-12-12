@@ -34,8 +34,11 @@ final class AudioEngine: NSObject {
     private var itemObservers: [NSKeyValueObservation] = []
     private var statusObserver: NSKeyValueObservation?
     private var endObserver: NSObjectProtocol?
-    /// An episode Siri, Shortcuts or the widget started (`start`) that the page hasn't taken up yet.
-    private var pinned: String?
+    /// An episode Siri, Shortcuts or the widget started (`start`) that the page hasn't taken up yet. Until it does, the
+    /// player's events carry `nativeGen`, a number the page never uses, so the page ignores them (it still has its own
+    /// episode loaded, and would otherwise save this one's place, or mark it played, under that one).
+    private var pinned: EpisodeInfo?
+    private static let nativeGen = -1
 
     private static let savedKey = "feedme.audio.saved" // [url: position], survives the app being killed
 
@@ -62,8 +65,9 @@ final class AudioEngine: NSObject {
     func load(url original: URL, key: String, gen g: Int, at: Double, rate r: Float, restore: Bool) -> [String: Any] {
         // Siri or the widget started an episode before the page was up: the page reopening its older one at launch
         // mustn't replace it. The page is told to show the one playing (Shortcuts.swift), and then loads that.
-        if restore, let pinned, pinned == currentKey, key != pinned, player.currentItem != nil {
-            return ["kept": true, "pinned": pinned]
+        if restore, let pinned, pinned.id == currentKey, key != pinned.id, player.currentItem != nil {
+            Podcasts.showInPage(pinned) // again: the first word may have gone to a page that's gone
+            return ["kept": true, "pinned": pinned.id]
         }
         pinned = nil
         let u = original.upgradedToHTTPS // no plain http to the internet (HTTPS.swift)
@@ -97,13 +101,18 @@ final class AudioEngine: NSObject {
     /// Siri, Shortcuts or the widget (Shortcuts.swift): play an episode with no page, from the app's saved place in it
     /// if there is one (as when the page reopens it at launch), else from `e.position`.
     func start(_ e: EpisodeInfo, rate r: Float) {
+        // already loaded (by the page, or by an earlier start): just play it
+        if e.id == currentKey, let item = player.currentItem, item.status != .failed { return play() }
         guard let u = URL(string: e.url) else { return }
         pinned = nil // this one replaces an earlier one the page hasn't taken up
-        _ = load(url: u, key: e.id, gen: gen, at: e.position, rate: r, restore: true)
-        pinned = e.id
+        _ = load(url: u, key: e.id, gen: Self.nativeGen, at: e.position, rate: r, restore: true)
+        pinned = e
         setMeta(title: e.title, artist: e.show, art: e.art)
         play()
     }
+
+    /// Played to the end: Play would start it over.
+    var isAtEnd: Bool { atEnd }
 
     private func setItem(_ source: URL) {
         let item = AVPlayerItem(url: source)

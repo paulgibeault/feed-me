@@ -21,7 +21,7 @@
 			<array>
 				<string>CA92.1</string>
 				<!-- With widgets on: the App Group's defaults, shared only with Feed Me's own widgets and share
-				     extension (the unread count, headlines and the episode in the player; links shared to Feed Me). -->
+				     extension (the unread count, headlines and the episode in the player, for the widgets). -->
 				<string>1C8F.1</string>
 			</array>
 		</dict>

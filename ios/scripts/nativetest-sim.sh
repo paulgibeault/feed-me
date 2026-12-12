@@ -2,7 +2,8 @@
 # Simulator check of the native features (FeedMe/Shortcuts.swift, FeedMe/NativeSelfTest.swift): Siri and Shortcuts
 # intents (Add Feed, Open List, Play Latest Episode, Pause, Resume), feedme:// links opened through iOS,
 # a link shared with "Add to Feed Me", the data the widgets show and their entries; then Play
-# Latest and Resume as the app starts, before its page. Draws the widgets to $WORK/widgets/*.png. Run by
+# Latest and Resume as the app starts, before its page, Resume after an episode ended, and an episode the page has
+# no article for. Draws the widgets to $WORK/widgets/*.png. Run by
 # selftest-sim.sh at its end; also on its own. Exits non-zero if a check fails.
 # Usage: ios/scripts/nativetest-sim.sh ["iPhone 16 Pro"]   (EXTENSIONS=NO: the free team's build, no App Group)
 set -euo pipefail
@@ -52,7 +53,7 @@ run() { # run <phase>: launch the bundled page with -FeedMeNativeTest <phase>
   kill $l 2>/dev/null || true; xcrun simctl terminate "$SIM" dev.garage.feedme 2>/dev/null || true
   grep -o "SELFTEST native-.*" "$log" | tee -a "$WORK/native.log" || true
 }
-run intents; run cold; run cold-resume
+run intents; run cold; run cold-resume; run cold-unknown
 # the widgets and the share extension, as iOS registered them from the installed app
 PLUGINS=$(xcrun simctl spawn "$SIM" pluginkit -mA 2>/dev/null || true) # whole, not piped to grep -q (pipefail)
 for x in widgets share; do
@@ -82,6 +83,7 @@ check(snap.get('unreadEntry') == add.get('unread') and snap.get('unreadHeadlines
 check(snap.get('listeningEpisode') == newest and snap.get('listeningIsLatest') is True, 'Listening widget entry: the newest episode, nothing playing')
 check(get('open-starred').get('view') == 'starred', 'Open List (Starred)')
 check(get('link-unread').get('ok') and get('link-unread').get('filter') == 'unread', 'feedme://open/unread through iOS')
+check(get('link-all').get('ok'), 'feedme://open/all shows everything (Unread only off)')
 check(get('link-article').get('ok') and get('link-article').get('selected') == newest, 'feedme://article/<id> through iOS')
 check(get('link-add').get('ok'), 'feedme://add fills in the Add dialog and waits')
 def playing(step, paused):
@@ -101,6 +103,15 @@ check(get('prepare-cold').get('playing') == older, "the page's own episode is th
 check(re.search(r'native-launch played latest=true', log) and playing('cold', False),
       'Play Latest at launch: wins over the episode the page reopens, and the page shows it playing')
 check(re.search(r'native-launch resumed=true', log) and playing('cold-resume', False), 'Resume at launch: the last episode, from the app')
+ra = get('resume-after-end'); e, a = ra.get('ended', {}), ra.get('after', {})
+check(e.get('page', {}).get('id') == newest and e.get('page', {}).get('done') and e.get('native', {}).get('paused')
+      and ra.get('latest') == older and a.get('page', {}).get('id') == older and a.get('page', {}).get('paused') is False
+      and a.get('nativeKey') == older and a.get('native', {}).get('paused') is False,
+      'Resume after the episode ended: the newest unplayed one, not the same one over again')
+u = get('cold-unknown'); up = u.get('page', {})
+check(re.search(r'native-launch started unknown', log) and up.get('id') == 'st-gone' and up.get('title') == 'Episode with no article'
+      and up.get('paused') is False and u.get('nativeKey') == 'st-gone' and u.get('native', {}).get('paused') is False,
+      'an episode the page has no article for: shown from the episode data, playing')
 check(len(re.findall(r'native-widget \S+ drawn', log)) == 8, 'widgets drawn')
 print('native checks: ' + ('all passed' if not bad else 'FAILED: ' + '; '.join(bad)))
 sys.exit(1 if bad else 0)

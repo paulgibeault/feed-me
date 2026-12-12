@@ -356,6 +356,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         hasPage = false // nothing on screen now
+        IntentInbox.shared.pageGone() // hold intents until the new page is ready
         load()
     }
 

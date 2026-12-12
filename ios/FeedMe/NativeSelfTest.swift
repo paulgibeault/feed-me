@@ -10,6 +10,9 @@ import WebKit
 /// - `cold`: Play Latest Episode as the app starts, before the page: the page, reopening its own older episode, must
 ///   end up showing the one playing.
 /// - `cold-resume`: Resume Podcast as the app starts, with nothing in the player: the last episode, from its place.
+///   Then that episode plays to the end, and Resume must play the newest unplayed one rather than start it over.
+/// - `cold-unknown`: an episode whose article the page doesn't have, started as the app starts: the page shows it
+///   from the episode data the app sends.
 /// Logs `SELFTEST native-<step> <json>` lines.
 @MainActor
 enum NativeSelfTest {
@@ -21,6 +24,12 @@ enum NativeSelfTest {
         switch phase {
         case "cold": NSLog("SELFTEST native-launch played latest=%@", Podcasts.playLatest() ? "true" : "false")
         case "cold-resume": NSLog("SELFTEST native-launch resumed=%@", Podcasts.resume() ? "true" : "false")
+        case "cold-unknown":
+            let base = (UserDefaults.standard.string(forKey: "FeedMeNativeFeed") ?? "").replacingOccurrences(of: "feed.xml", with: "")
+            let e = EpisodeInfo(id: "st-gone", title: "Episode with no article", show: "Gone show", url: base + "episode.m4a", position: 3, duration: 90)
+            AudioEngine.shared.start(e, rate: 1)
+            Podcasts.showInPage(e)
+            NSLog("SELFTEST native-launch started unknown")
         default: break
         }
     }
@@ -32,7 +41,7 @@ enum NativeSelfTest {
             await waitReady(web)
             switch phase {
             case "intents": await intents(web)
-            case "cold", "cold-resume": await cold(web)
+            case "cold", "cold-resume", "cold-unknown": await cold(web)
             default: break
             }
             NSLog("SELFTEST native-done")
@@ -79,6 +88,7 @@ enum NativeSelfTest {
         _ = try? await OpenListIntent(list: .starred).perform()
         log("open-starred", await js(web, "await new Promise(r => setTimeout(r, 800)); return { view: S.view.type };"))
         log("link-unread", await openLink(web, "feedme://open/unread", until: "S.view.type === 'all' && S.settings.filter === 'unread'"))
+        log("link-all", await openLink(web, "feedme://open/all", until: "S.view.type === 'all' && S.settings.filter === 'all'"))
         log("link-article", await openLink(web, "feedme://article/" + (newest.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""),
                                            until: "S.selectedId === \(json(newest))"))
         log("link-add", await openLink(web, "feedme://add?url=" + ("https://example.com/blog".addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""),
@@ -108,9 +118,9 @@ enum NativeSelfTest {
         render("unread-lock", UnreadView(entry: unread, family: .accessoryRectangular), CGSize(width: 172, height: 76), padding: 0)
         render("unread-large-sample", UnreadView(entry: .sample, family: .systemLarge), CGSize(width: 338, height: 354))
 
-        // a link shared with "Add to Feed Me": waits in the App Group, added when the app comes to the front
+        // a link shared with "Add to Feed Me" while the app is open (from its own share sheet): the extension's
+        // notification has the app add it at once
         let shared = SharedStore.share(URL(string: feed2)!)
-        Shortcuts.becameActive()
         log("share", await js(web, """
             for (let i = 0; i < 80 && !S.feeds.some(f => f.url === feed2); i++) await new Promise(r => setTimeout(r, 250));
             await new Promise(r => setTimeout(r, 1000));
@@ -128,6 +138,16 @@ enum NativeSelfTest {
     private static func cold(_ web: WKWebView) async {
         try? await Task.sleep(for: .seconds(5))
         log(phase ?? "cold", await playerState(web))
+        if phase == "cold-resume" {
+            // played to the end (the page marks it played, and its snapshot's newest unplayed episode moves on)
+            AudioEngine.shared.seek(to: (AudioEngine.shared.state()["d"] as? Double ?? 90) - 2)
+            try? await Task.sleep(for: .seconds(6))
+            let ended = await playerState(web)
+            _ = try? await ResumePodcastIntent().perform()
+            try? await Task.sleep(for: .seconds(4))
+            log("resume-after-end", ["ended": ended ?? NSNull(), "after": await playerState(web) ?? NSNull(),
+                                     "latest": SharedStore.read(PageSnapshot.self, SharedStore.pageKey)?.latest?.id ?? ""])
+        }
         _ = try? await PausePodcastIntent().perform()
         try? await Task.sleep(for: .seconds(1))
     }
@@ -153,7 +173,7 @@ enum NativeSelfTest {
     private static func playerState(_ web: WKWebView) async -> Any? {
         let page = await js(web, """
             const a = S.articles.get(P.id);
-            return { id: P.id, title: a?.title, paused: P.el?.paused, src: P.el?.src, playing: S.settings.playing,
+            return { id: P.id, title: a?.title, paused: P.el?.paused, src: P.el?.src, playing: S.settings.playing, done: !!a?.done,
               miniTitle: document.querySelector('#mini-title')?.textContent };
             """)
         return ["page": page ?? NSNull(), "native": AudioEngine.shared.state(), "nativeKey": AudioEngine.shared.currentKey ?? ""]

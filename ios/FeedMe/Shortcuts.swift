@@ -24,7 +24,7 @@ enum FeedList: String, AppEnum {
 
 struct OpenListIntent: AppIntent {
     static let title: LocalizedStringResource = "Open List"
-    static let description = IntentDescription("Opens Feed Me on your unread or starred articles, your podcasts, the last 24 hours or everything.")
+    static let description = IntentDescription("Opens Feed Me on your unread or starred articles, your podcasts, the last 24 hours or everything. Unread and All Articles also set the Unread only switch, as tapping it would.")
     static let openAppWhenRun = true
 
     @Parameter(title: "List", default: .unread)
@@ -94,10 +94,11 @@ extension PlayLatestEpisodeIntent {
 /// What the podcast intents do: play natively, then tell the page which episode it is, so its player shows it.
 @MainActor
 enum Podcasts {
-    /// The episode in the player, or the last one the app played (after it quit).
+    /// The episode in the player, or the last one the app played (after it quit); not one played to the end (Play would
+    /// start it over: the intent plays the newest episode instead).
     static func resume() -> Bool {
         let engine = AudioEngine.shared
-        if engine.currentKey != nil { engine.play(); return true }
+        if engine.currentKey != nil { guard !engine.isAtEnd else { return false }; engine.play(); return true }
         guard let last = SharedStore.read(PlayerSnapshot.self, SharedStore.playerKey), !last.finished else { return false }
         start(last.episode, rate: last.rate)
         return true
@@ -105,14 +106,23 @@ enum Podcasts {
 
     /// The newest episode the page knows of that hasn't been played.
     static func playLatest() -> Bool {
-        guard let page = SharedStore.read(PageSnapshot.self, SharedStore.pageKey), let latest = page.latest else { return false }
+        guard let page = SharedStore.read(PageSnapshot.self, SharedStore.pageKey), let latest = page.latest,
+              // the one just played to the end, before the page has said so: not "new"
+              !(latest.id == AudioEngine.shared.currentKey && AudioEngine.shared.isAtEnd) else { return false }
         start(latest, rate: page.rate)
         return true
     }
 
     private static func start(_ e: EpisodeInfo, rate: Double) {
         AudioEngine.shared.start(e, rate: Float(rate > 0 ? rate : 1))
-        IntentInbox.shared.send(["action": "play", "id": e.id])
+        showInPage(e)
+    }
+
+    /// Tells the page which episode plays, with enough to show it even if the page no longer has its article.
+    static func showInPage(_ e: EpisodeInfo) {
+        IntentInbox.shared.send(["action": "play", "id": e.id, "episode": [
+            "title": e.title, "show": e.show, "url": e.url, "art": e.art ?? "", "position": e.position, "duration": e.duration,
+        ]])
     }
 }
 
@@ -129,6 +139,10 @@ struct FeedMeShortcuts: AppShortcutsProvider {
             "Play the latest episode in \(.applicationName)",
             "Play my newest podcast in \(.applicationName)",
         ], shortTitle: "Play Latest Episode", systemImageName: "sparkles")
+        AppShortcut(intent: PausePodcastIntent(), phrases: [
+            "Pause my podcast in \(.applicationName)",
+            "Pause \(.applicationName)",
+        ], shortTitle: "Pause Podcast", systemImageName: "pause.circle")
         AppShortcut(intent: OpenListIntent(), phrases: [
             "Open \(\.$list) in \(.applicationName)",
             "Show \(\.$list) in \(.applicationName)",
@@ -191,7 +205,16 @@ enum Shortcuts {
         }
     }
 
-    /// The app came to the front: links shared with "Add to Feed Me" since last time are added, one after another.
+    /// Listens for "Add to Feed Me" (a Darwin notification from the share extension), so a link shared while the app is
+    /// on screen (from its own share sheet) is added at once, not only when the app next comes to the front.
+    static func listen() {
+        CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), nil, { _, _, _, _, _ in
+            Task { @MainActor in Shortcuts.becameActive() }
+        }, SharedStore.sharedNotification as CFString, nil, .deliverImmediately)
+    }
+
+    /// The app came to the front (or a link was just shared): links shared with "Add to Feed Me" are added, one after
+    /// another.
     static func becameActive() {
         for link in SharedStore.takeShared() { IntentInbox.shared.send(["action": "add", "url": link, "go": true]) }
     }

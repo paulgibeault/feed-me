@@ -1684,7 +1684,7 @@ function finishEpisode() {
   a.done = true; a.pos = 0;
   if (DL.get(a.id)?.state === 'done') dlRemove(a.id); // played: free the space
   if (!a.read) { a.read = true; scheduleNavOnly(); }
-  markDirty(a); updateItem(a); updateMini(); updateEpisodeUI();
+  markDirty(a); updateItem(a); updateMini(); updateEpisodeUI(); widgetSnapshot();
 }
 // progress readouts: mini player, reader episode header, lock screen
 function tick() {
@@ -4014,11 +4014,20 @@ const APP_INTENTS = !!window.native?.caps?.includes('intents');
 const intentAdds = []; // one Add dialog at a time
 function appIntent(x) {
   if (x.action === 'add') { intentAdds.push(x); if (intentAdds.length === 1) nextIntentAdd(); return; }
-  if (x.action === 'play') { if (P.id !== x.id && S.articles.get(x.id)?.audio) playEpisode(x.id, { autoplay: false }); return; } // already playing
+  if (x.action === 'play') { // an episode Siri or the widget started: show it (the app ignores it until the page loads it)
+    if (P.id === x.id) return;
+    const e = x.episode;
+    if (!S.articles.get(x.id)?.audio && e?.url) // its article is gone (removed feed, pruned): show it from what the app knows
+      S.articles.set(x.id, { id: x.id, feedId: null, title: e.title, author: e.show, audio: e.url, image: e.art, pos: e.position || 0, dur: e.duration || 0, date: Date.now(), read: true, starred: false, added: Date.now(), lastSeen: Date.now() });
+    if (S.articles.get(x.id)?.audio) playEpisode(x.id, { autoplay: false });
+    return;
+  }
   $$('dialog[open]').forEach(d => { if (d.id !== 'dlg-add' || !intentAdds.length) d.close(); });
   if (x.action === 'open') {
     closeReader();
-    if (x.view === 'unread') { setView({ type: 'all' }); if (S.settings.filter !== 'unread') setFilter('unread'); }
+    // Unread and All Articles are the two sides of the Unread only switch: they set it as a tap would, and it stays.
+    // The other lists keep the switch as the person left it.
+    if (x.view === 'unread' || x.view === 'all') { setView({ type: 'all' }); const f = x.view === 'unread' ? 'unread' : 'all'; if (S.settings.filter !== f) setFilter(f); }
     else setView({ type: x.view === 'podcasts' ? 'audio' : x.view });
   } else if (x.action === 'article') {
     const a = S.articles.get(x.id);

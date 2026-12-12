@@ -30,7 +30,7 @@ else (Safari, the Home Screen web app, desktop) `NATIVE` is null and nothing cha
 | `FeedMe/Tour.swift` | Debug-only walk through the screens a new person sees, for screenshots (`scripts/tour-sim.sh`) |
 | `FeedMe/ImageStore.swift` | Pictures saved for offline reading, and each site's icon (`feedme-img://`) |
 | `FeedMe/NativeSelfTest.swift` | Debug-only check of intents, links, sharing and the widgets' data, driven by `scripts/nativetest-sim.sh` |
-| `Shared/SharedStore.swift` | What the app shares with its extensions (App Group, or the app's own defaults without one): page and player snapshots, shared links |
+| `Shared/SharedStore.swift` | What the app shares with its extensions (App Group, or the app's own defaults without one): page and player snapshots; shared links, one file each |
 | `WidgetsShared/` | In the app and the widgets: the podcast intents the widget buttons run, widget entries and views |
 | `Widgets/` | The widget extension (`<bundle id>.widgets`): Listening and Unread widgets, its privacy manifest |
 | `Share/` | The share extension (`<bundle id>.share`): "Add to Feed Me", its privacy manifest |
@@ -111,7 +111,9 @@ Bridge info: `native.ha` is Home Assistant's address (`https://homeassistant.loc
 
 `native.on('intent', x => …)` hands the page something to do: `{action: 'add', url, go}` (fill in Add, and when
 `go` find the feed and subscribe at once; one dialog at a time), `{action: 'open', view}` (unread, starred, podcasts,
-today, all), `{action: 'article', id}`, `{action: 'play', id}` (an episode Siri or the widget started: show it).
+today, all; unread and all set the Unread only switch as a tap would, and it stays; the other lists leave it alone),
+`{action: 'article', id}`, `{action: 'play', id, episode}` (an episode Siri or the widget started: show it; `episode`
+has its title, show, url, art, position and duration, which the page uses if it no longer has the article).
 
 The app answers with `native.on('audio', s => …)` events: `s.type` is an `<audio>` event name
 (loadedmetadata, timeupdate, play, pause, ended, error) and `s` carries `url, t, d, paused, rate`.
@@ -139,8 +141,10 @@ These give the app things a web page can't do (App Review guideline 4.2), all in
   Episode, Pause Podcast, Open List (Unread, Starred, Podcasts, Last 24 Hours, All Articles), Add Feed. The podcast
   ones are `AudioPlaybackIntent`s: they play natively, without the page and with the app in the background (the
   episode the app last played, or the newest unplayed one from the page's snapshot), then tell the page which episode
-  it is. If the page then starts up and reopens its own older episode (`audio.load` with `restore`), AudioEngine keeps
-  the one playing (`pinned`). The others open the app and pass the page an `intent`.
+  it is. Until the page loads it, the player's events carry a `gen` the page never uses (-1), so the page, which still
+  has its own episode, ignores them. If the page starts up and reopens its own older episode (`audio.load` with
+  `restore`), AudioEngine keeps the one playing (`pinned`) and tells the page again. "Resume" never restarts an episode
+  played to the end: it plays the newest one instead. The others open the app and pass the page an `intent`.
 - **`feedme://` links**: `feedme://add?url=<address>` (only fills in Add: any app or page can open a link),
   `feedme://open/<list>`, `feedme://article/<id>`. `feedme://auth-callback` stays the Home Assistant sign-in's.
 - **Widgets** (`Widgets/`): *Listening*, the episode in the player or the newest one, with a play/pause button that
@@ -149,7 +153,9 @@ These give the app things a web page can't do (App Review guideline 4.2), all in
   AudioEngine writes the player's state and a small copy of the episode artwork; the app reloads the widgets' timelines
   when either changes.
 - **"Add to Feed Me"** in the share sheet (`Share/`), for a web page or link. A share extension can't open its app, so
-  the link waits in the App Group and the app adds it, with the page's usual feed discovery, the next time it comes to
+  the link waits in the App Group, one small file per link (written whole, removed once the app has it: no shared list
+  two processes could both rewrite), and the app adds it with the page's usual feed discovery: at once if it's open
+  (the extension posts a Darwin notification, e.g. sharing from Feed Me's own share sheet), else when it next comes to
   the front. Without an App Group it copies the link and says to paste it into Add.
 
 **The free personal team can't have the widgets or the share extension.** They share data with the app through an
@@ -205,7 +211,7 @@ ios/scripts/testflight.sh --export-only   # archive and export an .ipa locally, 
   the 90-day build expiry are in `../docs/app-store.md`.
 - `FeedMe/PrivacyInfo.xcprivacy` declares the required-reason APIs the app uses (UserDefaults, file
   timestamps). Add an entry there when new code uses another one (disk space, boot time, and so on). Each
-  extension has its own (`Widgets/`, `Share/`: the App Group's UserDefaults, reason `1C8F.1`).
+  extension has its own (`Widgets/`: the App Group's UserDefaults, reason `1C8F.1`; `Share/`: none).
 - The simulator needs no provisioning, so the self-tests build with the extensions on (`FEEDME_EXTENSIONS=YES` on the
   command line) and check they're registered; a device build with them on needs the paid team.
 - A Debug build can load another copy of the page instead of the bundled one: launch with

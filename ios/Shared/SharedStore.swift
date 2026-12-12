@@ -23,7 +23,6 @@ enum SharedStore {
 
     static let pageKey = "feedme.shared.page"       // PageSnapshot: what the page knows (counts, headlines, newest episode)
     static let playerKey = "feedme.shared.player"   // PlayerSnapshot: the episode in the player
-    static let inboxKey = "feedme.shared.inbox"     // [String]: links shared to Feed Me, waiting for the app to add them
 
     static func read<T: Decodable>(_ type: T.Type, _ key: String, from d: UserDefaults = defaults) -> T? {
         guard let data = d.data(forKey: key) else { return nil }
@@ -38,24 +37,44 @@ enum SharedStore {
         return true
     }
 
-    // MARK: links shared to Feed Me (the share extension adds, the app takes them when it comes to the front)
+    // MARK: links shared to Feed Me (the share extension adds, the app takes them)
+    //
+    // Two processes, so no read-modify-write of one list: each link is its own file in the group's folder, written
+    // whole (atomically) by the extension and removed by the app once it has it. The name orders them: the time in
+    // milliseconds, then a random part.
 
+    static var inbox: URL? { container?.appendingPathComponent("Library/Shared links", isDirectory: true) }
     static let inboxLimit = 10
+    /// Posted (Darwin notification) by the extension after it shares a link, so an app on screen adds it at once.
+    static let sharedNotification = "dev.garage.feedme.shared-link"
 
     /// Returns false when there's nowhere to keep it (no App Group).
     static func share(_ url: URL) -> Bool {
-        guard let g = group else { return false }
-        var list = g.stringArray(forKey: inboxKey) ?? []
-        list.removeAll { $0 == url.absoluteString }
-        list.append(url.absoluteString)
-        g.set(Array(list.suffix(inboxLimit)), forKey: inboxKey)
+        guard let dir = inbox else { return false }
+        let fm = FileManager.default
+        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        let name = String(format: "%013.0f-%@.txt", Date().timeIntervalSince1970 * 1000, UUID().uuidString)
+        guard (try? Data(url.absoluteString.utf8).write(to: dir.appendingPathComponent(name), options: .atomic)) != nil else { return false }
+        // keep the newest few, should the app not be opened for a long time
+        let old = inboxFiles(dir).dropLast(inboxLimit)
+        old.forEach { try? fm.removeItem(at: $0) }
+        CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
+                                             CFNotificationName(sharedNotification as CFString), nil, nil, true)
         return true
     }
 
+    /// The links waiting, oldest first; each is removed as it's taken.
     static func takeShared() -> [String] {
-        guard let g = group, let list = g.stringArray(forKey: inboxKey), !list.isEmpty else { return [] }
-        g.removeObject(forKey: inboxKey)
-        return list
+        guard let dir = inbox else { return [] }
+        return inboxFiles(dir).compactMap { f in
+            defer { try? FileManager.default.removeItem(at: f) }
+            return (try? String(contentsOf: f, encoding: .utf8)).flatMap { $0.isEmpty ? nil : $0 }
+        }
+    }
+
+    private static func inboxFiles(_ dir: URL) -> [URL] {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []
+        return names.filter { $0.hasSuffix(".txt") }.sorted().map { dir.appendingPathComponent($0) }
     }
 
     // dates as the page sends them: milliseconds since 1970

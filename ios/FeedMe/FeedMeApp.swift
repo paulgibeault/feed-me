@@ -5,9 +5,12 @@ struct FeedMeApp: App {
     @UIApplicationDelegateAdaptor private var delegate: AppDelegate
     @Environment(\.scenePhase) private var phase
 
-    #if DEBUG
-    init() { NativeSelfTest.atLaunch() } // self-test: an intent as the app starts (NativeSelfTest.swift)
-    #endif
+    init() {
+        Shortcuts.listen() // links shared with "Add to Feed Me" while the app is open
+        #if DEBUG
+        NativeSelfTest.atLaunch() // self-test: an intent as the app starts (NativeSelfTest.swift)
+        #endif
+    }
 
     var body: some Scene {
         WindowGroup {
