@@ -3,7 +3,8 @@
 # list, article, full article, podcast episode and player, settings, add, an empty view, landscape. Driven by
 # FeedMe/Tour.swift (-FeedMeTour YES); one run per appearance.
 # Usage: ios/scripts/tour-sim.sh ["iPhone 16 Pro"] [out dir] [prefix]   (APPEARANCE=light|dark, NOBUILD=1 reuses the build,
-# CHECKS=1 then logs the app-only checks as SELFTEST appcheck)
+# CHECKS=1 then logs the app-only checks as SELFTEST appcheck, CONTENT_SIZE=accessibility-extra-extra-extra-large or another
+# `simctl ui content_size` value sets the text size first; the default is large, iOS's own default)
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 SIM=${1:-iPhone 16 Pro}
@@ -16,6 +17,7 @@ APP="$WORK/dd/Build/Products/Debug-iphonesimulator/FeedMe.app"
 xcrun simctl boot "$SIM" 2>/dev/null || true
 xcrun simctl bootstatus "$SIM" -b >/dev/null
 xcrun simctl ui "$SIM" appearance "${APPEARANCE:-light}"
+xcrun simctl ui "$SIM" content_size "${CONTENT_SIZE:-large}"
 xcrun simctl status_bar "$SIM" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3 2>/dev/null || true
 xcrun simctl uninstall "$SIM" dev.garage.feedme 2>/dev/null || true
 xcrun simctl install "$SIM" "$APP"

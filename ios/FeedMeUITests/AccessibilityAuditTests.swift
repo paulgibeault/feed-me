@@ -1,0 +1,149 @@
+import XCTest
+
+/// Walks a fresh install through the screens App Review sees (first-launch picker, add, list, article, podcast
+/// episode, player, settings) with local fixture feeds, so nothing depends on the internet, and runs Xcode's
+/// accessibility audit (`performAccessibilityAudit`, iOS 17) on each. Driven by `scripts/uitest-sim.sh`, which serves
+/// the fixtures and passes their address as `FEEDME_FIXTURES` (TEST_RUNNER_FEEDME_FIXTURES), the text size as
+/// `FEEDME_CONTENT_SIZE` and a folder for screenshots as `FEEDME_SHOTS`.
+///
+/// Every issue the audit finds is logged (`UITEST audit …`). Issues are failures unless `ignored(_:)` explains why
+/// they don't apply.
+final class AccessibilityAuditTests: XCTestCase {
+    private var app: XCUIApplication!
+    private var env: [String: String] { ProcessInfo.processInfo.environment }
+    private var found: [String] = []
+
+    override func setUp() {
+        continueAfterFailure = true // one run reports every screen
+        app = XCUIApplication()
+        if let size = env["FEEDME_CONTENT_SIZE"], !size.isEmpty {
+            app.launchArguments += ["-UIPreferredContentSizeCategoryName", size]
+        }
+        app.launch()
+    }
+
+    func testScreens() throws {
+        let fixtures = try XCTUnwrap(env["FEEDME_FIXTURES"], "run through scripts/uitest-sim.sh (FEEDME_FIXTURES)")
+        let web = app.webViews.firstMatch
+
+        // first launch: the topic picker
+        XCTAssertTrue(web.staticTexts["Welcome to Feed Me"].waitForExistence(timeout: 30), "first-launch picker")
+        try audit("first-launch")
+
+        // add a feed of articles
+        tap(web.buttons["Add your own"])
+        try audit("add")
+        subscribe(web, "\(fixtures)/feed.xml")
+        let article = web.buttons.matching(NSPredicate(format: "label BEGINSWITH 'A calm first article'")).firstMatch
+        XCTAssertTrue(article.waitForExistence(timeout: 30), "the fixture feed's articles in the list")
+        RunLoop.current.run(until: Date().addingTimeInterval(4)) // the "Subscribed" toast goes (mid-audit it can't be named)
+        try audit("list")
+
+        // an article; the reader's buttons say what they do and what state they're in
+        tap(article)
+        let star = web.buttons["Star"]
+        XCTAssertTrue(star.waitForExistence(timeout: 10), "the reader's Star button")
+        try audit("article")
+        tap(star)
+        tap(web.buttons["Back"])
+        // the list reads the star out (XCUITest doesn't expose the Star button's aria-pressed)
+        XCTAssertTrue(web.buttons.matching(NSPredicate(format: "label BEGINSWITH 'A calm first article' AND label CONTAINS 'Starred'")).firstMatch
+            .waitForExistence(timeout: 5), "the starred article says Starred in the list")
+
+        // a podcast: the episode and the player
+        tap(web.buttons["Show feeds"])
+        tap(web.buttons["Add"])
+        subscribe(web, "\(fixtures)/podcast.xml")
+        let episode = web.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Episode one'")).firstMatch
+        XCTAssertTrue(episode.waitForExistence(timeout: 30), "the fixture podcast's episodes")
+        tap(episode)
+        let play = web.buttons.matching(NSPredicate(format: "label CONTAINS 'Play episode'")).firstMatch
+        XCTAssertTrue(play.waitForExistence(timeout: 10), "Play episode")
+        try audit("episode")
+        tap(play)
+        let close = web.buttons["Close player"]
+        XCTAssertTrue(close.waitForExistence(timeout: 10), "the full-screen player")
+        XCTAssertTrue(web.buttons["Pause"].waitForExistence(timeout: 15), "the play button says Pause while playing")
+        XCTAssertTrue(web.sliders["Position"].exists, "the position slider")
+        // paused for the audit: the times change every second, and the audit can't name an element that changed
+        tap(web.buttons["Pause"])
+        XCTAssertTrue(web.buttons["Play"].waitForExistence(timeout: 5), "the play button says Play when paused")
+        try audit("player")
+        tap(close)
+
+        // settings
+        tap(web.buttons["Back"])
+        tap(web.buttons["Show feeds"])
+        tap(web.buttons["Settings"])
+        XCTAssertTrue(web.staticTexts["Theme"].waitForExistence(timeout: 10), "settings")
+        try audit("settings")
+
+        print("UITEST done \(found.count) issue(s) ignored: \(found.joined(separator: " | "))")
+    }
+
+    // MARK: helpers
+
+    private func tap(_ e: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertTrue(e.waitForExistence(timeout: 15), "waiting for \(e)", file: file, line: line)
+        // at large text sizes a button can be further down a sheet: scroll to it
+        for _ in 0..<12 where !e.isHittable { app.swipeUp(velocity: .slow) }
+        if !e.isHittable { e.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() } else { e.tap() }
+    }
+
+    private func subscribe(_ web: XCUIElement, _ url: String) {
+        let field = web.textFields["Website or feed address"]
+        tap(field)
+        field.typeText(url + "\n") // Return subscribes (the button itself is under the keyboard)
+    }
+
+    private func wait(_ timeout: TimeInterval = 5, _ cond: () -> Bool) -> Bool {
+        let end = Date().addingTimeInterval(timeout)
+        while Date() < end { if cond() { return true }; RunLoop.current.run(until: Date().addingTimeInterval(0.2)) }
+        return cond()
+    }
+
+    private func audit(_ screen: String) throws {
+        RunLoop.current.run(until: Date().addingTimeInterval(1.2)) // let sheets and transitions settle
+        shot(screen)
+        if env["FEEDME_DUMP"] == "1" { print("UITEST tree \(screen)\n\(app.debugDescription)\nUITEST tree-end") }
+        var issues: [String] = []
+        // every issue is handled here (so one run lists them all), and those not ignored fail the test afterwards
+        try app.performAccessibilityAudit { issue in
+            let what = "\(screen): \(Self.name(issue.auditType)) \"\(issue.compactDescription)\" on \(issue.element.map { "\($0.elementType.rawValue) '\($0.label)'" } ?? "-")"
+            if let why = self.ignored(issue) { self.found.append("\(what) [\(why)]"); print("UITEST audit ignored \(what) — \(why)"); return true }
+            issues.append(what); print("UITEST audit ISSUE \(what)")
+            return true
+        }
+        for i in issues { XCTFail("accessibility audit: \(i)") }
+        print("UITEST audit \(screen) \(issues.isEmpty ? "ok" : "\(issues.count) issue(s)")")
+    }
+
+    private static func name(_ t: XCUIAccessibilityAuditType) -> String {
+        let names: [(XCUIAccessibilityAuditType, String)] = [(.contrast, "contrast"), (.elementDetection, "elementDetection"), (.hitRegion, "hitRegion"),
+         (.sufficientElementDescription, "sufficientElementDescription"), (.dynamicType, "dynamicType"),
+         (.textClipped, "textClipped"), (.trait, "trait")]
+        return names.first { $0.0 == t }?.1 ?? "\(t.rawValue)"
+    }
+
+    /// Issues that don't apply, and why. Everything else fails the test.
+    private func ignored(_ issue: XCUIAccessibilityAuditIssue) -> String? {
+        switch issue.auditType {
+        case .hitRegion where issue.element?.elementType == .staticText:
+            // Text, not a control: WebKit gives text in the page a press action (the page handles taps), so the audit
+            // measures it as a tap target. VoiceOver reads it as text. Real controls are at least 44 points.
+            return "text, not a control (WebKit reports page text as pressable)"
+        default:
+            // Nothing else is excused. (Contrast, Dynamic Type, clipped text, descriptions and traits all pass on
+            // every screen at the default and the largest text size.)
+            return nil
+        }
+    }
+
+    private func shot(_ name: String) {
+        let s = XCUIScreen.main.screenshot()
+        let a = XCTAttachment(screenshot: s); a.name = name; a.lifetime = .keepAlways; add(a)
+        if let dir = env["FEEDME_SHOTS"], !dir.isEmpty {
+            try? s.pngRepresentation.write(to: URL(fileURLWithPath: dir).appendingPathComponent("uitest-\(env["FEEDME_SHOT_PREFIX"] ?? "")\(name).png"))
+        }
+    }
+}
