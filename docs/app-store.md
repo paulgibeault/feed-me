@@ -143,9 +143,15 @@ bundled web code, native sign-in, the standalone layer, https-only networking.
       <https://paulgibeault.github.io/feed-me/privacy.html>. Before answering, check the app still matches
       the policy. The app talks only to the publishers of the feeds a person follows (feeds, pages, pictures,
       episodes and each site's own icon), to `paulgibeault.github.io` for the YouTube player page, to YouTube's
-      privacy-enhanced embed when a video plays, and to the person's own Home Assistant if they connect one. It
-      never uses Google's favicon service or rss2json.com (the web app still can, as it can't read other sites
-      without a proxy). `site/privacy.html` says so; publish it with `site/publish.sh` before submitting.
+      privacy-enhanced embed when a video plays, to Apple's iTunes lookup service for a pasted Apple Podcasts
+      link, and to the person's own Home Assistant if they connect one. A pasted YouTube channel page is read
+      once, only for the feed it offers (`<link rel="alternate">`); the app never reads YouTube's internal page
+      data, YouTube search or Substack's unpublished API. It never uses Google's favicon service or rss2json.com
+      (the web app still does, as it can't read other sites without a proxy; the policy has a "web version"
+      section). `site/privacy.html` says all this; publish it with `site/publish.sh` before submitting.
+- [ ] **Release note**: in the app, feeds no longer go through any proxy. A feed that only ever loaded through
+      rss2json (a site that blocks the app's direct request) now shows its error instead, in the app only; the
+      web app is unchanged.
 - [ ] **Starter feeds**: `node scripts/check-starter-feeds.mjs` passes (every first-launch topic feed answers,
       parses, has a recent item and https episodes).
 - [ ] **Age rating**: answer the questionnaire honestly. Feed Me shows whatever web content the feeds a

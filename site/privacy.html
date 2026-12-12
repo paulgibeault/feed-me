@@ -51,14 +51,33 @@ sites that publish them, the same way a web browser would. Those sites see a nor
 and their own privacy policies apply.</li>
 <li><strong>YouTube.</strong> If you play a YouTube video in the app, it is embedded from
 youtube-nocookie.com, Google's privacy-enhanced mode, through a small player page on this site (GitHub Pages),
-which receives the video's ID and stores nothing.</li>
+which receives the video's ID and stores nothing. When you paste a YouTube channel's address to follow it, the
+app reads that page once to find the channel's public feed; the feed then comes from YouTube like any other.</li>
+<li><strong>Apple Podcasts links.</strong> When you paste an Apple Podcasts link, the app asks Apple's public
+iTunes lookup service for that podcast's feed address, sending only the podcast's ID.</li>
+<li><strong>Substack.</strong> A Substack publication or post you paste is fetched from Substack like any other
+site.</li>
 <li><strong>Site icons.</strong> The small icon beside each feed comes from that site itself (its home page
-names it), fetched once and kept on your device. No icon service is used.</li>
+names it), fetched now and then and kept on your device. No icon service is used.</li>
 <li><strong>No proxies.</strong> The app reads every feed directly; it never sends feed addresses to a proxy
 or feed-conversion service.</li>
 <li><strong>Your Home Assistant</strong>, only if you sign in.</li>
 </ul>
 <p>Nothing is sent to the developer.</p>
+
+<h2>In the web version</h2>
+<p>The web version of Feed Me (in a browser, or added to the Home Screen) works the same way, with these
+differences, because a web page can't read most other sites directly:</p>
+<ul>
+<li><strong>Site icons</strong> are loaded from Google's favicon service, which receives each site's domain name
+(for example, npr.org).</li>
+<li><strong>Feed fallback.</strong> A feed that can't be read directly goes through the proxy of the server
+hosting Feed Me (for example your own Home Assistant) and, as a last resort, through the public rss2json.com
+service, which receives the feed's address. You can change or remove these in Settings → CORS proxies.</li>
+<li><strong>YouTube and Substack.</strong> Finding YouTube channels by name, channel suggestions, and reading a
+Substack profile's list of publications read those sites' pages (through the same route as feeds). They only
+happen when you use those features.</li>
+</ul>
 
 <h2>Children</h2>
 <p>Feed Me does not collect personal information from anyone, including children.</p>

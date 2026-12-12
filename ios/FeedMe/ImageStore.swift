@@ -67,12 +67,12 @@ final class ImageStore: NSObject, WKURLSchemeHandler, @unchecked Sendable {
 
     /// A site's icon (apple-touch-icon, favicon.ico, …) → its feedme-img address: a PNG at most 128 px, transparency
     /// kept. Small icons are fine here (16 px favicons); servers often call .ico files application/octet-stream, so
-    /// anything ImageIO can read counts. Icons are kept until the app is removed (`prune` leaves .png alone): there's
-    /// one per site, and the page remembers the address.
-    func saveIcon(_ original: URL) async throws -> String {
+    /// anything ImageIO can read counts. The page remembers the address and asks again with `fresh` once a month (the
+    /// site may have a new icon); `prune` removes icons not fetched for 90 days.
+    func saveIcon(_ original: URL, fresh: Bool = false) async throws -> String {
         let url = original.upgradedToHTTPS
         let n = String(name(url.absoluteString).dropLast(4)) + ".png", file = dir.appendingPathComponent(n)
-        if FileManager.default.fileExists(atPath: file.path) { return "\(Self.scheme)://p/\(n)" }
+        if !fresh && FileManager.default.fileExists(atPath: file.path) { return "\(Self.scheme)://p/\(n)" }
         var req = URLRequest(url: url, timeoutInterval: 15)
         req.httpShouldHandleCookies = false
         req.setValue("Mozilla/5.0 (compatible; FeedMe/1.0; +RSS reader)", forHTTPHeaderField: "User-Agent")
@@ -101,10 +101,13 @@ final class ImageStore: NSObject, WKURLSchemeHandler, @unchecked Sendable {
         return "\(Self.scheme)://p/\(n)"
     }
 
-    /// Remove pictures not used for `days` (their articles have aged out). Site icons (.png) stay.
+    /// Remove pictures not used for `days` (their articles have aged out), and site icons (.png) not fetched for 90
+    /// days: the page fetches the icon of every site it still follows afresh each month, so those are the sites
+    /// nobody follows any more (one still followed just gets looked up again if its file is gone).
     func prune(olderThan days: Double) {
-        let cutoff = Date().addingTimeInterval(-days * 86400)
-        for f in (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [] where f.pathExtension == "jpg" {
+        let pictures = Date().addingTimeInterval(-days * 86400), icons = Date().addingTimeInterval(-90 * 86400)
+        for f in (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [] {
+            let cutoff = f.pathExtension == "png" ? icons : pictures
             if let d = (try? f.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate, d < cutoff {
                 try? FileManager.default.removeItem(at: f)
             }

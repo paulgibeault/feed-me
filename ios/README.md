@@ -39,19 +39,28 @@ In the app (`window.native.caps` has `auth`) the page adds the class `app` to `<
   checked by `node scripts/check-starter-feeds.mjs`), with podcasts among the defaults so the player is one tap away;
 - hides what only makes sense in a browser: Settings → Network (CORS proxies), keyboard shortcut hints and the `?`
   overlay, the drag-and-drop banner; and YouTube channel search, "Suggested for you" and "More like this", which read
-  YouTube's own pages (App Review guideline 5.2.2). Following a channel by its address (its public feed) and playing
-  through YouTube's embed stay;
-- never uses a proxy (not even rss2json): the app reads every feed and page itself;
+  YouTube's own pages (App Review guideline 5.2.2); and a Substack profile's list (Substack's unpublished API).
+  Following a channel stays, through standard feed autodiscovery only: `/channel/UC…` and playlist (`list=`)
+  addresses map straight to YouTube's public feed, and an `@handle`, `/c/` or `/user/` page is read once for its
+  `<link rel="alternate">` feed (no internal page data; a video's address asks for the channel's instead). Playing
+  through YouTube's embed stays, and so do a Substack publication's or post's own feed;
+- never uses a proxy (not even rss2json): the app reads every feed and page itself. A feed that only worked through
+  rss2json shows its error in the app;
 - loads feed icons from the publisher (`findIcon`: the site's apple-touch-icon or `<link rel=icon>`, else
-  `/favicon.ico`), once per site, kept by `icon.save`; the web app still uses Google's favicon service, because a
-  web page can't read other sites without a proxy;
+  `/favicon.ico`), kept by `icon.save` and fetched afresh monthly. "No icon" is remembered (a week) only when the
+  site answered; a network failure is retried. YouTube channels keep the letter. The web app still uses Google's
+  favicon service, because a web page can't read other sites without a proxy;
 - shares through the system share sheet (`share`) and taps the haptic engine (`haptic`) on swipe thresholds, starring,
   pull to refresh and Mark read;
 - doesn't pinch-zoom (viewport `user-scalable=no`; the reader has its own text size), and buttons, lists and toolbars
   have no text selection or callouts (article text stays selectable). Natively: no link previews, no rubber band of
   the whole page;
 - has an About section in Settings (version, privacy policy, support page, licence) and puts Home Assistant below
-  the reading settings.
+  the reading settings, empty with a placeholder, and without a new account ever being offered the built-in
+  household list (an admin's starter list, or else the topics).
+
+The first-launch topics show until the device has picked once (`feedme.picked`, set by any non-empty list or by
+"Start with no feeds"), so an empty list saved without a choice (connect Home Assistant, then disconnect) keeps them.
 
 ## https only
 

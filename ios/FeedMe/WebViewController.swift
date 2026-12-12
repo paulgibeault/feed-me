@@ -198,11 +198,11 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         case "icon.save": // a site's icon, from the site itself (the page finds it; see findIcon in index.html)
             guard let s = args["url"] as? String, let u = URL(string: s), u.scheme?.hasPrefix("http") == true else { return replyHandler(nil, "Bad URL") }
             Task {
-                do { replyHandler(try await ImageStore.shared.saveIcon(u), nil) }
+                do { replyHandler(try await ImageStore.shared.saveIcon(u, fresh: args["fresh"] as? Bool ?? false), nil) }
                 catch { replyHandler(nil, error.localizedDescription) }
             }
-        case "share":
-            guard let s = args["url"] as? String, let u = URL(string: s) else { return replyHandler(nil, "Bad URL") }
+        case "share": // web links only (an article's link)
+            guard let s = args["url"] as? String, let u = URL(string: s), u.scheme == "https" || u.scheme == "http" else { return replyHandler(nil, "Bad URL") }
             share(u, title: args["title"] as? String ?? "")
             replyHandler(true, nil)
         case "haptic":

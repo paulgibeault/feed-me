@@ -622,7 +622,7 @@ body.dragging #drop{display:grid}
       <div class="field">
         <label for="add-url">Website or feed address</label>
         <input class="input" id="add-url" type="text" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="e.g. arstechnica.com, youtube.com/@channel, a podcast link" autocomplete="off" required>
-        <span class="hint">Paste a website, YouTube channel or playlist, Substack (your substack.com/@profile lists everything you read), podcast feed or Apple Podcasts link and Feed Me will find its feed for you.</span>
+        <span class="hint">Paste a website, YouTube channel or playlist, Substack<span class="web-only"> (your substack.com/@profile lists everything you read)</span>, podcast feed or Apple Podcasts link and Feed Me will find its feed for you.</span>
       </div>
       <div class="field">
         <label for="add-folder">Folder</label>
@@ -719,7 +719,7 @@ body.dragging #drop{display:grid}
       <a class="setrow alink" href="https://paulgibeault.github.io/feed-me/privacy.html" target="_blank" rel="noopener"><span>Privacy policy</span><span class="ach" data-ic="chev"></span></a>
       <a class="setrow alink" href="https://paulgibeault.github.io/feed-me/" target="_blank" rel="noopener"><span>Help and support</span><span class="ach" data-ic="chev"></span></a>
       <a class="setrow alink" href="https://github.com/paulgibeault/feed-me/blob/main/LICENSE" target="_blank" rel="noopener"><span>Open-source licence</span><span class="ach" data-ic="chev"></span></a>
-      <p class="hint">No ads, no analytics, no tracking. Feed Me has no server of its own: it fetches feeds straight from the sites that publish them, and what you read stays on this iPhone. Subscriptions and stars sync only through your own Home Assistant, if you connect one. Feed Me is open source under the MIT licence, with no third-party libraries.</p>
+      <p class="hint">No ads, no analytics, no tracking, and no accounts or servers that collect anything. Feed Me fetches feeds straight from the sites that publish them, and what you read stays on this iPhone; YouTube videos play through a small player page on GitHub Pages that keeps nothing. Subscriptions and stars sync only through your own Home Assistant, if you connect one. Feed Me is open source under the MIT licence, with no third-party libraries.</p>
     </div>
   </div>
 </dialog>
@@ -900,35 +900,43 @@ function favicon(feed, cls = 'fav') {
 // In the app, a feed's icon comes from the publisher's own site, not a third party: its apple-touch-icon or
 // <link rel=icon>, else /favicon.ico. It's looked up once per site (three at a time, after the list has drawn), and
 // the app keeps a small copy (icon.save), so lists only read feedme.icons; until then, and for sites with no icon, the
-// letter shows. A site with none is asked again after a week. (The web app can't read other sites' pages without a
+// letter shows. "No icon" is remembered only when the site answered (asked again after a week); a network failure is
+// tried again later. A found icon is fetched afresh after a month. YouTube channels keep the letter: the app reads
+// youtube.com only for the feed of a channel that's pasted. (The web app can't read other sites' pages without a
 // proxy, so it keeps using Google's favicon service.)
 let iconMap = null;
 const iconWant = new Map(), iconAsked = new Set();
 let iconBusy = 0;
 const iconCache = () => iconMap ||= lsGet('feedme.icons', {});
+const noIconHost = h => /(^|\.)(youtube\.com|youtu\.be)$/.test(h);
 function siteIcon(h, feed) {
-  const e = iconCache()[h];
-  if (e?.u) return e.u;
-  if ((!e || Date.now() - e.at > 7 * 864e5) && !iconAsked.has(h) && !iconWant.has(h)) { iconWant.set(h, feed); setTimeout(iconPump, 300); }
-  return '';
+  if (noIconHost(h)) return '';
+  const e = iconCache()[h], age = e ? Date.now() - e.at : Infinity;
+  if ((e?.u ? age > 30 * 864e5 : age > 7 * 864e5) && !iconAsked.has(h) && !iconWant.has(h)) { iconWant.set(h, feed); setTimeout(iconPump, 300); }
+  return e?.u || '';
 }
 function iconPump() {
   while (iconBusy < 3 && iconWant.size) {
     const [h, feed] = iconWant.entries().next().value;
+    const old = iconCache()[h]?.u || '';
     iconWant.delete(h); iconAsked.add(h); iconBusy++;
-    findIcon(h, feed).catch(() => '').then(u => {
+    findIcon(h, feed, !!old).catch(() => ({ u: '', answered: false })).then(({ u, answered }) => {
       iconBusy--;
-      iconCache()[h] = { u, at: Date.now() }; lsSet('feedme.icons', iconMap);
-      if (u) for (const el of $$(`.fav-l[data-fh="${CSS.escape(h)}"]`)) el.outerHTML = `<img class="fav" data-l="${esc(el.textContent)}" data-fh="${esc(h)}" src="${esc(u)}" alt="">`;
+      if (u || answered) { iconCache()[h] = { u: u || old, at: Date.now() }; lsSet('feedme.icons', iconMap); }
+      else setTimeout(() => iconAsked.delete(h), 10 * 60e3); // offline or timed out: not remembered; try again in a while
+      if (u && !old) for (const el of $$(`.fav-l[data-fh="${CSS.escape(h)}"]`)) el.outerHTML = `<img class="fav" data-l="${esc(el.textContent)}" data-fh="${esc(h)}" src="${esc(u)}" alt="">`;
       iconPump();
     });
   }
 }
-async function findIcon(h, feed) {
+// → { u: the saved icon's address or '', answered: whether the site answered at all }; `fresh` fetches it again
+async function findIcon(h, feed, fresh) {
   const site = /^https?:/i.test(feed?.siteUrl || '') ? new URL(feed.siteUrl).origin : 'https://' + h;
   const found = [];
+  let answered = false;
   try {
     const r = await window.native.call('fetch', { url: site + '/', timeout: 10 });
+    answered = true;
     if (r.status < 400) {
       const head = r.text.match(/<head[\s>][\s\S]*?<\/head>/i)?.[0] || r.text.slice(0, 100000);
       const links = $$('link[rel][href]', new DOMParser().parseFromString(head, 'text/html')).map(l => ({
@@ -939,9 +947,10 @@ async function findIcon(h, feed) {
       found.push(...pick('apple-touch-icon'), ...pick('apple-touch-icon-precomposed'), ...pick('icon'));
     }
   } catch {}
+  if (!answered) return { u: '', answered };
   found.push(site + '/favicon.ico');
-  for (const url of [...new Set(found)].slice(0, 4)) { try { return await window.native.call('icon.save', { url }); } catch {} }
-  return '';
+  for (const url of [...new Set(found)].slice(0, 4)) { try { return { u: await window.native.call('icon.save', { url, fresh }), answered }; } catch {} }
+  return { u: '', answered };
 }
 function ago(t) {
   const s = (Date.now() - t) / 1000;
@@ -1016,9 +1025,9 @@ function loadSettings() {
 function saveSettings() { S.settings.view = S.view; localStorage.setItem('feedme.settings', JSON.stringify(S.settings)); }
 function saveFeeds() {
   trackFeeds();
-  // a first launch that hasn't picked its topics yet keeps no list at all, so the picker comes back next launch
-  if (!S.feeds.length && AC.welcome?.topics && localStorage.getItem('feedme.feeds') === null) return buildFeedMap();
-  if (AC.welcome?.topics) AC.welcome = null; // they added a feed of their own instead: the pick is over
+  // a list with feeds in it is a choice made (init: the first-launch topics); a feed added from Add instead of the
+  // topics ends the pick too
+  if (S.feeds.length) { localStorage.setItem('feedme.picked', '1'); if (AC.welcome?.topics) AC.welcome = null; }
   localStorage.setItem('feedme.feeds', JSON.stringify(S.feeds));
   buildFeedMap();
 }
@@ -2096,6 +2105,19 @@ async function resolveSpecial(url) {
     if (path === '/playlist' && list) return yt('playlist_id=' + encodeURIComponent(list));
     let m = path.match(/^\/channel\/(UC[\w-]{22})/);
     if (m) return yt('channel_id=' + m[1]);
+    if (IN_APP) {
+      // The app only uses the feed a page offers, as any feed reader does (<link rel="alternate"> in a channel's
+      // page), never YouTube's internal page data (App Review guideline 5.2.2). A video page offers no feed.
+      if (list) return yt('playlist_id=' + encodeURIComponent(list));
+      const notChannel = "To follow a YouTube channel, paste the channel's address (youtube.com/@name), not a video's.";
+      if (ytId(url) || h === 'youtu.be') throw new Error(notChannel);
+      const { result } = await fetchVia(url, null, undefined, { page: true });
+      // the page's <link> tags only (YouTube puts its feed link in the body, so not just the <head>)
+      const feed = $$('link[rel~="alternate"][href]', new DOMParser().parseFromString((result.match(/<link\b[^>]*>/gi) || []).join(''), 'text/html'))
+        .map(l => absUrl(l.getAttribute('href'), url)).find(x => /^https:\/\/www\.youtube\.com\/feeds\/videos\.xml\?(channel_id|playlist_id)=/.test(x));
+      if (feed) return feed;
+      throw new Error("YouTube didn't offer a feed for that page. " + notChannel);
+    }
     // @handles, /c/ and /user/ names, and videos: read the page for the channel id
     const vid = ytId(url) || (h === 'youtu.be' ? path.slice(1, 12) : '');
     const page = vid ? 'https://www.youtube.com/watch?v=' + vid : url;
@@ -2112,6 +2134,8 @@ async function resolveSpecial(url) {
     if (m) return `https://${m[1]}.substack.com/feed`;
     m = path.match(/^\/@([\w.-]+)/);
     if (!m) return null;
+    // a profile is read through Substack's unpublished API: the web app only
+    if (IN_APP) throw new Error("Paste the publication's own address (name.substack.com) or one of its posts.");
     const pubs = await substackProfile(m[1]);
     const p = pubs.find(x => x.own);
     if (!p) throw new Error("That Substack profile doesn't have a publication");
@@ -2712,7 +2736,7 @@ function openOriginal(a = S.articles.get(S.selectedId)) { if (a?.home) homeOpen(
 async function share(a = S.articles.get(S.selectedId)) {
   if (!a?.link) return;
   // in the app: the system share sheet, shown by the app (the same one as everywhere else on the iPhone)
-  if (nativeHas('share')) return window.native.call('share', { url: a.link, title: a.title || '' }).catch(() => {});
+  if (nativeHas('share') && /^https?:/i.test(a.link)) return window.native.call('share', { url: a.link, title: a.title || '' }).catch(() => {});
   if (navigator.share) { try { await navigator.share({ title: a.title, url: a.link }); } catch {} return; }
   try { await navigator.clipboard.writeText(a.link); toast('Link copied'); } catch { toast(a.link); }
 }
@@ -3038,7 +3062,7 @@ function bind() {
     if (act === 'add') return openAdd();
     if (act === 'welcome') return welcomeOpen(AC.welcome);
     if (act === 'signin') return haLogin();
-    if (act === 'local') return welcomeOpen(SEED());
+    if (act === 'local') return welcomeStarter();
     if (act === 'ytfind') return openYT();
     if (act === 'ytsuggest') return openYT({ mode: 'suggest' });
     if (act === 'ytlike') return openYT({ mode: 'like', feed: S.feedMap.get(S.view.id) });
@@ -3150,7 +3174,7 @@ function bind() {
         if (ok) toast(`Subscribed to ${ok} publication${ok === 1 ? '' : 's'}`);
         return;
       }
-      const handle = substackHandle($('#add-url').value.trim());
+      const handle = !IN_APP && substackHandle($('#add-url').value.trim()); // the app: not Substack's unpublished API
       if (handle) {
         btn.textContent = 'Reading profile…';
         const pubs = await substackProfile(handle);
@@ -3243,7 +3267,7 @@ function bind() {
   };
   $('#s-reset').onclick = () => {
     if (!confirm(AC.auth ? 'Delete all subscriptions, articles and settings on this device? Your Home Assistant profile keeps your subscriptions and stars, and they come back here.' : 'Delete all subscriptions, articles and settings on this device?')) return;
-    ['feedme.feeds', 'feedme.settings', 'feedme.gone', 'feedme.stars', 'feedme.acct', 'feedme.local'].forEach(k => localStorage.removeItem(k)); DB.clear(); location.reload();
+    ['feedme.feeds', 'feedme.settings', 'feedme.gone', 'feedme.stars', 'feedme.acct', 'feedme.local', 'feedme.icons', 'feedme.picked'].forEach(k => localStorage.removeItem(k)); DB.clear(); location.reload();
   };
 
   $$('dialog [data-close]').forEach(b => b.onclick = () => b.closest('dialog').close());
@@ -3832,7 +3856,7 @@ async function sync() {
         // otherwise they pick from the starter list.
         if (acct.userId !== me.userId && !customized()) {
           await loadStarter();
-          if (!AC.welcome) welcomeOpen((AC.starter?.starter || SEED()));
+          if (!AC.welcome) welcomeStarter();
           return;
         }
         lsSet('feedme.acct', me);
@@ -3865,6 +3889,11 @@ function syncSoon(ms = 2000) {
 // The first-launch topics away from Home Assistant (#starter-feeds), as a starter list: each topic is a folder, and
 // only the topics marked "on" start ticked.
 const TOPICS = () => JSON.parse($('#starter-feeds').textContent).flatMap(t => t.feeds.map(f => ({ ...f, folder: t.topic, on: !!t.on })));
+
+// A new Home Assistant account (or "Use on this device only") picks from the household's starter list an admin set;
+// without one, the web app on HA offers the built-in household list and the app offers the first-launch topics (the
+// app never shows the built-in household list).
+const welcomeStarter = () => AC.starter?.starter ? welcomeOpen(AC.starter.starter) : IN_APP ? welcomeOpen(TOPICS(), { topics: true }) : welcomeOpen(SEED());
 
 // --- first start on an empty profile: pick from the starter feeds, all ticked (or, with topics, the topics marked on) ---
 function welcomeOpen(list, { topics = !!list.topics } = {}) {
@@ -3904,8 +3933,9 @@ function welcomeDone() {
   const pick = (AC.welcome || []).filter(f => urls.has(f.url)), topics = !!AC.welcome?.topics;
   AC.welcome = null; $('#dlg-welcome').close();
   for (const f of pick) if (!S.feeds.some(x => x.url === f.url)) S.feeds.push({ id: hash(f.url), url: f.url, title: f.title || host(f.url), folder: f.folder || '', siteUrl: f.siteUrl || '', error: '' });
+  localStorage.setItem('feedme.picked', '1');
   if (AC.user) lsSet('feedme.acct', { userId: AC.user.id, name: AC.user.name });
-  else if (!topics) localStorage.setItem('feedme.local', '1'); // the HA page's "Use on this device only"
+  else if (haHosted()) localStorage.setItem('feedme.local', '1'); // Home Assistant's "Use on this device only"
   saveFeeds(); render();
   if (AC.auth) sync();
   const fresh = S.feeds.filter(f => !f.lastFetched);
@@ -3928,8 +3958,8 @@ function renderAppAccount(el) {
   const ha = window.native.ha || (haHosted() ? location.origin : ''), u = AC.user, off = noSync();
   const sect = `<div class="sect">Home Assistant</div>`;
   if (!ha) {
-    el.innerHTML = sect + `<div class="setrow"><span>Not connected<br><span class="hint">Optional. Connect your Home Assistant and your subscriptions and starred articles follow you to every device, with the Home feed and Play on TV too.</span></span></div>
-      <div class="setrow"><input class="input" id="s-ha-url" type="url" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="https://homeassistant.local" value="https://homeassistant.local" aria-label="Home Assistant address" style="flex:1;min-width:0"><button class="btn primary" data-acct="connect">Connect</button></div>`;
+    el.innerHTML = sect + `<div class="setrow"><span>Not connected<br><span class="hint">Optional. If you run Home Assistant at home, Feed Me can sync your subscriptions and stars between your devices through your own server.</span></span></div>
+      <div class="setrow"><input class="input" id="s-ha-url" type="url" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Your Home Assistant address" aria-label="Home Assistant address" style="flex:1;min-width:0"><button class="btn primary" data-acct="connect">Connect</button></div>`;
   } else {
     el.innerHTML = sect + (AC.auth
       ? `<div class="setrow"><span>${u ? `Signed in as <b>${esc(u.name)}</b>` : 'Signed in'}<br><span class="hint">${off ? 'Not syncing on this phone' : AC.err ? `Couldn't sync: ${esc(AC.err)}` : AC.last ? `Your subscriptions and starred articles follow you to every device · synced ${AC.last > Date.now() - 60e3 ? 'just now' : ago(AC.last) + ' ago'}` : 'Syncing…'}</span></span><button class="btn" data-acct="signout">Sign out</button></div>`
@@ -3943,6 +3973,7 @@ function renderAppAccount(el) {
 async function accountAction(act) {
   if (act === 'signin') return haLogin();
   if (act === 'connect') {
+    if (!$('#s-ha-url').value.trim()) { $('#s-ha-url').focus(); return toast('Type your Home Assistant address, e.g. https://homeassistant.local'); }
     const b = $('#s-account [data-acct="connect"]'); b.disabled = true; b.textContent = 'Connecting…';
     try { flush(); savePlace(); await nCall('ha.set', { url: $('#s-ha-url').value }); } // the app reloads the page as it answers
     catch (e) { toast(e.message); renderAccount(); }
@@ -3983,10 +4014,13 @@ async function init() {
   try { S.feeds = JSON.parse(localStorage.getItem('feedme.feeds') || 'null'); } catch { S.feeds = null; }
   if (window.native?.caps?.includes('auth') && localStorage.getItem('feedme.feeds') === null) localStorage.setItem('feedme.offerOld', '1'); // a new install
   // On Home Assistant a new device waits for the person's account (or their pick from the household list); anywhere
-  // else a first launch picks from the topics, and the empty list isn't saved until then (saveFeeds).
-  let firstPick = false;
-  if (!Array.isArray(S.feeds)) { S.feeds = []; firstPick = !haHosted(); }
-  if (firstPick) { trackFeeds(); buildFeedMap(); } else saveFeeds();
+  // else the first-launch topics show until this device has picked (or chosen to start empty) once: feedme.picked,
+  // not just an empty list, since one gets saved without a choice (connecting Home Assistant, then disconnecting).
+  // A device that already has feeds has chosen.
+  if (!Array.isArray(S.feeds)) S.feeds = [];
+  if (S.feeds.length) localStorage.setItem('feedme.picked', '1');
+  const firstPick = !haHosted() && !localStorage.getItem('feedme.picked');
+  saveFeeds();
   if (S.view.type === 'feed' && !S.feedMap.has(S.view.id)) S.view = { type: 'all' };
   if (S.view.type === 'folder' && !S.feeds.some(f => f.folder === S.view.name)) S.view = { type: 'all' };
   bind(); playerInit();
