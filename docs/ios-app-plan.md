@@ -246,7 +246,7 @@ Signing out clears the Keychain entry and tells the web code, which already hand
 
 ## Distribution
 
-Ship to the family through TestFlight internal testing, which needs no App Review; decide on the App Store only after the app has been in daily use for a while.
+Ship to the family through TestFlight internal testing, which needs no App Review; decide on the App Store only after the app has been in daily use for a while. The step-by-step runbook (enrollment, app record, API key, `ios/scripts/testflight.sh`, testers, the 90-day routine, and the later App Store checklist with draft listing copy) is `docs/app-store.md`.
 
 | Route | Review | Who can install | Build lifetime | Use it for |
 | --- | --- | --- | --- | --- |
@@ -267,7 +267,7 @@ Ship to the family through TestFlight internal testing, which needs no App Revie
 - The standalone layer must be complete without HA or the Mac Studio: starter podcasts, native playback, downloads, widgets.
 - Review notes explain the optional HA sign-in and Home AI, with a short screen recording; reviewers can't reach the house.
 - Web code stays bundled; remote updates are limited to content and fixes, not new features.
-- A privacy policy page and App Privacy answers: no data collected by us; sync goes to the user's own server.
+- A privacy policy page and App Privacy answers: no data collected by us; sync goes to the user's own server. Drafted: `site/privacy.html`, `ios/FeedMe/PrivacyInfo.xcprivacy`.
 - The reviewer's AI path is on-device: on an Apple Intelligence phone, summaries work without the Mac Studio.
 
 ## Milestones
@@ -277,7 +277,7 @@ Seven milestones, each shippable to the family over TestFlight on its own; the A
 ### M0. Confirm and prepare
 
 - [ ] Timed AirPods test on the web app: resume within 2 s of pausing, and after 30 s, both locked
-- [ ] Apple Developer Program membership and App Store Connect app record
+- [ ] Apple Developer Program membership and App Store Connect app record. Enroll as an individual; the paid team has a new team ID, which goes in `ios/Config/Base.xcconfig`. Everything else is ready: `ios/scripts/testflight.sh`, export compliance, privacy manifest, and the support and privacy pages in `site/` (not yet published). Steps in `docs/app-store.md`.
 - [ ] Record the Mac Studio facts: Qwen model name and size, Ollama version, memory, LAN name
 - [ ] Answer how Home Assistant is reached away from home today
 
@@ -348,7 +348,7 @@ After M4, decide two things: whether feed storage and refresh move into native (
 | How the app reaches Ollama | Caddy proxy on the Mac Studio, HA token checked by `forward_auth` | Per-person access, no new secrets, Ollama never exposed |
 | AI away from home | Home only at first, briefings pre-computed | Nothing exposed; add Tailscale if needed |
 | Where AI logic runs | Native tasks with fixed prompts; web asks by task name | Siri and widgets can use the same tasks |
-| Distribution | TestFlight internal | No review, up to 100 people. Until there's a paid developer account, `ios/scripts/install-device.sh` installs directly; free-team installs expire after 7 days |
+| Distribution | TestFlight internal | No review, up to 100 people. Until there's a paid developer account, `ios/scripts/install-device.sh` installs directly; free-team installs expire after 7 days. Then `ios/scripts/testflight.sh` uploads (`docs/app-store.md`) |
 | Home Assistant's role in the app | Optional: sync, Home feed, Play on TV; the app fetches, reads and downloads on its own | Feeds refresh away from home; the web app is unchanged |
 | Sync without HA | iCloud (CloudKit), off by default, per phone; needs the paid developer account | Works anywhere; Apple's cloud only for those who opt in |
 | Soft-pause fix in the web app | Skip it if M1 starts soon | Native audio replaces it; build it only if the app is months away |

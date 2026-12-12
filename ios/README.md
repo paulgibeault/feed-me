@@ -17,6 +17,8 @@ else (Safari, the Home Screen web app, desktop) `NATIVE` is null and nothing cha
 | `FeedMe/Downloads.swift` | Background episode downloads, played from the file |
 | `FeedMe/bridge.js` | The `window.native` object the page sees |
 | `FeedMe/SelfTest.swift` | Debug-only self-test driven by `scripts/selftest-sim.sh` |
+| `FeedMe/PrivacyInfo.xcprivacy` | Privacy manifest: no tracking, no data collected, required-reason APIs |
+| `Config/Base.xcconfig` | Team, bundle ID, version, export compliance |
 
 ## Bridge v1
 
@@ -39,10 +41,20 @@ Only the Feed Me page itself (same scheme, host and port as `FeedMeURL`, main fr
 ```sh
 ios/scripts/selftest-sim.sh        # simulator: build, serve this checkout, run the native-audio self-test
 ios/scripts/install-device.sh      # build Release and install on the paired iPhone
+ios/scripts/testflight.sh          # archive Release and upload to App Store Connect for TestFlight
+ios/scripts/testflight.sh --export-only   # archive and export an .ipa locally, no upload
 ```
 
-- Signing uses the team in the project (`DEVELOPMENT_TEAM`). With a free Apple ID the install expires after
-  **7 days**; rerun `install-device.sh`. A paid developer account allows TestFlight instead.
+- Team, bundle ID and version live in `Config/Base.xcconfig`, not the project file. To sign a fork with your
+  own team, copy `Config/Local.example.xcconfig` to `Config/Local.xcconfig` (git-ignored) and edit it.
+- With a free Apple ID (personal team) a direct install expires after **7 days**; rerun `install-device.sh`.
+  Free teams can't use TestFlight: `testflight.sh` says so and stops.
+- TestFlight needs the paid Apple Developer Program. `testflight.sh` sets a unique build number
+  (`YYYYMMDDHHMM`) and signs in with an App Store Connect API key when `ASC_KEY_ID`, `ASC_ISSUER_ID` and
+  `ASC_KEY_PATH` are set, otherwise with the account in Xcode. Enrollment, the app record, the key, testers and
+  the 90-day build expiry are in `../docs/app-store.md`.
+- `FeedMe/PrivacyInfo.xcprivacy` declares the required-reason APIs the app uses (UserDefaults, file
+  timestamps). Add an entry there when new code uses another one (disk space, boot time, and so on).
 - A development build can load another copy of the page: launch with `-FeedMeURL http://<mac>.local:8080/index.html`
   (`python3 serve.py` serves one; plain http is allowed only for local-network names).
 - Debug builds are inspectable from Safari → Develop → *iPhone* → Feed Me.
