@@ -1,0 +1,189 @@
+import UIKit
+import WebKit
+
+/// One-time copy of the data the app kept while it loaded the page from Home Assistant (origin
+/// `https://homeassistant.local`) into the bundled page's origin (`feedme-app://app`), before the page first starts.
+///
+/// No network is needed: `loadHTMLString(_:baseURL:)` with the old address gives an empty page in the old origin's
+/// storage. It exports localStorage and every IndexedDB database as JSON, native pulls that out in chunks, then
+/// pushes it into an empty page in the new origin, which writes it. The old data is only read, never changed or
+/// removed. Writes never replace anything already in the new origin (localStorage keys that exist are kept,
+/// IndexedDB records use `add`), so running it again is harmless. Done is remembered in UserDefaults.
+@MainActor
+final class Migration: NSObject, WKNavigationDelegate {
+    static let doneKey = "FeedMe.migration.ha" // "copied <summary>" | "nothing" | "skipped"
+    static let oldBase = URL(string: "https://homeassistant.local/local/feed-me/")!
+    static var needed: Bool { UserDefaults.standard.string(forKey: doneKey) == nil }
+    static func markDone(_ how: String) { UserDefaults.standard.set(how, forKey: doneKey) }
+
+    private let web: WKWebView
+    private var waiting: CheckedContinuation<Void, Error>?
+    private static let chunk = 1 << 20 // characters per bridge hop
+
+    init(in parent: UIView) {
+        let config = WKWebViewConfiguration() // the default website data store, shared with the main web view
+        config.setURLSchemeHandler(AppScheme.shared, forURLScheme: AppScheme.scheme)
+        web = WKWebView(frame: CGRect(x: 0, y: 0, width: 1, height: 1), configuration: config)
+        super.init()
+        web.navigationDelegate = self
+        web.isHidden = true
+        parent.addSubview(web) // in a window, so WebKit doesn't throttle its script
+    }
+
+    /// Copies the data if there is any; throws if it couldn't (nothing is marked done then).
+    func run() async throws -> String {
+        defer { web.removeFromSuperview() }
+        #if DEBUG
+        if UserDefaults.standard.bool(forKey: "FeedMeSeedHA") { try await seedForTest() }
+        #endif
+        let started = Date()
+        // 1. the old origin
+        try await loadOld()
+        let found = try await web.callAsyncJavaScript(Self.exportJS, contentWorld: .page) as? [String: Any] ?? [:]
+        let size = (found["size"] as? NSNumber)?.intValue ?? 0
+        guard (found["any"] as? Bool) == true else {
+            Self.markDone("nothing")
+            NSLog("FeedMe migration: no data in the old origin")
+            return "nothing"
+        }
+        var parts: [String] = []
+        var at = 0
+        while at < size {
+            guard let s = try await web.callAsyncJavaScript("return window.__mig.slice(at, at + n)", arguments: ["at": at, "n": Self.chunk], contentWorld: .page) as? String,
+                  !s.isEmpty else { throw NativeFetch.FetchError("Export ended early") }
+            parts.append(s); at += (s as NSString).length
+        }
+        // 2. the new origin
+        try await load { $0.load(URLRequest(url: AppScheme.blank)) }
+        for p in parts {
+            _ = try await web.callAsyncJavaScript("window.__mig = (window.__mig || '') + c; return 1", arguments: ["c": p], contentWorld: .page)
+        }
+        let result = try await web.callAsyncJavaScript(Self.importJS, contentWorld: .page) as? String ?? "?"
+        let summary = "\(result), \(size / 1024) KB in \(String(format: "%.1f", Date().timeIntervalSince(started))) s"
+        Self.markDone("copied " + summary)
+        NSLog("FeedMe migration: copied %@", summary)
+        return summary
+    }
+
+    private func loadOld() async throws {
+        try await load { $0.loadHTMLString("<!doctype html><title></title>", baseURL: Self.oldBase) }
+    }
+
+    private func load(_ start: (WKWebView) -> Void) async throws {
+        try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
+            waiting = c
+            start(web)
+        }
+    }
+
+    // the empty pages make no requests; anything else (there is nothing else) is refused
+    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        let u = action.request.url
+        decisionHandler(u == nil || u == Self.oldBase || u?.scheme == "about" || u.map(AppScheme.isApp) == true ? .allow : .cancel)
+    }
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { waiting?.resume(); waiting = nil }
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { waiting?.resume(throwing: NativeFetch.FetchError("Web content stopped")); waiting = nil }
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { waiting?.resume(throwing: error); waiting = nil }
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { waiting?.resume(throwing: error); waiting = nil }
+
+    /// Reads localStorage and every IndexedDB database (schema and records) of this origin into window.__mig.
+    private static let exportJS = """
+    const req = r => new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+    const out = { ls: {}, idb: [] };
+    for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); out.ls[k] = localStorage.getItem(k); }
+    const dbs = indexedDB.databases ? await indexedDB.databases() : [];
+    for (const { name } of dbs) {
+      // no version: an existing database opens as it is, without an upgrade
+      const db = await new Promise((ok, no) => { const r = indexedDB.open(name); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); r.onblocked = () => no(new Error('blocked')); });
+      const d = { name, version: db.version, stores: [] };
+      for (const sn of db.objectStoreNames) {
+        const st = db.transaction(sn).objectStore(sn);
+        const s = { name: sn, keyPath: st.keyPath, autoIncrement: st.autoIncrement,
+          indexes: [...st.indexNames].map(n => { const x = st.index(n); return { name: n, keyPath: x.keyPath, unique: x.unique, multiEntry: x.multiEntry }; }) };
+        s.values = await req(st.getAll());
+        if (st.keyPath === null) s.keys = await req(db.transaction(sn).objectStore(sn).getAllKeys());
+        d.stores.push(s);
+      }
+      db.close(); out.idb.push(d);
+    }
+    window.__mig = JSON.stringify(out);
+    const any = Object.keys(out.ls).length > 0 || out.idb.some(d => d.stores.some(s => s.values.length));
+    return { any, size: window.__mig.length };
+    """
+
+    /// Writes window.__mig into this origin without replacing anything already here.
+    private static let importJS = """
+    const m = JSON.parse(window.__mig); delete window.__mig;
+    let ls = 0, kept = 0, recs = 0;
+    for (const [k, v] of Object.entries(m.ls)) { if (localStorage.getItem(k) === null) { localStorage.setItem(k, v); ls++; } else kept++; }
+    for (const d of m.idb) {
+      const open = v => new Promise((ok, no) => {
+        const r = v ? indexedDB.open(d.name, v) : indexedDB.open(d.name);
+        r.onupgradeneeded = () => {
+          for (const s of d.stores) if (!r.result.objectStoreNames.contains(s.name)) {
+            const st = r.result.createObjectStore(s.name, { keyPath: s.keyPath, autoIncrement: s.autoIncrement });
+            for (const x of s.indexes) st.createIndex(x.name, x.keyPath, { unique: x.unique, multiEntry: x.multiEntry });
+          }
+        };
+        r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error);
+      });
+      let db; try { db = await open(d.version); } catch (e) { if (e?.name !== 'VersionError') throw e; db = await open(0); } // already newer here
+      for (const s of d.stores) {
+        if (!db.objectStoreNames.contains(s.name) || !s.values.length) continue;
+        await new Promise((ok, no) => {
+          const tx = db.transaction(s.name, 'readwrite'), st = tx.objectStore(s.name);
+          s.values.forEach((v, i) => {
+            const r = s.keys ? st.add(v, s.keys[i]) : st.add(v);
+            r.onsuccess = () => recs++;
+            r.onerror = e => { e.preventDefault(); e.stopPropagation(); }; // already here: keep it
+          });
+          tx.oncomplete = ok; tx.onabort = () => no(tx.error || new Error('aborted'));
+        });
+      }
+      db.close();
+    }
+    return `${ls} settings (${kept} kept), ${recs} records`;
+    """
+
+    #if DEBUG
+    /// Self-test only (`-FeedMeSeedHA YES`): put made-up data in the old origin, as the HA-loaded app left it.
+    private func seedForTest() async throws {
+        try await loadOld()
+        let js = """
+        const feed = { id: 'mig-feed', url: 'https://example.invalid/feed.xml', title: 'Migrated feed', lastFetched: Date.now() };
+        localStorage.setItem('feedme.feeds', JSON.stringify([feed]));
+        localStorage.setItem('feedme.settings', JSON.stringify({ fontSize: 23, theme: 'dark' }));
+        localStorage.setItem('feedme.ha', JSON.stringify({ access_token: 'a', refresh_token: 'r', hassUrl: 'https://homeassistant.local' }));
+        const db = await new Promise((ok, no) => { const r = indexedDB.open('feedme', 1); r.onupgradeneeded = () => r.result.createObjectStore('articles', { keyPath: 'id' }); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+        const now = Date.now(), big = '<p>' + 'Cached article text. '.repeat(200000) + '</p>'; // ~4 MB
+        await new Promise((ok, no) => {
+          const tx = db.transaction('articles', 'readwrite'), st = tx.objectStore('articles');
+          for (let i = 0; i < 300; i++) st.put({ id: 'mig-' + i, feedId: 'mig-feed', title: 'Migrated ' + i, date: now - i * 36e5, lastSeen: now, read: i % 2 === 0, html: '<p>Item ' + i + '</p>' });
+          st.put({ id: 'mig-big', feedId: 'mig-feed', title: 'Big cached article', date: now, lastSeen: now, html: '<p>teaser</p>', full: big, offline: true, starred: true });
+          tx.oncomplete = ok; tx.onabort = () => no(tx.error);
+        });
+        db.close();
+        return 1;
+        """
+        _ = try await web.callAsyncJavaScript(js, contentWorld: .page)
+        NSLog("SELFTEST seeded old origin")
+    }
+
+    /// Self-test only: what the old origin still holds (the copy must leave it untouched).
+    func oldCounts() async throws -> String {
+        defer { web.removeFromSuperview() }
+        try await loadOld()
+        let js = """
+        const names = (await indexedDB.databases()).map(d => d.name);
+        let articles = null;
+        if (names.includes('feedme')) {
+          const db = await new Promise((ok, no) => { const r = indexedDB.open('feedme'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+          articles = await new Promise(ok => { const q = db.transaction('articles').objectStore('articles').count(); q.onsuccess = () => ok(q.result); });
+          db.close();
+        }
+        return JSON.stringify({ keys: localStorage.length, feeds: JSON.parse(localStorage.getItem('feedme.feeds') || '[]').length, dbs: names, articles });
+        """
+        return try await web.callAsyncJavaScript(js, contentWorld: .page) as? String ?? "null"
+    }
+    #endif
+}

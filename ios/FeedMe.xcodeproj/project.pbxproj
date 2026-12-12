@@ -55,6 +55,7 @@
 				FE0000000000000000000007 /* Sources */,
 				FE0000000000000000000003 /* Frameworks */,
 				FE0000000000000000000008 /* Resources */,
+				FE0000000000000000000010 /* Bundle web page */,
 			);
 			buildRules = (
 			);
@@ -111,6 +112,42 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		FE0000000000000000000010 /* Bundle web page */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+				"$(SRCROOT)/../index.html",
+				"$(SRCROOT)/../manifest.webmanifest",
+				"$(SRCROOT)/../icon.svg",
+				"$(SRCROOT)/../icon-180.png",
+				"$(SRCROOT)/../icon-192.png",
+				"$(SRCROOT)/../icon-512.png",
+				"$(SRCROOT)/../icon-maskable-512.png",
+				"$(SRCROOT)/scripts/bundle-web.sh",
+			);
+			name = "Bundle web page";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/web/index.html",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/web/manifest.webmanifest",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/web/icon.svg",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/web/icon-180.png",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/web/icon-192.png",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/web/icon-512.png",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/web/icon-maskable-512.png",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/bash;
+			shellScript = "\"$SRCROOT/scripts/bundle-web.sh\"\n";
+		};
+/* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		FE0000000000000000000007 /* Sources */ = {

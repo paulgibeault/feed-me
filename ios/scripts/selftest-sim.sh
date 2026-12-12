@@ -1,6 +1,7 @@
 #!/bin/bash
 # Build the app for the simulator, serve this checkout's index.html with serve.py, and run the native-audio
-# self-test (FeedMe/SelfTest.swift). Prints the SELFTEST lines; exits non-zero if the run doesn't finish.
+# self-test (FeedMe/SelfTest.swift) on it; then check the bundled page: storage across relaunches and the one-time
+# move of data from the HA origin. Prints the SELFTEST lines; exits non-zero if a run doesn't finish or a check fails.
 # Usage: ios/scripts/selftest-sim.sh ["iPhone 16 Pro"]
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -43,3 +44,40 @@ kill $L 2>/dev/null || true
 grep -o "SELFTEST.*" "$WORK/console.log" || { echo "no SELFTEST output; see $WORK/console.log"; exit 1; }
 grep -q "SELFTEST done" "$WORK/console.log" || { echo "self-test did not finish"; exit 1; }
 echo "screenshot: $WORK/screen.png"
+
+# The bundled page (feedme-app://app/, no -FeedMeURL): a new install, then one moving data over from the HA origin.
+# Each phase is a separate launch, so localStorage and IndexedDB must survive the app quitting.
+phase() { # phase <name> [launch args…]
+  local p=$1; shift
+  xcrun simctl launch --console-pty --terminate-running-process "$SIM" dev.garage.feedme -FeedMeBundleTest "$p" -FeedMeSelfTestImage "http://127.0.0.1:$MEDIA_PORT/pic.png" "$@" > "$WORK/bundle-$p.log" 2>&1 &
+  local l=$!
+  for _ in $(seq 1 60); do grep -q "SELFTEST bundle-done" "$WORK/bundle-$p.log" && break; sleep 1; done
+  kill $l 2>/dev/null || true; xcrun simctl terminate "$SIM" dev.garage.feedme 2>/dev/null || true
+  grep -o "SELFTEST bundle.*\|FeedMe migration.*" "$WORK/bundle-$p.log" | tee -a "$WORK/bundle.log" || true
+}
+fresh_install() { xcrun simctl uninstall "$SIM" dev.garage.feedme; xcrun simctl install "$SIM" "$WORK/dd/Build/Products/Debug-iphonesimulator/FeedMe.app"; }
+: > "$WORK/bundle.log"
+fresh_install; phase fresh; phase relaunch
+fresh_install; phase migrated -FeedMeSeedHA YES; phase migrated2
+python3 - "$WORK/bundle.log" <<'PY'
+import json, re, sys
+log = open(sys.argv[1]).read(); r = {}; bad = []
+for m in re.finditer(r'SELFTEST bundle (\{.*\}) migration=(.*)', log):
+    j = json.loads(m.group(1)); j['migration'] = m.group(2); r[j['phase']] = j
+old = [json.loads(x) for x in re.findall(r'SELFTEST bundle-old-origin (\{.*\})', log)]
+def check(ok, what):
+    if not ok: bad.append(what)
+for p in ('fresh', 'relaunch', 'migrated', 'migrated2'):
+    j = r.get(p); check(j, p + ' ran')
+    if j: check(j['href'] == 'feedme-app://app/index.html' and j['ready'] and not j['sw'], p + ': bundled page booted')
+f, rl, m, m2 = (r.get(p, {}) for p in ('fresh', 'relaunch', 'migrated', 'migrated2'))
+check(f.get('migration') == 'nothing' and f.get('offerOld') == '1' and f.get('feeds', 0) > 1, 'fresh: starter feeds, offer pending')
+check(rl.get('lsMarker') == f.get('wrote') and rl.get('idbMarker') == f.get('wrote'), 'relaunch: localStorage and IndexedDB kept')
+check(m.get('firstFeed') == 'Migrated feed' and m.get('fontSize') == 23 and m.get('migArticles') == 301 and m.get('migRead') == 150
+      and m.get('bigKB', 0) > 4000 and m.get('bigStarred') and m.get('ha') and m.get('offerOld') is None
+      and str(m.get('migration', '')).startswith('copied'), 'migrated: feeds, settings, read state, cache, HA tokens moved')
+check(m2.get('lsMarker') == m.get('wrote') and m2.get('idbMarker') == m.get('wrote') and m2.get('migArticles') == 301, 'migrated2: kept, not copied again')
+check(len(old) == 2 and all(o.get('articles') == 301 and o.get('feeds') == 1 for o in old), 'old origin untouched')
+print('bundle checks: ' + ('all passed' if not bad else 'FAILED: ' + '; '.join(bad)))
+sys.exit(1 if bad else 0)
+PY

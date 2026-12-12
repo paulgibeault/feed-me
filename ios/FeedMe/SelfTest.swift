@@ -143,6 +143,44 @@ enum SelfTest {
         }
     }
 
+    /// The bundled page (`-FeedMeBundleTest <phase>`, see selftest-sim.sh): where it runs, what it found (data moved
+    /// over from the HA origin, the first-launch offer), and markers that must survive a relaunch.
+    static func bundleCheck(_ web: WKWebView) {
+        guard let phase = UserDefaults.standard.string(forKey: "FeedMeBundleTest") else { return }
+        Task {
+            let js = """
+            for (let i = 0; i < 100 && !S.ready; i++) await new Promise(r => setTimeout(r, 100));
+            const req = r => new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+            const kv = await new Promise((ok, no) => { const r = indexedDB.open('selftest', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+            const mig = [...S.articles.values()].filter(a => a.id.startsWith('mig-'));
+            const out = { phase, href: location.href, origin: location.origin, secure: isSecureContext, ready: !!S.ready,
+              version: document.querySelector('meta[name=feedme-version]').content, sw: !!navigator.serviceWorker?.controller,
+              feeds: S.feeds.length, firstFeed: S.feeds[0]?.title, articles: S.articles.size, fontSize: S.settings.fontSize, theme: S.settings.theme,
+              ha: localStorage.getItem('feedme.ha'), migArticles: mig.length, migRead: mig.filter(a => a.read).length,
+              bigKB: Math.round((S.articles.get('mig-big')?.full || '').length / 1024), bigStarred: !!S.articles.get('mig-big')?.starred,
+              offerOld: localStorage.getItem('feedme.offerOld'), lsMarker: localStorage.getItem('selftest.marker'),
+              idbMarker: (await req(kv.transaction('kv').objectStore('kv').get('marker'))) || null };
+            // an http picture (many feeds still use them) from this https-like origin
+            if (img) out.httpImage = await new Promise(ok => { const i = new Image(); i.onload = () => ok(i.naturalWidth); i.onerror = () => ok('blocked'); i.src = img + '?' + Date.now(); });
+            if (phase === 'fresh' || phase === 'migrated') {
+              const stamp = phase + ' ' + Date.now();
+              localStorage.setItem('selftest.marker', stamp);
+              await new Promise(ok => { const tx = kv.transaction('kv', 'readwrite'); tx.objectStore('kv').put(stamp, 'marker'); tx.oncomplete = ok; });
+              out.wrote = stamp;
+            }
+            kv.close();
+            return JSON.stringify(out);
+            """
+            let out = (try? await web.callAsyncJavaScript(js, arguments: ["phase": phase, "img": UserDefaults.standard.string(forKey: "FeedMeSelfTestImage") ?? ""], contentWorld: .page)) as? String ?? "null"
+            NSLog("SELFTEST bundle %@ migration=%@", out, UserDefaults.standard.string(forKey: Migration.doneKey) ?? "nil")
+            if phase.hasPrefix("migrated") {
+                NSLog("SELFTEST bundle-old-origin %@", (try? await Migration(in: web).oldCounts()) ?? "failed")
+            }
+            try? await Task.sleep(for: .seconds(3)) // let WebKit write localStorage to disk before the script quits the app
+            NSLog("SELFTEST bundle-done")
+        }
+    }
+
     // (the async evaluateJavaScript traps on a script whose value is undefined, so every script ends in a value)
     private static func log(_ web: WKWebView, _ step: String) async {
         let js = """
