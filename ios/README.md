@@ -99,7 +99,9 @@ the article's title, Close player, then the list item or the Play button that op
 the web app uses a live region, `#announce`). A card's swipe actions (read, star) are the reader's own buttons. A
 checkbox covers its whole row, so the row is one control named by its label's texts joined with commas ("News, NPR
 News, BBC News, Al Jazeera"); its box and tick are drawn by the page (positioned, not a grid, which iOS 17 lays out
-differently). A settings row's choices and lists are labelled by the row's own text (`aria-labelledby`). On the web,
+differently). A settings row's choices and lists are labelled by the row's own text (`aria-labelledby`). Nothing needs a gesture: a long-press on a folder (its menu: Rename folder…, Mark folder as read) has buttons for the same
+in Feeds → Folders and in View options while the folder is open, and the rename dialog opens with the focus in its
+name field and gives it back to the folder's row (under its new name) when it closes. On the web,
 a list row takes Enter or Space only when it isn't the open article, so after a click Space still pages the article
 and Enter opens the original, and the keyboard's focus follows j / k.
 
@@ -107,7 +109,7 @@ and Enter opens the original, and the keyboard's focus follows j / k.
 Dark), `--faint` is for icons only (3:1), and `--on-accent` is the text on an accent fill (white, dark in Dark).
 
 **Audits.** `scripts/uitest-sim.sh` runs `FeedMeUITests`: a fresh install with fixture feeds served from the Mac (no
-internet), through the first-launch picker, add, list, article, podcast episode, player and settings, with Xcode's
+internet), through the first-launch picker, add, list, article, podcast episode, player, settings, Feeds and renaming a folder, with Xcode's
 `performAccessibilityAudit()` on each, at the default text size and the largest accessibility size, on iOS 17 and
 iOS 18 (`ios/scripts/uitest-sim.sh "iPhone 15 Pro"`, `"iPhone 16 Pro"`; a name or a simulator id). It excuses one
 kind of issue (`ignored(_:)`): "hit area too small" on plain text, which WebKit reports as pressable; every other

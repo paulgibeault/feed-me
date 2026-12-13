@@ -314,6 +314,7 @@ START IN SECONDS
 • Pick a few topics on first launch, or paste any site, newsletter or podcast link and Feed Me finds its feed.
 • In Safari or any other app, Share → Feed Me follows the site you're looking at.
 • Bring your subscriptions from another reader with an OPML file.
+• Keep feeds in folders, and rename or merge a whole folder in one step.
 
 READ
 • New stories arrive as cards, grouped by day.

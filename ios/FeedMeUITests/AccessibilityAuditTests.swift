@@ -1,10 +1,10 @@
 import XCTest
 
 /// Walks a fresh install through the screens App Review sees (first-launch picker, add, list, article, podcast
-/// episode, player, settings) with local fixture feeds, so nothing depends on the internet, and runs Xcode's
-/// accessibility audit (`performAccessibilityAudit`, iOS 17) on each. Driven by `scripts/uitest-sim.sh`, which serves
-/// the fixtures and passes their address as `FEEDME_FIXTURES` (TEST_RUNNER_FEEDME_FIXTURES), the text size as
-/// `FEEDME_CONTENT_SIZE` and a folder for screenshots as `FEEDME_SHOTS`.
+/// episode, player, settings, the Feeds manager and renaming a folder) with local fixture feeds, so nothing depends on
+/// the internet, and runs Xcode's accessibility audit (`performAccessibilityAudit`, iOS 17) on each. Driven by
+/// `scripts/uitest-sim.sh`, which serves the fixtures and passes their address as `FEEDME_FIXTURES`
+/// (TEST_RUNNER_FEEDME_FIXTURES), the text size as `FEEDME_CONTENT_SIZE` and a folder for screenshots as `FEEDME_SHOTS`.
 ///
 /// Every issue the audit finds is logged (`UITEST audit …`). Issues are failures unless `ignored(_:)` explains why
 /// they don't apply.
@@ -77,6 +77,43 @@ final class AccessibilityAuditTests: XCTestCase {
         tap(web.buttons["Settings"])
         XCTAssertTrue(web.staticTexts["Theme"].waitForExistence(timeout: 10), "settings")
         try audit("settings")
+
+        // folders: the podcast goes in a folder in Feeds (Return there is Done, and the keyboard goes), then the Feeds
+        // manager's Folders list (with its one-time tip) and the rename dialog, the way there that needs no long-press
+        tap(web.buttons["Close"])
+        if !web.buttons["Feeds"].waitForExistence(timeout: 3) || !web.buttons["Feeds"].isHittable { tap(web.buttons["Show feeds"]) }
+        tap(web.buttons["Feeds"])
+        let folder = web.textFields["Folder for Fixture Podcast"]
+        tap(folder)
+        folder.typeText("Shows\n")
+        let rename = web.buttons["Rename folder Shows"]
+        XCTAssertTrue(rename.waitForExistence(timeout: 10), "the Feeds manager lists the Shows folder")
+        XCTAssertTrue(web.buttons["Dismiss tip"].exists, "the one-time tip about long-pressing a folder")
+        try audit("feeds")
+        tap(web.buttons["Dismiss tip"]) // (at the largest text size the tip fills the screen)
+        tap(rename)
+        XCTAssertTrue(web.textFields["Folder name"].waitForExistence(timeout: 10), "the rename dialog")
+        try audit("rename")
+        // Return with the name unchanged closes the rename dialog (its buttons can be under the keyboard)
+        web.textFields["Folder name"].typeText("\n")
+        XCTAssertTrue(wait(5) { !web.textFields["Folder name"].exists }, "the rename dialog closes")
+        tap(web.buttons["Close"]) // Feeds
+
+        // the long-press on a folder in the feed list opens its menu (iOS WebKit doesn't cancel the hold), and a tap
+        // afterwards still opens the folder
+        let menu = web.buttons["Show feeds"] // there and not inert only while the feed list is closed
+        if menu.waitForExistence(timeout: 2) && menu.isHittable { tap(menu) }
+        let shows = web.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Shows folder'")).firstMatch
+        XCTAssertTrue(shows.waitForExistence(timeout: 10), "the Shows folder in the feed list, read as a folder")
+        for _ in 0..<12 where !shows.isHittable { app.swipeUp(velocity: .slow) }
+        shows.press(forDuration: 1.0)
+        XCTAssertTrue(web.buttons["Rename folder…"].waitForExistence(timeout: 5), "a long-press opens the folder's menu")
+        XCTAssertTrue(web.buttons["Mark folder as read"].exists, "the menu's other item")
+        try audit("folder-menu")
+        tap(web.buttons["Close"])
+        RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+        tap(shows)
+        XCTAssertTrue(wait(5) { web.buttons["Show feeds"].isHittable && !web.buttons["Rename folder…"].exists }, "a tap after the long-press opens the folder (the feed list closes)")
 
         print("UITEST done \(found.count) issue(s) ignored: \(found.joined(separator: " | "))")
     }
