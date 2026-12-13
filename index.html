@@ -420,6 +420,8 @@ kbd{font-family:var(--mono);font-size:calc(11.5px + var(--fa));background:var(--
 /* dialogs */
 dialog{border:1px solid var(--border);border-radius:16px;background:var(--bg);color:var(--text);padding:0;width:min(560px,calc(100vw - 24px));max-height:calc(100dvh - 40px);box-shadow:var(--shadow)}
 dialog::backdrop{background:rgba(10,8,5,.35);backdrop-filter:blur(2px)}
+/* app: blur what's behind a sheet enough that it can't be read; it is inert there, and iOS 17's accessibility audit
+   counts readable text VoiceOver can't reach as "potentially inaccessible" */
 .app dialog::backdrop{background:rgba(10,8,5,.4);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
 dialog.wide{width:min(820px,calc(100vw - 24px))}
 .dh{display:flex;align-items:center;padding:16px 16px 8px 22px;position:sticky;top:0;background:var(--bg);z-index:1}
@@ -2990,7 +2992,7 @@ function tidyLead(root, title) {
     const attrs = `${el.className} ${el.id} ${el.getAttribute('data-testid') || ''} ${el.getAttribute('data-component') || ''} ${el.getAttribute('itemprop') || ''}`;
     const marked = n <= 16 && META.test(attrs);
     const says = n <= 16 && !PROSE.test(el.tagName) && !el.closest('p,h1,h2,h3,h4,h5,h6,blockquote')
-      && (el.tagName === 'TIME' || !!el.querySelector('time') || SAYS.test(text) || (t0.length > 12 && text.startsWith(t0) || text.includes(' ' + t0)));
+      && (el.tagName === 'TIME' || !!el.querySelector('time') || SAYS.test(text) || (t0.length > 12 && (text.startsWith(t0) || text.includes(' ' + t0))));
     const prev = el.previousElementSibling;
     const repeat = n >= 4 && BLOCK.test(el.tagName) && prev && BLOCK.test(prev.tagName) && norm(prev.textContent) === text;
     const empty = !n && !PROSE.test(el.tagName) && !el.children.length;
