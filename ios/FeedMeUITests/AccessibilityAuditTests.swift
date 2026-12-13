@@ -53,11 +53,6 @@ final class AccessibilityAuditTests: XCTestCase {
         // a podcast: the episode and the player
         tap(web.buttons["Show feeds"])
         tap(web.buttons["Add"])
-        // in a folder, for the Feeds manager's Folders list and the rename dialog further down (the folder first: at
-        // the largest text size, once the keyboard is up, the folder field is under it)
-        let folder = web.textFields["Folder"]
-        tap(folder)
-        folder.typeText("Shows")
         subscribe(web, "\(fixtures)/podcast.xml")
         let episode = web.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Episode one'")).firstMatch
         XCTAssertTrue(episode.waitForExistence(timeout: 30), "the fixture podcast's episodes")
@@ -83,11 +78,14 @@ final class AccessibilityAuditTests: XCTestCase {
         XCTAssertTrue(web.staticTexts["Theme"].waitForExistence(timeout: 10), "settings")
         try audit("settings")
 
-        // folders: the Feeds manager's Folders list (with its one-time tip) and the rename dialog, the way there that
-        // needs no long-press
+        // folders: the podcast goes in a folder in Feeds (Return there is Done, and the keyboard goes), then the Feeds
+        // manager's Folders list (with its one-time tip) and the rename dialog, the way there that needs no long-press
         tap(web.buttons["Close"])
         if !web.buttons["Feeds"].waitForExistence(timeout: 3) || !web.buttons["Feeds"].isHittable { tap(web.buttons["Show feeds"]) }
         tap(web.buttons["Feeds"])
+        let folder = web.textFields["Folder for Fixture Podcast"]
+        tap(folder)
+        folder.typeText("Shows\n")
         let rename = web.buttons["Rename folder Shows"]
         XCTAssertTrue(rename.waitForExistence(timeout: 10), "the Feeds manager lists the Shows folder")
         XCTAssertTrue(web.buttons["Dismiss tip"].exists, "the one-time tip about long-pressing a folder")
@@ -96,6 +94,26 @@ final class AccessibilityAuditTests: XCTestCase {
         tap(rename)
         XCTAssertTrue(web.textFields["Folder name"].waitForExistence(timeout: 10), "the rename dialog")
         try audit("rename")
+        // Return with the name unchanged closes the rename dialog (its buttons can be under the keyboard)
+        web.textFields["Folder name"].typeText("\n")
+        XCTAssertTrue(wait(5) { !web.textFields["Folder name"].exists }, "the rename dialog closes")
+        tap(web.buttons["Close"]) // Feeds
+
+        // the long-press on a folder in the feed list opens its menu (iOS WebKit doesn't cancel the hold), and a tap
+        // afterwards still opens the folder
+        let menu = web.buttons["Show feeds"] // there and not inert only while the feed list is closed
+        if menu.waitForExistence(timeout: 2) && menu.isHittable { tap(menu) }
+        let shows = web.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Shows folder'")).firstMatch
+        XCTAssertTrue(shows.waitForExistence(timeout: 10), "the Shows folder in the feed list, read as a folder")
+        for _ in 0..<12 where !shows.isHittable { app.swipeUp(velocity: .slow) }
+        shows.press(forDuration: 1.0)
+        XCTAssertTrue(web.buttons["Rename folder…"].waitForExistence(timeout: 5), "a long-press opens the folder's menu")
+        XCTAssertTrue(web.buttons["Mark folder as read"].exists, "the menu's other item")
+        shot("folder-menu")
+        tap(web.buttons["Close"])
+        RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+        tap(shows)
+        XCTAssertTrue(wait(5) { web.buttons["Show feeds"].isHittable && !web.buttons["Rename folder…"].exists }, "a tap after the long-press opens the folder (the feed list closes)")
 
         print("UITEST done \(found.count) issue(s) ignored: \(found.joined(separator: " | "))")
     }
@@ -104,10 +122,8 @@ final class AccessibilityAuditTests: XCTestCase {
 
     private func tap(_ e: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertTrue(e.waitForExistence(timeout: 15), "waiting for \(e)", file: file, line: line)
-        // at large text sizes a button can be further down a sheet (or, with the keyboard up, further up): scroll to it
-        for _ in 0..<12 where !e.isHittable {
-            if e.frame.maxY < app.frame.minY + 60 { app.swipeDown(velocity: .slow) } else { app.swipeUp(velocity: .slow) }
-        }
+        // at large text sizes a button can be further down a sheet: scroll to it
+        for _ in 0..<12 where !e.isHittable { app.swipeUp(velocity: .slow) }
         if !e.isHittable { e.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() } else { e.tap() }
     }
 

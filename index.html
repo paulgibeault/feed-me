@@ -510,6 +510,7 @@ dialog.fmenu.at{position:fixed;margin:0;right:auto;bottom:auto}
 .mitem:hover,.mitem:focus-visible{background:var(--bg3)}
 .mitem .ic{color:var(--muted);flex:none}
 #rn-note.warn{color:var(--text)}
+#rn-name::-webkit-list-button,#rn-name::-webkit-calendar-picker-indicator{display:none!important;opacity:0}
 #nav .nav-item.folder,#chips .chip[data-view=folder]{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
 .keys{display:grid;grid-template-columns:auto 1fr;gap:9px 18px;font-size:calc(14px + var(--fa));align-items:center}
 
@@ -780,14 +781,14 @@ body.dragging #drop{display:grid}
 </dialog>
 
 <dialog id="dlg-rename">
-  <form method="dialog" id="rn-form">
+  <form method="dialog" id="rn-form" novalidate>
     <div class="dh"><h2 id="rn-title">Rename folder</h2><button type="button" class="iconbtn" data-close data-ic="x" aria-label="Close"></button></div>
     <div class="db">
       <div class="field">
         <label for="rn-name">Folder name</label>
-        <input class="input" id="rn-name" list="rn-names" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="done" aria-describedby="rn-note" required>
+        <input class="input" id="rn-name" list="rn-names" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="done" aria-describedby="rn-note">
         <datalist id="rn-names"></datalist>
-        <span class="hint" id="rn-note" aria-live="polite"></span>
+        <span class="hint" id="rn-note"></span>
       </div>
       <div class="row2" style="justify-content:flex-end;margin-top:8px">
         <button type="button" class="btn" data-close>Cancel</button>
@@ -2671,7 +2672,7 @@ function renderNav() {
     if (!folder) { h += feeds.map(f => feedRow(f, true)).join(''); continue; }
     const open = !S.settings.collapsed[folder];
     const n = feeds.reduce((s, f) => s + (c.byFeed.get(f.id) || 0), 0);
-    h += `<div class="navf${open ? ' open' : ''}"><button class="chevbtn" data-toggle="${esc(folder)}" aria-expanded="${open}" aria-label="Feeds in ${esc(folder)}"><span class="chev">${ic('chev')}</span></button><button class="nav-item folder${act('folder', folder)}" data-view="folder" data-name="${esc(folder)}"><span class="name">${esc(folder)}</span>${num(n)}</button></div>`;
+    h += `<div class="navf${open ? ' open' : ''}"><button class="chevbtn" data-toggle="${esc(folder)}" aria-expanded="${open}" aria-label="Feeds in ${esc(folder)}"><span class="chev">${ic('chev')}</span></button><button class="nav-item folder${act('folder', folder)}" data-view="folder" data-name="${esc(folder)}"><span class="name">${esc(folder)}</span>${srText(' folder')}${num(n)}</button></div>`;
     if (open) h += feeds.map(f => feedRow(f)).join('');
   }
   patchHTML($('#nav'), h);
@@ -2685,7 +2686,7 @@ function renderNav() {
     + chip(ic('star') + 'Starred', 'data-view="starred"', c.starred, v.type === 'starred')
     + (c.hasVideo ? chip(ic('play') + 'Videos', 'data-view="video"', c.video, v.type === 'video') : '')
     + (c.hasAudio ? chip(ic('headphones') + 'Podcasts', 'data-view="audio"', c.audio, v.type === 'audio') : '');
-  for (const [folder, feeds] of groupFeeds()) if (folder) ch += chip(esc(folder), `data-view="folder" data-name="${esc(folder)}"`, feeds.reduce((s, f) => s + (c.byFeed.get(f.id) || 0), 0), v.type === 'folder' && v.name === folder);
+  for (const [folder, feeds] of groupFeeds()) if (folder) ch += chip(esc(folder) + srText(' folder'), `data-view="folder" data-name="${esc(folder)}"`, feeds.reduce((s, f) => s + (c.byFeed.get(f.id) || 0), 0), v.type === 'folder' && v.name === folder);
   if (v.type === 'feed' && v.id !== HOME.id) { const f = S.feedMap.get(v.id); ch += chip(favicon(f) + esc(f?.title || 'Feed'), `data-view="feed" data-id="${v.id}"`, c.byFeed.get(v.id), true); }
   patchHTML($('#chips'), ch);
   $('#view-title').textContent = viewTitle();
@@ -3262,7 +3263,7 @@ function renderManage() {
   const rows = S.feeds.map(f => `<tr data-id="${f.id}">
     <td style="width:24px">${favicon(f)}</td>
     <td><input class="input" data-k="title" value="${esc(f.title)}" aria-label="Name"><div class="url ${f.error ? 'bad' : ''}">${esc(f.url)}${f.error ? ' — ' + esc(f.error) : f.lastFetched ? ' — updated ' + ago(f.lastFetched) + (f.via && f.via !== 'direct' && f.via !== 'app' ? ' via ' + esc(host(f.via)) : '') : ''}</div></td>
-    <td style="width:170px"><input class="input" data-k="folder" list="folders" value="${esc(f.folder || '')}" placeholder="No folder" aria-label="Folder"></td>
+    <td style="width:170px"><input class="input" data-k="folder" list="folders" value="${esc(f.folder || '')}" placeholder="No folder" aria-label="Folder for ${esc(f.title)}"></td>
     <td style="width:80px;white-space:nowrap"><button class="iconbtn" data-act="mrefresh" title="Refresh this feed" aria-label="Refresh ${esc(f.title)}">${ic('refresh')}</button><button class="iconbtn" data-act="mdel" title="Unsubscribe" aria-label="Unsubscribe from ${esc(f.title)}">${ic('trash')}</button></td>
   </tr>`).join('');
   $('#manage-rows').innerHTML = rows || '<tr><td class="hint">No subscriptions yet.</td></tr>';
@@ -3270,6 +3271,23 @@ function renderManage() {
 }
 
 /* ---------- folders: rename and merge ---------- */
+// After a sync: a folder that's gone because all its feeds now share another folder (renamed or merged on another
+// device) hands its folded state to that folder (if new here) and, if it's open, the view, keeping the list's place.
+function followFolders(before) {
+  const c = S.settings.collapsed, now = new Set(S.feeds.map(f => f.folder).filter(Boolean)); let moved = false;
+  for (const [old, ids] of before) {
+    if (now.has(old)) continue;
+    const to = new Set(ids.map(id => S.feedMap.get(id)?.folder).filter(f => f !== undefined));
+    if (to.size !== 1) continue;
+    const name = [...to][0]; if (!name) continue;
+    if (!before.has(name)) { if (c[old]) c[name] = true; else delete c[name]; }
+    delete c[old];
+    if (S.collapsedGroups.delete('o:' + old) && !before.has(name)) S.collapsedGroups.add('o:' + name);
+    if (S.view.type === 'folder' && S.view.name === old) S.view = { type: 'folder', name };
+    moved = true;
+  }
+  if (moved) { saveSettings(); savePlace(); }
+}
 // Renaming a folder moves every feed in it. A name another folder already has (in any case) merges the two, under
 // that folder's spelling. A folder can't be renamed to nothing: feeds leave a folder one at a time, in the Feeds
 // manager. Each feed moved is dated, so the rename follows the person to their other devices and wins there.
@@ -3280,8 +3298,9 @@ const folderLike = (name, except) => folderNames().find(n => n !== except && n.t
 const nFeeds = n => `${n} feed${n === 1 ? '' : 's'}`;
 const quoted = n => `‘${n}’`;
 function setFolder(ids, from, to) {
-  const now = Date.now();
-  for (const f of S.feeds) if (ids.has(f.id) && (f.folder || '') === from) { f.folder = to; f.at = now; }
+  const now = Date.now(); let n = 0;
+  for (const f of S.feeds) if (ids.has(f.id) && (f.folder || '') === from) { f.folder = to; f.at = f.fat = now; n++; }
+  return n;
 }
 function folderChanged() {
   saveSettings(); saveFeeds(); syncSoon(); renderNav(); renderList(); savePlace();
@@ -3303,7 +3322,7 @@ function renameFolder(from, typed) {
   folderChanged();
   haptic('success');
   toast(into ? `Merged ${from} into ${to}` : `Renamed ${from} to ${to}`, 'Undo', () => {
-    setFolder(ids, to, from);
+    if (!setFolder(ids, to, from)) return; // moved elsewhere meanwhile: nothing to undo
     const k = S.settings.collapsed;
     if (was.from) k[from] = true; else delete k[from];
     if (into && was.to) k[to] = true; else delete k[to];
@@ -3374,7 +3393,9 @@ function folderPress(root) {
     folderMenu(b.dataset.name, b, e.clientX || e.clientY ? { x: e.clientX, y: e.clientY } : { x: r.left + 24, y: r.bottom });
   });
 }
-// (on the folder under the finger, or on the menu's backdrop, which would close it)
+// (on the folder under the finger, or on the menu's backdrop, which would close it); a new press starts afresh, so a
+// long-press that no click followed can't swallow the next tap
+document.addEventListener('pointerdown', () => { pressed = 0; }, true);
 document.addEventListener('click', e => { if (pressed && Date.now() - pressed < 400) { e.preventDefault(); e.stopImmediatePropagation(); } pressed = 0; }, true);
 
 // the rename dialog: the name, what will happen (renamed, or merged into a folder of that name), Undo in the toast
@@ -3388,7 +3409,8 @@ function openRename(name, back) {
   $('#rn-name').value = name;
   renameNote();
   $('#dlg-rename').showModal();
-  $('#rn-name').focus(); $('#rn-name').select();
+  const i = $('#rn-name'); i.focus();
+  if (touchy()) i.setSelectionRange(i.value.length, i.value.length); else i.select();
 }
 function renameNote() {
   const name = cleanName($('#rn-name').value), into = name && folderLike(name, rnFrom);
@@ -3396,7 +3418,9 @@ function renameNote() {
   const inIt = n === 1 ? `The feed in ${quoted(rnFrom)}` : `The ${n} feeds in ${quoted(rnFrom)}`;
   note.classList.toggle('warn', !!into);
   $('#rn-name').removeAttribute('aria-invalid');
-  go.textContent = into ? `Merge into ${quoted(into)}` : 'Rename';
+  const label = into ? `Merge into ${quoted(into)}` : 'Rename';
+  if (go.textContent !== label && $('#dlg-rename').open) announce(into ? `${label}. ${quoted(into)} already exists` : label);
+  go.textContent = label;
   if (!name) note.textContent = 'A folder needs a name. To take a feed out of its folder, clear its folder in Feeds.';
   else if (name === rnFrom) note.textContent = `${quoted(rnFrom)} has ${nFeeds(n)}.`;
   else if (into) {
@@ -3665,8 +3689,9 @@ function bind() {
   $('#manage-rows').addEventListener('change', e => {
     const tr = e.target.closest('tr'), f = S.feedMap.get(tr?.dataset.id); if (!f) return;
     f[e.target.dataset.k] = e.target.value.trim() || (e.target.dataset.k === 'title' ? host(f.url) : '');
-    saveFeeds(); renderNav(); renderList();
+    saveFeeds(); renderNav(); renderList(); renderFolders();
   });
+  $('#manage-rows').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229 && e.target.matches('input')) e.target.blur(); });
   $('#manage-rows').addEventListener('click', async e => {
     const b = e.target.closest('[data-act]'); if (!b) return;
     const tr = b.closest('tr'), f = S.feedMap.get(tr.dataset.id); if (!f) return;
@@ -3690,7 +3715,7 @@ function bind() {
   // Return renames. WebKit keeps the Return that closes the field's suggestions from submitting: if it didn't pick one
   // (the name is unchanged) and nothing was submitted, submit now
   $('#rn-name').addEventListener('keydown', e => {
-    if (e.key !== 'Enter' || e.isComposing) return;
+    if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return;
     const v = e.target.value, t = Date.now();
     setTimeout(() => { if ($('#dlg-rename').open && $('#rn-name').value === v && rnAt < t) $('#rn-form').requestSubmit($('#rn-go')); }, 60);
   });
@@ -4221,13 +4246,20 @@ async function homeAction(a, i) {
 
 // --- what follows the person ---
 const syncSig = f => JSON.stringify([f.url, f.title, f.folder || '', f.siteUrl || '']);
-const pubFeed = f => ({ id: f.id, url: f.url, title: f.title, folder: f.folder || '', siteUrl: f.siteUrl || '', at: f.at || 0 });
+const pubFeed = f => ({ id: f.id, url: f.url, title: f.title, folder: f.folder || '', siteUrl: f.siteUrl || '', at: f.at || 0, fat: folderAt(f) });
+// when a feed's folder last changed (a feed saved by an older version has only at)
+const folderAt = f => f.fat ?? f.at ?? 0;
 // Called by saveFeeds: dates whatever changed in a feed's name, folder or address, and removals.
 function trackFeeds() {
   const prev = AC.sig; AC.sig = new Map(S.feeds.map(f => [f.id, syncSig(f)]));
   if (!prev || AC.applying) return;
   const gone = lsGet('feedme.gone', {}), now = Date.now(); let changed = false;
-  for (const f of S.feeds) if (prev.get(f.id) !== AC.sig.get(f.id)) { f.at = now; delete gone[f.id]; changed = true; }
+  for (const f of S.feeds) {
+    const was = prev.get(f.id);
+    if (was === AC.sig.get(f.id)) { f.fat ??= f.at || 0; continue; }
+    f.at = now; delete gone[f.id]; changed = true;
+    if (!was || JSON.parse(was)[2] !== (f.folder || '')) f.fat = now; else f.fat ??= 0;
+  }
   for (const id of prev.keys()) if (!AC.sig.has(id)) { gone[id] = now; changed = true; }
   if (changed) { lsSet('feedme.gone', gone); syncSoon(); }
 }
@@ -4252,7 +4284,10 @@ function mergeSync(r) {
   const rf = new Map((Array.isArray(r.feeds) ? r.feeds : []).filter(f => f?.id && f.url).map(f => [f.id, f]));
   const lg = lsGet('feedme.gone', {}), rg = r.gone || {}, feeds = [], gone = {};
   for (const id of new Set([...lf.keys(), ...rf.keys(), ...Object.keys(lg), ...Object.keys(rg)])) {
-    const f = newer(lf.get(id), rf.get(id)), g = Math.max(lg[id] || 0, rg[id] || 0);
+    const l = lf.get(id), r2 = rf.get(id), g = Math.max(lg[id] || 0, rg[id] || 0);
+    let f = newer(l, r2);
+    // the folder from whichever side moved it last
+    if (l && r2) { const o = f === l ? r2 : l; if (folderAt(o) > folderAt(f)) f = { ...f, folder: o.folder || '', fat: folderAt(o) }; }
     if (f && (f.at || 0) >= g) feeds.push(f);
     else if (g && now - g < 180 * 864e5) gone[id] = g;
   }
@@ -4266,16 +4301,18 @@ function mergeSync(r) {
 }
 function applySync(v) {
   const want = new Map(v.feeds.map(f => [f.id, f])), added = [];
+  const before = new Map(); for (const f of S.feeds) if (f.folder) (before.get(f.folder) || before.set(f.folder, []).get(f.folder)).push(f.id);
   AC.applying = true;
   try {
     for (const f of [...S.feeds]) if (!want.has(f.id)) removeFeed(f.id);
     for (const w of v.feeds) {
       const f = S.feedMap.get(w.id);
-      if (f) Object.assign(f, { url: w.url, title: w.title, folder: w.folder || '', siteUrl: w.siteUrl || '', at: w.at || 0 });
-      else { const nf = { id: w.id, url: w.url, title: w.title, folder: w.folder || '', siteUrl: w.siteUrl || '', at: w.at || 0, error: '' }; S.feeds.push(nf); added.push(nf); }
+      if (f) Object.assign(f, { url: w.url, title: w.title, folder: w.folder || '', siteUrl: w.siteUrl || '', at: w.at || 0, fat: folderAt(w) });
+      else { const nf = { id: w.id, url: w.url, title: w.title, folder: w.folder || '', siteUrl: w.siteUrl || '', at: w.at || 0, fat: folderAt(w), error: '' }; S.feeds.push(nf); added.push(nf); }
     }
     saveFeeds();
   } finally { AC.applying = false; }
+  followFolders(before);
   lsSet('feedme.gone', v.gone);
   for (const [id, s] of Object.entries(v.stars)) {
     const a = S.articles.get(id);
