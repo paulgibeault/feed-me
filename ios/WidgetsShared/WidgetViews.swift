@@ -239,8 +239,9 @@ struct UnreadView: View {
                         VStack(alignment: .leading, spacing: 1) {
                             Text(h.title).font(.subheadline.weight(.medium)).foregroundStyle(.primary)
                                 .lineLimit(family == .systemMedium ? 1 : 2)
-                            Text(verbatim: "\(h.source) · \(h.date.formatted(.relative(presentation: .named, unitsStyle: .abbreviated)))")
+                            Text(verbatim: "\(h.source) · \(Self.ago(h.date))")
                                 .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                                .accessibilityLabel(Text(verbatim: "\(h.source), \(Self.ago(h.date, spoken: true))"))
                         }
                         .multilineTextAlignment(.leading)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -257,4 +258,16 @@ struct UnreadView: View {
     private var countText: String { entry.empty ? "–" : Self.count(entry.unread) }
 
     static func count(_ n: Int) -> String { n > 999 ? "999+" : "\(n)" }
+
+    /// How long ago, rounded down like the app's list ("7h" from 7 h 0 min to 7 h 59 min; the system's relative
+    /// format rounds to the nearest, so the widget said "8 hr. ago" where the list said "7h").
+    static func ago(_ d: Date, now: Date = .now, spoken: Bool = false) -> String {
+        let s = now.timeIntervalSince(d)
+        func n(_ v: Int, _ short: String, _ long: String) -> String { spoken ? "\(v) \(long)\(v == 1 ? "" : "s") ago" : "\(v)\(short) ago" }
+        if s < 60 { return spoken ? "just now" : "now" }
+        if s < 3600 { return n(Int(s / 60), "m", "minute") }
+        if s < 86400 { return n(Int(s / 3600), "h", "hour") }
+        if s < 604800 { return n(Int(s / 86400), "d", "day") }
+        return d.formatted(.dateTime.month(.abbreviated).day())
+    }
 }

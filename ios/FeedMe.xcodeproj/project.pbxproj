@@ -21,6 +21,13 @@
 			remoteGlobalIDString = 549DD4E2E8715CE164BD8168;
 			remoteInfo = FeedMeShare;
 		};
+		FE0000000000000000000026 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = FE0000000000000000000009 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = FE0000000000000000000006;
+			remoteInfo = FeedMe;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
@@ -28,6 +35,7 @@
 		B3412A197EC1D09CC6F4E355 /* FeedMeShare.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = FeedMeShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		FE0000000000000000000001 /* FeedMe.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = FeedMe.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		FE0000000000000000000010 /* Base.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Base.xcconfig; sourceTree = "<group>"; };
+		FE0000000000000000000020 /* FeedMeUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = FeedMeUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -56,6 +64,11 @@
 			path = Share;
 			sourceTree = "<group>";
 		};
+		FE0000000000000000000021 /* FeedMeUITests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = FeedMeUITests;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -80,6 +93,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		FE0000000000000000000022 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -91,6 +111,7 @@
 				780D10399DF9F2BCF8FDF2EC /* WidgetsShared */,
 				B1636B532E9E701CDBAD1EBF /* Widgets */,
 				DBF5B5ADA7C5CC410160D223 /* Share */,
+				FE0000000000000000000021 /* FeedMeUITests */,
 				FE0000000000000000000011 /* Config */,
 				FE0000000000000000000005 /* Products */,
 			);
@@ -110,6 +131,7 @@
 				FE0000000000000000000001 /* FeedMe.app */,
 				0B14F821D16767295443067D /* FeedMeWidgets.appex */,
 				B3412A197EC1D09CC6F4E355 /* FeedMeShare.appex */,
+				FE0000000000000000000020 /* FeedMeUITests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -186,6 +208,27 @@
 			productReference = FE0000000000000000000001 /* FeedMe.app */;
 			productType = "com.apple.product-type.application";
 		};
+		FE0000000000000000000025 /* FeedMeUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = FE0000000000000000000028 /* Build configuration list for PBXNativeTarget "FeedMeUITests" */;
+			buildPhases = (
+				FE0000000000000000000023 /* Sources */,
+				FE0000000000000000000022 /* Frameworks */,
+				FE0000000000000000000024 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				FE0000000000000000000027 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				FE0000000000000000000021 /* FeedMeUITests */,
+			);
+			name = FeedMeUITests;
+			productName = FeedMeUITests;
+			productReference = FE0000000000000000000020 /* FeedMeUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -204,6 +247,10 @@
 					};
 					549DD4E2E8715CE164BD8168 = {
 						CreatedOnToolsVersion = 27.2;
+					};
+					FE0000000000000000000025 = {
+						CreatedOnToolsVersion = 16.0;
+						TestTargetID = FE0000000000000000000006;
 					};
 				};
 			};
@@ -224,6 +271,7 @@
 				FE0000000000000000000006 /* FeedMe */,
 				B90EEF7620AD2022ACC85341 /* FeedMeWidgets */,
 				549DD4E2E8715CE164BD8168 /* FeedMeShare */,
+				FE0000000000000000000025 /* FeedMeUITests */,
 			);
 		};
 /* End PBXProject section */
@@ -244,6 +292,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		FE0000000000000000000008 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		FE0000000000000000000024 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -334,6 +389,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		FE0000000000000000000023 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -346,6 +408,11 @@
 			isa = PBXTargetDependency;
 			target = 549DD4E2E8715CE164BD8168 /* FeedMeShare */;
 			targetProxy = C961B750C56201FBD9116D04 /* PBXContainerItemProxy */;
+		};
+		FE0000000000000000000027 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = FE0000000000000000000006 /* FeedMe */;
+			targetProxy = FE0000000000000000000026 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -538,6 +605,32 @@
 			};
 			name = Release;
 		};
+		FE0000000000000000000029 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = FE0000000000000000000010 /* Base.xcconfig */;
+			buildSettings = {
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(FEEDME_BUNDLE_ID).uitests";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_TARGET_NAME = FeedMe;
+			};
+			name = Debug;
+		};
+		FE000000000000000000002A /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = FE0000000000000000000010 /* Base.xcconfig */;
+			buildSettings = {
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(FEEDME_BUNDLE_ID).uitests";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_TARGET_NAME = FeedMe;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -573,6 +666,15 @@
 			buildConfigurations = (
 				FE000000000000000000000E /* Debug */,
 				FE000000000000000000000F /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		FE0000000000000000000028 /* Build configuration list for PBXNativeTarget "FeedMeUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				FE0000000000000000000029 /* Debug */,
+				FE000000000000000000002A /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
