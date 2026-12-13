@@ -109,7 +109,7 @@ final class AccessibilityAuditTests: XCTestCase {
         shows.press(forDuration: 1.0)
         XCTAssertTrue(web.buttons["Rename folder…"].waitForExistence(timeout: 5), "a long-press opens the folder's menu")
         XCTAssertTrue(web.buttons["Mark folder as read"].exists, "the menu's other item")
-        shot("folder-menu")
+        try audit("folder-menu")
         tap(web.buttons["Close"])
         RunLoop.current.run(until: Date().addingTimeInterval(1.5))
         tap(shows)

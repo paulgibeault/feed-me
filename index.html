@@ -3686,12 +3686,20 @@ function bind() {
 
   // manage
   $('#btn-manage').onclick = () => { renderManage(); $('#dlg-manage').showModal(); };
-  $('#manage-rows').addEventListener('change', e => {
-    const tr = e.target.closest('tr'), f = S.feedMap.get(tr?.dataset.id); if (!f) return;
-    f[e.target.dataset.k] = e.target.value.trim() || (e.target.dataset.k === 'title' ? host(f.url) : '');
-    saveFeeds(); renderNav(); renderList(); renderFolders();
+  const manageEdit = i => {
+    const f = S.feedMap.get(i.closest('tr')?.dataset.id), k = i.dataset.k; if (!f || !k) return;
+    const v = i.value.trim() || (k === 'title' ? host(f.url) : '');
+    if ((f[k] || '') === v) return;
+    f[k] = v; saveFeeds(); renderNav(); renderList(); renderFolders();
+  };
+  $('#manage-rows').addEventListener('change', e => manageEdit(e.target));
+  // Return saves and keeps the place (the focus stays in the field; on touch the keyboard goes). After this key's
+  // default, so a suggestion picked from the list with Return is what's saved, not the letters typed before it.
+  $('#manage-rows').addEventListener('keydown', e => {
+    if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229 || !e.target.matches('input[data-k]')) return;
+    const i = e.target;
+    setTimeout(() => { manageEdit(i); if (touchy()) i.blur(); }, 0);
   });
-  $('#manage-rows').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229 && e.target.matches('input')) e.target.blur(); });
   $('#manage-rows').addEventListener('click', async e => {
     const b = e.target.closest('[data-act]'); if (!b) return;
     const tr = b.closest('tr'), f = S.feedMap.get(tr.dataset.id); if (!f) return;
@@ -4257,8 +4265,9 @@ function trackFeeds() {
   for (const f of S.feeds) {
     const was = prev.get(f.id);
     if (was === AC.sig.get(f.id)) { f.fat ??= f.at || 0; continue; }
+    const old = f.at; // a feed saved before folder times: its folder dates from its last change
     f.at = now; delete gone[f.id]; changed = true;
-    if (!was || JSON.parse(was)[2] !== (f.folder || '')) f.fat = now; else f.fat ??= 0;
+    if (!was || JSON.parse(was)[2] !== (f.folder || '')) f.fat = now; else f.fat ??= old || 0;
   }
   for (const id of prev.keys()) if (!AC.sig.has(id)) { gone[id] = now; changed = true; }
   if (changed) { lsSet('feedme.gone', gone); syncSoon(); }
