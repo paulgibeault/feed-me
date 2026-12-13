@@ -327,8 +327,10 @@ def shots():
             $('#w-go').click();
             await new Promise(r => setTimeout(r, 500));
             {wait_until('!S.refreshing && S.feeds.every(f => f.lastFetched)', 40)}
+            const bad = S.feeds.filter(f => f.error || !f.lastFetched);
+            if (bad.length) throw new Error('feeds not loaded: ' + bad.map(f => f.title + ' (' + (f.error || 'not fetched') + ')').join(', '));
             setView({{ type: 'all' }}); render(); $('#list').scrollTop = 0;
-            return S.feeds.map(f => f.title + (f.error ? ' ERROR ' + f.error : '')).join(', ');"""},
+            return S.feeds.map(f => f.title).join(', ');"""},
         {'file': '02-article', 'wait': 3, 'js': f"selectArticle({by_title(lead)}.id); return 1;"},
         # the newest Slow Orbit episode, playing, a third of the way in, in the full player
         {'file': '03-player', 'wait': 4, 'js': f"""
@@ -343,7 +345,7 @@ def shots():
         {'file': '04-widgets', 'native': 'widgets', 'wait': 6},
         {'native': 'close-widgets', 'wait': 1, 'js': "if (playing()) P.el.pause(); return 1;"},
         # dark: the episode page of the other podcast, then the settings with the themes
-        {'native': 'dark', 'wait': 1, 'js': "$('#btn-settings').click(); await new Promise(r => setTimeout(r, 400)); $(\".seg[data-set=theme] button[data-v=dark]\").click(); $('#dlg-settings').close(); return S.settings.theme;"},
+        {'wait': 1, 'js': "$('#btn-settings').click(); await new Promise(r => setTimeout(r, 400)); $(\".seg[data-set=theme] button[data-v=dark]\").click(); $('#dlg-settings').close(); return S.settings.theme;"},
         {'file': '06-episode-dark', 'wait': 3, 'js': f"const a = {by_title(dark_ep)}; selectArticle(a.id); return 1;"},
         {'file': '07-settings-dark', 'wait': 2, 'js': """
             goBack(); await new Promise(r => setTimeout(r, 600));

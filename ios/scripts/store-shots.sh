@@ -80,4 +80,6 @@ for f in "${shots[@]}"; do
   [ "$d" = "$DIMS" ] || { echo "wrong size: $f is $d"; bad=1; }
 done
 echo "${#shots[@]} screenshots, $DIMS ($SIZE): $OUT; contact sheet: $OUT/contact-sheet.png"
+# for replacing the widgets composite with a real Home Screen by hand (docs/app-store.md, Part 2, section 7)
+echo "for a real Home Screen: UDID=$UDID DEMO=\"$WORK/demo\" PORT=$PORT OUT=$OUT"
 exit $bad

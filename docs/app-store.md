@@ -437,14 +437,24 @@ Upload in this order (the version page → iPhone 6.9" Display):
 - **Sizes**: the 6.9" set (1320 × 2868) is the one App Store Connect requires; it scales it down for smaller iPhones.
   A 6.5" set (1284 × 2778) is needed only without a 6.9" one, and this Mac has no simulator of that size. No iPad
   set: the app is iPhone only.
-- **Replace the widgets composite with a real Home Screen before submitting** (recommended, by hand, once): after a
-  `store-shots.sh` run the demo app is still installed with its data. Start the demo server again
-  (`python3 ios/scripts/range_serve.py "$TMPDIR/feedme-store/demo" 8595`), open Feed Me in the simulator so the
-  widgets get fresh data, then on the simulator's Home Screen touch and hold → Edit → Add Widget → Feed Me: Listening
-  (medium) and Unread (large), and move other apps' icons to another page. Then
-  `xcrun simctl status_bar "iPhone 16 Pro Max" override --time 9:41 --batteryState discharging --batteryLevel 100 --cellularBars 4 --wifiBars 3`,
-  `xcrun simctl io "iPhone 16 Pro Max" screenshot ios/build/store-shots/6.9in/04-widgets.png`, and
-  `xcrun simctl status_bar "iPhone 16 Pro Max" clear`. Look at it: only Feed Me's widgets and Apple's own icons.
+- **Replace the widgets composite with a real Home Screen before submitting** (recommended, by hand, once). After a
+  `store-shots.sh` run the demo app is still installed with its data, and the run's last line gives the simulator's
+  id, the demo folder, the port and the output folder (`for a real Home Screen: UDID=… DEMO=… PORT=… OUT=…`). Paste
+  those four assignments into the shell, then:
+  ```sh
+  python3 ios/scripts/range_serve.py "$DEMO" "$PORT" &   # the demo feeds, pictures and episodes again
+  xcrun simctl launch "$UDID" dev.garage.feedme           # the widgets get fresh data
+  ```
+  In the simulator: open Feed Me's article list once, go to the Home Screen, touch and hold → Edit → Add Widget →
+  Feed Me: Listening (medium) and Unread (large); move other apps' icons to another page. Then:
+  ```sh
+  xcrun simctl status_bar "$UDID" override --time 9:41 --dataNetwork wifi --wifiMode active --wifiBars 3 \
+    --cellularMode active --cellularBars 4 --operatorName '' --batteryState discharging --batteryLevel 100
+  xcrun simctl io "$UDID" screenshot "$OUT/04-widgets.png"
+  xcrun simctl status_bar "$UDID" clear; kill %1
+  ```
+  Look at it: only Feed Me's widgets and Apple's own icons. A later `store-shots.sh` run replaces it with the
+  composite again (it uninstalls the app and starts the folder afresh).
 - **Not captured**: the Lock Screen with the Now Playing controls. A simulator can't be locked by script, and a
   screenshot from a phone would show a real show's artwork unless it plays the demo episode (served from the Mac to a
   Debug build). The player screenshot shows the same controls.
