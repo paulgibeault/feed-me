@@ -841,6 +841,8 @@ body.dragging #drop{display:grid}
  {"title":"Short Wave","url":"https://feeds.npr.org/510351/podcast.xml","siteUrl":"https://www.npr.org/podcasts/510351/short-wave","podcast":true},
  {"title":"99% Invisible","url":"https://feeds.simplecast.com/BqbsxVfO","siteUrl":"https://99percentinvisible.org","podcast":true},
  {"title":"Radiolab","url":"https://feeds.simplecast.com/EmVW7VGp","siteUrl":"https://radiolab.org","podcast":true}]},
+{"topic":"Videos","on":true,"feeds":[
+ {"title":"Adam Savage’s Tested","url":"https://www.youtube.com/feeds/videos.xml?channel_id=UCiDJtJKMICpb9B1qf7qjEOA","siteUrl":"https://www.youtube.com/@tested"}]},
 {"topic":"Design & Culture","feeds":[
  {"title":"Colossal","url":"https://www.thisiscolossal.com/feed/","siteUrl":"https://www.thisiscolossal.com"},
  {"title":"Dezeen","url":"https://www.dezeen.com/feed/","siteUrl":"https://www.dezeen.com"},
@@ -4161,7 +4163,7 @@ function welcomeOpen(list, { topics = !!list.topics } = {}) {
   const groups = topics ? [...by] : [...by].sort((a, b) => !a[0] - !b[0]);
   $('#w-title').textContent = AC.user?.name ? `Welcome, ${AC.user.name}` : 'Welcome to Feed Me';
   $('#w-intro').textContent = topics
-    ? 'Pick a few topics to start with. Feed Me follows the sites and podcasts in them; you can add your own, or remove any, anytime.'
+    ? 'Pick a few topics to start with. Feed Me follows the sites, podcasts and video channels in them; you can add your own, or remove any, anytime.'
     : `${AC.starter?.by ? `These are ${AC.starter.by}'s feeds` : 'Here are some feeds to start with'}, all ticked. Untick what you don't want; you can add and remove feeds anytime.`
       + (AC.auth ? ' Your subscriptions and starred articles stay with your Home Assistant account.' : '');
   $('#w-list').classList.toggle('topics', topics);

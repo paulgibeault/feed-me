@@ -209,6 +209,7 @@ TOPICS = [
     ('Technology', True, ['circuits']),
     ('Science', True, ['tidepool', 'nightsky']),
     ('Podcasts', True, ['orbit', 'kettle']),
+    ('Videos', True, [('Workbench Weekly', 'workbenchweekly.example')]),
     ('Design & Culture', False, ['kitchen', ('Grid & Grain', 'gridandgrain.example'), ('Paper Lantern Review', 'paperlantern.example')]),
     ('Sports', False, [('Sideline Sketchbook', 'sidelinesketchbook.example'), ('The Long Pass', 'thelongpass.example')]),
 ]
@@ -324,6 +325,9 @@ def shots():
             // as a person might: The Quiet Kitchen too, from the topic that starts unticked
             const k = $$('#w-list input[data-u]').find(i => i.dataset.u === {json.dumps(feed_url('kitchen'))});
             k.checked = true; k.dispatchEvent(new Event('change', {{ bubbles: true }}));
+            // and leaves out the video channel (the demo has no videos to show; its feed doesn't exist)
+            const v = $$('#w-list input[data-u]').find(i => i.dataset.u.includes('workbenchweekly'));
+            v.checked = false; v.dispatchEvent(new Event('change', {{ bubbles: true }}));
             $('#w-go').click();
             await new Promise(r => setTimeout(r, 500));
             {wait_until('!S.refreshing && S.feeds.every(f => f.lastFetched)', 40)}
