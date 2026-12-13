@@ -430,7 +430,7 @@ Upload in this order (the version page → iPhone 6.9" Display):
 | `02-article.png` | The reading view |
 | `03-player.png` | The full podcast player: chapters, sleep timer, speed, skip |
 | `04-widgets.png` | Listening (medium and small) and Unread (small and large) on a plain wallpaper: the app's real widget views with the data the widgets get, at Home Screen sizes and margins, each with the app's name under it. iOS can't place widgets on the simulator's Home Screen by script, so this is a composite (no app icons or dock) |
-| `05-topics.png` | The first-launch topic picker: the real topics and defaults (News, Technology, Science and Podcasts ticked), filled with the made-up publications |
+| `05-topics.png` | The first-launch topic picker: the real topics and defaults (News, Technology, Science, Podcasts and Videos ticked), filled with the made-up publications |
 | `06-episode-dark.png` | A podcast episode with show notes and chapter links, dark theme, the mini player |
 | `07-settings-dark.png` | Settings: themes, typeface, text size, offline downloads, dark |
 
