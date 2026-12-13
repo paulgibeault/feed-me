@@ -1,6 +1,6 @@
 #!/bin/bash
 # Accessibility audits in the simulator: FeedMeUITests (XCUITest, performAccessibilityAudit) walks a fresh install of
-# the bundled page through the first-launch picker, add, list, article, podcast episode, player and settings, with
+# the bundled page through the first-launch picker, add, list, article, podcast episode, player, settings, Feeds and renaming a folder, with
 # local fixture feeds (served here, so no internet is needed), at the default text size and at the largest
 # accessibility size. Prints the UITEST lines; exits non-zero if a test fails.
 # Usage: ios/scripts/uitest-sim.sh ["iPhone 16 Pro"]   (SIZES="large" runs one size; WORK, MEDIA_PORT as in selftest-sim.sh)

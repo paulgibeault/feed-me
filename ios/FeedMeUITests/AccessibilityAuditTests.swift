@@ -1,10 +1,10 @@
 import XCTest
 
 /// Walks a fresh install through the screens App Review sees (first-launch picker, add, list, article, podcast
-/// episode, player, settings) with local fixture feeds, so nothing depends on the internet, and runs Xcode's
-/// accessibility audit (`performAccessibilityAudit`, iOS 17) on each. Driven by `scripts/uitest-sim.sh`, which serves
-/// the fixtures and passes their address as `FEEDME_FIXTURES` (TEST_RUNNER_FEEDME_FIXTURES), the text size as
-/// `FEEDME_CONTENT_SIZE` and a folder for screenshots as `FEEDME_SHOTS`.
+/// episode, player, settings, the Feeds manager and renaming a folder) with local fixture feeds, so nothing depends on
+/// the internet, and runs Xcode's accessibility audit (`performAccessibilityAudit`, iOS 17) on each. Driven by
+/// `scripts/uitest-sim.sh`, which serves the fixtures and passes their address as `FEEDME_FIXTURES`
+/// (TEST_RUNNER_FEEDME_FIXTURES), the text size as `FEEDME_CONTENT_SIZE` and a folder for screenshots as `FEEDME_SHOTS`.
 ///
 /// Every issue the audit finds is logged (`UITEST audit …`). Issues are failures unless `ignored(_:)` explains why
 /// they don't apply.
@@ -53,6 +53,11 @@ final class AccessibilityAuditTests: XCTestCase {
         // a podcast: the episode and the player
         tap(web.buttons["Show feeds"])
         tap(web.buttons["Add"])
+        // in a folder, for the Feeds manager's Folders list and the rename dialog further down (the folder first: at
+        // the largest text size, once the keyboard is up, the folder field is under it)
+        let folder = web.textFields["Folder"]
+        tap(folder)
+        folder.typeText("Shows")
         subscribe(web, "\(fixtures)/podcast.xml")
         let episode = web.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Episode one'")).firstMatch
         XCTAssertTrue(episode.waitForExistence(timeout: 30), "the fixture podcast's episodes")
@@ -78,6 +83,20 @@ final class AccessibilityAuditTests: XCTestCase {
         XCTAssertTrue(web.staticTexts["Theme"].waitForExistence(timeout: 10), "settings")
         try audit("settings")
 
+        // folders: the Feeds manager's Folders list (with its one-time tip) and the rename dialog, the way there that
+        // needs no long-press
+        tap(web.buttons["Close"])
+        if !web.buttons["Feeds"].waitForExistence(timeout: 3) || !web.buttons["Feeds"].isHittable { tap(web.buttons["Show feeds"]) }
+        tap(web.buttons["Feeds"])
+        let rename = web.buttons["Rename folder Shows"]
+        XCTAssertTrue(rename.waitForExistence(timeout: 10), "the Feeds manager lists the Shows folder")
+        XCTAssertTrue(web.buttons["Dismiss tip"].exists, "the one-time tip about long-pressing a folder")
+        try audit("feeds")
+        tap(web.buttons["Dismiss tip"]) // (at the largest text size the tip fills the screen)
+        tap(rename)
+        XCTAssertTrue(web.textFields["Folder name"].waitForExistence(timeout: 10), "the rename dialog")
+        try audit("rename")
+
         print("UITEST done \(found.count) issue(s) ignored: \(found.joined(separator: " | "))")
     }
 
@@ -85,8 +104,10 @@ final class AccessibilityAuditTests: XCTestCase {
 
     private func tap(_ e: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertTrue(e.waitForExistence(timeout: 15), "waiting for \(e)", file: file, line: line)
-        // at large text sizes a button can be further down a sheet: scroll to it
-        for _ in 0..<12 where !e.isHittable { app.swipeUp(velocity: .slow) }
+        // at large text sizes a button can be further down a sheet (or, with the keyboard up, further up): scroll to it
+        for _ in 0..<12 where !e.isHittable {
+            if e.frame.maxY < app.frame.minY + 60 { app.swipeDown(velocity: .slow) } else { app.swipeUp(velocity: .slow) }
+        }
         if !e.isHittable { e.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() } else { e.tap() }
     }
 

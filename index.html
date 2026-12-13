@@ -492,6 +492,25 @@ select.input{width:auto;padding:6px 10px}
 .mtable .input{padding:6px 8px;font-size:calc(13.5px + var(--fa))}
 .mtable .url{font-size:calc(11.5px + var(--fa));color:var(--muted);word-break:break-all;margin-top:3px}
 .mtable .url.bad{color:var(--warn)}
+/* folders: the Feeds manager's list of them, the menu a long-press or right-click on one opens, renaming */
+.mh{font-size:calc(13px + var(--fa));font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;margin:14px 0 4px}
+.flist{list-style:none;margin:0;padding:0}
+.flist li{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:5px 4px;border-bottom:1px solid var(--border);font-size:calc(14px + var(--fa))}
+.flist li .ic{color:var(--faint);flex:none}
+.flist .fn{flex:1;min-width:0;font-weight:600;overflow-wrap:anywhere}
+.flist small{color:var(--muted);font-size:calc(12.5px + var(--fa));white-space:nowrap}
+.flist .btn{padding:5px 11px;font-size:calc(13px + var(--fa));margin-left:auto;max-width:100%}
+.tip{display:flex;align-items:center;gap:8px;margin:0 0 10px;padding:8px 6px 8px 12px;border-radius:10px;background:var(--accent-soft);color:var(--text);font-size:calc(13px + var(--fa));line-height:1.4}
+.tip>span{flex:1}
+.tip[hidden],#m-folders[hidden],#v-folder[hidden]{display:none}
+dialog.fmenu{width:min(300px,calc(100vw - 24px))}
+dialog.fmenu.at{position:fixed;margin:0;right:auto;bottom:auto}
+.fmenu .db{display:flex;flex-direction:column;padding:2px 10px 12px}
+.mitem{display:flex;align-items:center;gap:12px;width:100%;min-height:44px;padding:8px 12px;border-radius:9px;text-align:left;font-size:calc(15px + var(--fa))}
+.mitem:hover,.mitem:focus-visible{background:var(--bg3)}
+.mitem .ic{color:var(--muted);flex:none}
+#rn-note.warn{color:var(--text)}
+#nav .nav-item.folder,#chips .chip[data-view=folder]{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
 .keys{display:grid;grid-template-columns:auto 1fr;gap:9px 18px;font-size:calc(14px + var(--fa));align-items:center}
 
 #toast{position:fixed;left:50%;bottom:calc(22px + var(--sb));transform:translate(-50%,20px);opacity:0;pointer-events:none;background:var(--text);color:var(--bg);padding:10px 14px;border-radius:11px;font-size:calc(14px + var(--fc));display:flex;gap:14px;align-items:center;box-shadow:var(--shadow);transition:.2s;z-index:100;width:max-content;max-width:calc(100vw - 30px)}
@@ -737,6 +756,12 @@ body.dragging #drop{display:grid}
 <dialog id="dlg-manage" class="wide">
   <div class="dh"><h2>Manage feeds</h2><button class="iconbtn" data-close data-ic="x" aria-label="Close"></button></div>
   <div class="db">
+    <div id="m-folders" hidden>
+      <p class="tip" id="m-tip" hidden><span id="m-tip-text"></span><button class="iconbtn" id="m-tip-x" data-ic="x" aria-label="Dismiss tip"></button></p>
+      <h3 class="mh" id="m-fh">Folders</h3>
+      <ul class="flist" id="m-flist" aria-labelledby="m-fh"></ul>
+      <h3 class="mh">Feeds</h3>
+    </div>
     <p class="hint" style="margin-top:0">Edit names and folders inline — changes save automatically. Typing a new folder name creates it.</p>
     <table class="mtable"><tbody id="manage-rows"></tbody></table>
     <div class="row2" style="margin-top:16px">
@@ -746,6 +771,32 @@ body.dragging #drop{display:grid}
   </div>
 </dialog>
 
+<dialog id="dlg-fmenu" class="sheet fmenu">
+  <div class="dh"><h2 id="fm-title">Folder</h2><button class="iconbtn" data-close data-ic="x" aria-label="Close"></button></div>
+  <div class="db">
+    <button class="mitem" id="fm-rename" data-ic="edit">Rename folder…</button>
+    <button class="mitem" id="fm-read" data-ic="checks">Mark folder as read</button>
+  </div>
+</dialog>
+
+<dialog id="dlg-rename">
+  <form method="dialog" id="rn-form">
+    <div class="dh"><h2 id="rn-title">Rename folder</h2><button type="button" class="iconbtn" data-close data-ic="x" aria-label="Close"></button></div>
+    <div class="db">
+      <div class="field">
+        <label for="rn-name">Folder name</label>
+        <input class="input" id="rn-name" list="rn-names" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="done" aria-describedby="rn-note" required>
+        <datalist id="rn-names"></datalist>
+        <span class="hint" id="rn-note" aria-live="polite"></span>
+      </div>
+      <div class="row2" style="justify-content:flex-end;margin-top:8px">
+        <button type="button" class="btn" data-close>Cancel</button>
+        <button class="btn primary" id="rn-go" value="go">Rename</button>
+      </div>
+    </div>
+  </form>
+</dialog>
+
 <dialog id="dlg-view" class="sheet">
   <div class="dh"><h2>View</h2><button class="iconbtn" data-close data-ic="x" aria-label="Close"></button></div>
   <div class="db" id="view-body">
@@ -753,6 +804,7 @@ body.dragging #drop{display:grid}
     <div class="setrow"><span>Layout</span><div class="seg" data-set="layout"><button data-v="auto">Auto</button><button data-v="cards">Cards</button><button data-v="compact">Compact</button></div></div>
     <div class="setrow"><span>Show</span><div class="seg" data-set="filter"><button data-v="unread">Unread</button><button data-v="all">All</button></div></div>
     <div class="setrow"><span>Sort</span><div class="seg" data-set="sort"><button data-v="newest">Newest</button><button data-v="oldest">Oldest</button></div></div>
+    <div class="setrow" id="v-folder" hidden><span id="v-fname">Folder</span><button class="btn" id="v-rename" data-ic="edit">Rename…</button></div>
     <p class="hint" style="margin:14px 0 0">Every group has its own <b>Mark read</b> button. On a phone, swipe a card right to mark it read or left to star it, and pull down to refresh.</p>
   </div>
 </dialog>
@@ -962,6 +1014,7 @@ const ICONS = {
   upload: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m17 8-5-5-5 5M12 3v12"/>',
   download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5M12 15V3"/>',
   grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+  edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z"/>',
   folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
   check: '<path d="M20 6 9 17l-5-5"/>',
   play: '<path d="M7 4.5v15l12.5-7.5z"/>',
@@ -3213,6 +3266,156 @@ function renderManage() {
     <td style="width:80px;white-space:nowrap"><button class="iconbtn" data-act="mrefresh" title="Refresh this feed" aria-label="Refresh ${esc(f.title)}">${ic('refresh')}</button><button class="iconbtn" data-act="mdel" title="Unsubscribe" aria-label="Unsubscribe from ${esc(f.title)}">${ic('trash')}</button></td>
   </tr>`).join('');
   $('#manage-rows').innerHTML = rows || '<tr><td class="hint">No subscriptions yet.</td></tr>';
+  renderFolders();
+}
+
+/* ---------- folders: rename and merge ---------- */
+// Renaming a folder moves every feed in it. A name another folder already has (in any case) merges the two, under
+// that folder's spelling. A folder can't be renamed to nothing: feeds leave a folder one at a time, in the Feeds
+// manager. Each feed moved is dated, so the rename follows the person to their other devices and wins there.
+const folderNames = () => [...groupFeeds().keys()].filter(Boolean);
+const topicNames = () => { try { return JSON.parse($('#starter-feeds').textContent).map(t => t.topic).filter(Boolean); } catch { return []; } };
+const cleanName = v => String(v || '').replace(/\s+/g, ' ').trim();
+const folderLike = (name, except) => folderNames().find(n => n !== except && n.toLowerCase() === name.toLowerCase());
+const nFeeds = n => `${n} feed${n === 1 ? '' : 's'}`;
+const quoted = n => `‘${n}’`;
+function setFolder(ids, from, to) {
+  const now = Date.now();
+  for (const f of S.feeds) if (ids.has(f.id) && (f.folder || '') === from) { f.folder = to; f.at = now; }
+}
+function folderChanged() {
+  saveSettings(); saveFeeds(); syncSoon(); renderNav(); renderList(); savePlace();
+  if ($('#dlg-manage').open) renderManage();
+}
+// returns the folder's new name, or '' if nothing changed
+function renameFolder(from, typed) {
+  const name = cleanName(typed), into = name && folderLike(name, from), to = into || name;
+  const ids = new Set(S.feeds.filter(f => (f.folder || '') === from).map(f => f.id));
+  if (!to || to === from || !ids.size) return '';
+  const c = S.settings.collapsed;
+  const was = { from: !!c[from], to: !!c[to], gFrom: S.collapsedGroups.has('o:' + from), gTo: S.collapsedGroups.has('o:' + to), view: S.view.type === 'folder' && S.view.name === from };
+  setFolder(ids, from, to);
+  // open or folded as it was (merged: as the folder it joined is); the folder's view and its group follow it
+  const fold = into ? was.to : was.from;
+  delete c[from]; if (fold) c[to] = true; else delete c[to];
+  if (S.collapsedGroups.delete('o:' + from) && !into) S.collapsedGroups.add('o:' + to);
+  if (was.view) S.view = { type: 'folder', name: to };
+  folderChanged();
+  haptic('success');
+  toast(into ? `Merged ${from} into ${to}` : `Renamed ${from} to ${to}`, 'Undo', () => {
+    setFolder(ids, to, from);
+    const k = S.settings.collapsed;
+    if (was.from) k[from] = true; else delete k[from];
+    if (into && was.to) k[to] = true; else delete k[to];
+    if (was.gFrom) S.collapsedGroups.add('o:' + from); else S.collapsedGroups.delete('o:' + from);
+    if (into && was.gTo) S.collapsedGroups.add('o:' + to); else S.collapsedGroups.delete('o:' + to);
+    if (was.view && S.view.type === 'folder' && S.view.name === to) S.view = { type: 'folder', name: from };
+    folderChanged();
+    announce(`${from} is back`);
+  });
+  return to;
+}
+
+// the Feeds manager's Folders list, and (once) a tip about the long-press / right-click on a folder in the sidebar
+let fTip = false;
+const touchy = () => IN_APP || matchMedia('(pointer:coarse)').matches;
+function renderFolders() {
+  const groups = [...groupFeeds()].filter(([k]) => k);
+  $('#m-folders').hidden = !groups.length;
+  $('#m-flist').innerHTML = groups.map(([k, fs]) => `<li>${ic('folder')}<span class="fn">${esc(k)}</span><small>${nFeeds(fs.length)}</small><button class="btn" data-rename="${esc(k)}" aria-label="Rename folder ${esc(k)}">Rename…</button></li>`).join('');
+  if (groups.length && !S.settings.tipFolders) { fTip = true; S.settings.tipFolders = 1; saveSettings(); }
+  $('#m-tip-text').textContent = touchy() ? 'Tip: long-press a folder in the feed list to rename it, or to merge it into another folder.'
+    : 'Tip: right-click a folder in the sidebar to rename it, or to merge it into another folder.';
+  $('#m-tip').hidden = !fTip;
+}
+
+// the menu a long-press (touch) or right-click opens on a folder in the sidebar or the phone's chips
+let fmName = '', fmFrom = null;
+function folderMenu(name, from, pt) {
+  if (!folderNames().includes(name)) return;
+  const d = $('#dlg-fmenu');
+  if (d.open) d.close();
+  fmName = name; fmFrom = from;
+  $('#fm-title').textContent = name;
+  d.classList.remove('at'); d.style.left = d.style.top = '';
+  d.showModal();
+  if (pt && !isPhone()) {
+    const r = d.getBoundingClientRect();
+    d.classList.add('at');
+    d.style.left = Math.max(8, Math.min(pt.x, innerWidth - r.width - 8)) + 'px';
+    d.style.top = Math.max(8, Math.min(pt.y, innerHeight - r.height - 8)) + 'px';
+  }
+  $('#fm-rename').focus();
+}
+let pressed = 0; // when a long-press opened the menu: the finger lifting isn't also a tap
+function folderPress(root) {
+  let timer = null, sx = 0, sy = 0;
+  const hit = e => e.target.closest?.('.nav-item.folder, .chip[data-view=folder]');
+  const cancel = () => { clearTimeout(timer); timer = null; };
+  root.addEventListener('pointerdown', e => {
+    cancel();
+    if (e.pointerType === 'mouse') return; // a mouse right-clicks instead
+    const b = hit(e); if (!b) return;
+    sx = e.clientX; sy = e.clientY;
+    timer = setTimeout(() => {
+      timer = null; if ($('#dlg-fmenu').open) return;
+      pressed = Date.now(); haptic('medium'); folderMenu(b.dataset.name, b);
+    }, 500);
+  });
+  root.addEventListener('pointermove', e => { if (timer && Math.hypot(e.clientX - sx, e.clientY - sy) > 10) cancel(); });
+  root.addEventListener('pointerup', () => { cancel(); if (pressed) pressed = Date.now(); });
+  root.addEventListener('pointercancel', cancel);
+  root.addEventListener('scroll', cancel, { passive: true });
+  root.addEventListener('contextmenu', e => {
+    const b = hit(e); if (!b) return;
+    e.preventDefault(); cancel();
+    if ($('#dlg-fmenu').open) return; // touch: the long-press opened it already
+    const r = b.getBoundingClientRect();
+    folderMenu(b.dataset.name, b, e.clientX || e.clientY ? { x: e.clientX, y: e.clientY } : { x: r.left + 24, y: r.bottom });
+  });
+}
+// (on the folder under the finger, or on the menu's backdrop, which would close it)
+document.addEventListener('click', e => { if (pressed && Date.now() - pressed < 400) { e.preventDefault(); e.stopImmediatePropagation(); } pressed = 0; }, true);
+
+// the rename dialog: the name, what will happen (renamed, or merged into a folder of that name), Undo in the toast
+let rnFrom = '', rnBack = null;
+function openRename(name, back) {
+  if (!folderNames().includes(name)) return;
+  rnFrom = name; rnBack = back || null;
+  const have = new Map();
+  for (const n of [...folderNames(), ...topicNames()]) if (n !== name && !have.has(n.toLowerCase())) have.set(n.toLowerCase(), n);
+  $('#rn-names').innerHTML = [...have.values()].map(n => `<option value="${esc(n)}"></option>`).join('');
+  $('#rn-name').value = name;
+  renameNote();
+  $('#dlg-rename').showModal();
+  $('#rn-name').focus(); $('#rn-name').select();
+}
+function renameNote() {
+  const name = cleanName($('#rn-name').value), into = name && folderLike(name, rnFrom);
+  const n = S.feeds.filter(f => (f.folder || '') === rnFrom).length, note = $('#rn-note'), go = $('#rn-go');
+  const inIt = n === 1 ? `The feed in ${quoted(rnFrom)}` : `The ${n} feeds in ${quoted(rnFrom)}`;
+  note.classList.toggle('warn', !!into);
+  $('#rn-name').removeAttribute('aria-invalid');
+  go.textContent = into ? `Merge into ${quoted(into)}` : 'Rename';
+  if (!name) note.textContent = 'A folder needs a name. To take a feed out of its folder, clear its folder in Feeds.';
+  else if (name === rnFrom) note.textContent = `${quoted(rnFrom)} has ${nFeeds(n)}.`;
+  else if (into) {
+    const m = S.feeds.filter(f => f.folder === into).length;
+    note.textContent = `${quoted(into)} already has ${nFeeds(m)}. ${inIt} will join ${m === 1 ? 'it' : 'them'}.`;
+  } else note.textContent = `${inIt} will move to ${quoted(name)}.`;
+}
+let rnAt = 0;
+function renameSubmit(e) {
+  e.preventDefault(); rnAt = Date.now();
+  const name = cleanName($('#rn-name').value);
+  if (!name) { renameNote(); $('#rn-name').setAttribute('aria-invalid', 'true'); $('#rn-name').focus(); announce($('#rn-note').textContent); return; }
+  const back = rnBack, to = name === rnFrom ? '' : renameFolder(rnFrom, name);
+  $('#dlg-rename').close();
+  // the keyboard / VoiceOver carry on from where the rename started (the folder's row, under its new name)
+  let el = back?.isConnected ? back : null;
+  if (!el && to && back?.dataset) el = back.dataset.rename !== undefined ? $(`#m-flist [data-rename="${CSS.escape(to)}"]`)
+    : back.matches('.chip') ? $(`#chips .chip[data-view=folder][data-name="${CSS.escape(to)}"]`) : $(`#nav .nav-item.folder[data-name="${CSS.escape(to)}"]`);
+  if (el && !el.closest('[inert]')) focusSoon(el);
 }
 
 function syncSettingsUI() {
@@ -3376,7 +3579,13 @@ function bind() {
   $('#btn-refresh').onclick = () => refreshAll();
   $('#btn-markall').onclick = markAllRead;
   $('#btn-back').onclick = goBack;
-  $('#btn-view').onclick = () => { syncSettingsUI(); $('#dlg-view').showModal(); };
+  $('#btn-view').onclick = () => {
+    syncSettingsUI();
+    const fo = S.view.type === 'folder' && S.view.name;
+    $('#v-folder').hidden = !fo;
+    if (fo) { $('#v-fname').textContent = `Folder: ${fo}`; $('#v-rename').setAttribute('aria-label', `Rename folder ${fo}`); }
+    $('#dlg-view').showModal();
+  };
   $('#btn-search').onclick = () => {
     const on = document.body.classList.toggle('searching');
     if (on) $('#search').focus();
@@ -3470,6 +3679,22 @@ function bind() {
       saveFeeds(); flush(); renderManage(); render();
     }
   });
+  $('#m-flist').addEventListener('click', e => { const b = e.target.closest('[data-rename]'); if (b) openRename(b.dataset.rename, b); });
+  $('#m-tip-x').onclick = () => { fTip = false; $('#m-tip').hidden = true; $('#m-flist button')?.focus(); };
+  $('#dlg-manage').addEventListener('close', () => { fTip = false; });
+  folderPress($('#nav')); folderPress($('#chips'));
+  $('#fm-rename').onclick = () => { $('#dlg-fmenu').close(); openRename(fmName, fmFrom); };
+  $('#fm-read').onclick = () => { $('#dlg-fmenu').close(); markRead([...S.articles.values()].filter(a => inView(a, { type: 'folder', name: fmName }))); };
+  $('#v-rename').onclick = () => { const v = S.view; $('#dlg-view').close(); if (v.type === 'folder') openRename(v.name, $('#btn-view')); };
+  $('#rn-name').addEventListener('input', renameNote);
+  // Return renames. WebKit keeps the Return that closes the field's suggestions from submitting: if it didn't pick one
+  // (the name is unchanged) and nothing was submitted, submit now
+  $('#rn-name').addEventListener('keydown', e => {
+    if (e.key !== 'Enter' || e.isComposing) return;
+    const v = e.target.value, t = Date.now();
+    setTimeout(() => { if ($('#dlg-rename').open && $('#rn-name').value === v && rnAt < t) $('#rn-form').requestSubmit($('#rn-go')); }, 60);
+  });
+  $('#rn-form').addEventListener('submit', renameSubmit);
   $('#m-import').onclick = pickOpml;
   $('#m-export').onclick = exportOPML;
 
