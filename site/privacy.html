@@ -33,39 +33,68 @@ footer{margin-top:3rem;padding-top:1rem;border-top:1px solid var(--border);color
 <header><svg aria-hidden="true" viewBox="0 0 512 512"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e2672f"/><stop offset="1" stop-color="#b23a14"/></linearGradient></defs><rect width="512" height="512" rx="112" fill="url(#g)"/><g fill="none" stroke="#fff6ea" stroke-width="44" stroke-linecap="round"><path d="M150 250a112 112 0 0 1 112 112"/><path d="M150 150a212 212 0 0 1 212 212"/></g><circle cx="166" cy="346" r="32" fill="#fff6ea"/></svg><div><h1>Privacy policy</h1><p class="lede">Feed Me for iPhone and the web</p></div></header>
 <nav aria-label="Site"><a href="./">Support</a><a href="privacy.html">Privacy</a></nav>
 <p><strong>In short: Feed Me collects nothing about you.</strong> There are no accounts with us, no analytics,
-no advertising and no tracking. We never see what you read or listen to.</p>
+no advertising and no tracking. The developer has no server that receives anything from the app, and never
+sees what you follow, read or listen to.</p>
 
-<h2>What stays on your iPhone</h2>
-<p>Your subscriptions, articles, read and starred items, podcast positions, downloaded episodes and saved
-pictures are stored on your device, inside the app. Deleting the app deletes them.</p>
+<h2 id="on-device">What stays on your iPhone</h2>
+<p>Your subscriptions, articles, read and starred items, settings, podcast positions, downloaded episodes,
+saved pictures and site icons are stored on your device, inside the app. Deleting the app deletes them.</p>
 
-<h2>Optional Home Assistant sync</h2>
+<h2 id="widgets">Widgets, Share and Siri</h2>
+<ul>
+<li><strong>Widgets.</strong> So that the Home Screen and Lock Screen widgets can show them, the app keeps a
+small summary in a storage area on your iPhone that only Feed Me and its own widgets and share extension can
+read (an App Group): the number of unread and starred articles, the newest few headlines and their feed names,
+the newest unplayed episode, the episode in the player with its position, and a small copy of its artwork. It
+never leaves the device. Lock Screen widgets mark titles as private, so iOS can hide them while your iPhone is
+locked.</li>
+<li><strong>Add to Feed Me</strong> (the share sheet). A page or link you share to Feed Me is kept in the same
+on-device area until you next open the app, which then looks for the site's feed, the same as pasting the
+address into Add. Nothing is sent anywhere by the share extension itself.</li>
+<li><strong>Siri and Shortcuts.</strong> Feed Me's actions (resume or pause a podcast, play the latest
+episode, open a list, add a feed) run on your iPhone. If you use your voice, Siri is Apple's service and
+Apple's privacy policy applies to the request; Feed Me receives only the action and, for Add Feed, the address
+you give it.</li>
+</ul>
+
+<h2 id="home-assistant">Optional Home Assistant sync</h2>
 <p>If you sign in to your own Home Assistant, the app keeps your subscriptions and stars there so your devices
-stay in step. That server belongs to you or your household; we have no access to it. Your sign-in is kept in
-the iPhone's Keychain.</p>
+stay in step. That server belongs to you or your household; we have no access to it. You sign in on your Home
+Assistant's own page, in the system sign-in sheet. To check the app, your Home Assistant server reads
+<a href="./">this site's support page</a>, and so does the app itself, once per sign-in, to confirm it's
+reachable. Your sign-in is kept in the iPhone's Keychain. The app contacts a Home Assistant only if you enter
+its address: it then checks that Home Assistant answers there, and syncs once you sign in.</p>
 
-<h2>Who the app talks to</h2>
+<h2 id="network">Who the app talks to</h2>
 <ul>
 <li><strong>Publishers.</strong> Feeds, articles, pictures and podcast episodes are fetched directly from the
 sites that publish them, the same way a web browser would. Those sites see a normal request from your device
-and their own privacy policies apply.</li>
-<li><strong>YouTube.</strong> If you play a YouTube video in the app, it is embedded from
-youtube-nocookie.com, Google's privacy-enhanced mode, through a small player page on this site (GitHub Pages),
-which receives the video's ID and stores nothing. When you paste a YouTube channel's address to follow it, the
-app reads that page once to find the channel's public feed; the feed then comes from YouTube like any other.</li>
+(including its IP address) and their own privacy policies apply. Links you open from an article show in a
+Safari view inside the app.</li>
+<li><strong>Site icons.</strong> The small icon beside each feed comes from that site itself (its home page
+names it), fetched now and then and kept on your device. No icon service is used.</li>
+<li><strong>YouTube.</strong> When you open a YouTube video from a feed, or an article that embeds one, the app
+loads a <a href="yt.html">small player page</a> on this site, which receives the video's ID, stores nothing, and
+embeds the video from youtube-nocookie.com, Google's privacy-enhanced mode. YouTube is contacted then, before you
+press play. This site is hosted by GitHub Pages, and GitHub may keep ordinary server logs. When you paste a YouTube channel's address to follow it, the app reads that page once to
+find the channel's public feed; the feed then comes from YouTube like any other. The app doesn't search
+YouTube.</li>
+<li><strong>Other embedded players.</strong> When you open an article that embeds a Vimeo, SoundCloud, Spotify
+or Twitch player, that player loads from its own service, as it would on the publisher's page; their privacy
+policies apply. Other embedded content is removed or shown as a link.</li>
 <li><strong>Apple Podcasts links.</strong> When you paste an Apple Podcasts link, the app asks Apple's public
 iTunes lookup service for that podcast's feed address, sending only the podcast's ID.</li>
 <li><strong>Substack.</strong> A Substack publication or post you paste is fetched from Substack like any other
 site.</li>
-<li><strong>Site icons.</strong> The small icon beside each feed comes from that site itself (its home page
-names it), fetched now and then and kept on your device. No icon service is used.</li>
 <li><strong>No proxies.</strong> The app reads every feed directly; it never sends feed addresses to a proxy
 or feed-conversion service.</li>
-<li><strong>Your Home Assistant</strong>, only if you sign in.</li>
+<li><strong>Your Home Assistant</strong>, only if you enter its address; and this site's support page during
+sign-in.</li>
 </ul>
-<p>Nothing is sent to the developer.</p>
+<p>Nothing is sent to the developer. The app contains no advertising, analytics or crash-reporting code
+of its own.</p>
 
-<h2>In the web version</h2>
+<h2 id="web">In the web version</h2>
 <p>The web version of Feed Me (in a browser, or added to the Home Screen) works the same way, with these
 differences, because a web page can't read most other sites directly:</p>
 <ul>
@@ -79,13 +108,13 @@ Substack profile's list of publications read those sites' pages (through the sam
 happen when you use those features.</li>
 </ul>
 
-<h2>Children</h2>
+<h2 id="children">Children</h2>
 <p>Feed Me does not collect personal information from anyone, including children.</p>
 
-<h2>Changes and contact</h2>
+<h2 id="contact">Changes and contact</h2>
 <p>If this policy changes, the new version will be posted on this page with a new date. Questions:
 <a href="https://github.com/paulgibeault/feed-me/issues">open an issue on GitHub</a>.</p>
-<p>Last updated: December 2026.</p>
+<p>Last updated: 12 December 2026.</p>
 
 <footer>Feed Me is a personal project by Paul Gibeault. <a href="https://github.com/paulgibeault/feed-me">Source on GitHub</a>.</footer>
 </main>

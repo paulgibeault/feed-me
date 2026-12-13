@@ -1,7 +1,8 @@
 # Feed Me: TestFlight and App Store runbook
 
 How to get Feed Me onto family phones through TestFlight, and later onto the App Store. Part 1 is needed
-now. Part 2 waits until we decide to submit for review (see `ios-app-plan.md`, Distribution).
+now. Part 2 is the App Store submission: a runnable pre-submission check, the release steps, every App Store
+Connect answer, the listing copy, review notes and screenshots (see `ios-app-plan.md`, Distribution).
 
 Nothing here is automatic: each step is done by the owner, in a browser or in Xcode.
 
@@ -137,53 +138,110 @@ The repo is public, and GitHub Pages serves the `gh-pages` branch, whose root is
 `site/`, commit it and run `site/publish.sh`. It publishes the committed `site/` of the current checkout. Check that
 `curl -s https://paulgibeault.github.io/feed-me/ | grep redirect_uri` prints the link.
 
-## Part 2. App Store submission (later)
+## Part 2. App Store submission
 
-Only after the app has been in daily use and the plan's "If we go for App Store review later" items are done:
-bundled web code, native sign-in, the standalone layer, https-only networking.
+Only after the app has been in daily use and the plan's "If we go for App Store review later" items are done
+(bundled web code, native sign-in, the standalone layer, https-only networking: all in place), and after enrolling
+(Part 1). Every answer below was checked against the code on the `store-listing` branch (December 2026); if the app
+changes, re-check the ones it touches. Apple renames fields now and then: the meaning is what matters.
 
-### Checklist
+### 1. Pre-submission verification (runnable)
 
-- [ ] **Build**: an uploaded build that passed TestFlight; `MARKETING_VERSION` set for the release.
-- [ ] **Screenshots**: iPhone 6.9" (1320 × 2868) or 6.5" (1284 × 2778), 3 to 10. iPhone only, so no iPad
-      screenshots. Use feeds we can show: our own, public-domain or Creative Commons content, or made-up
-      demo items. **No publishers' logos, names or article pictures** (guideline 5.2, intellectual property).
-      Suggested set: card list, article reader, Now Playing with lock-screen controls, the Home Screen with the
-      Listening and Unread widgets, "Add to Feed Me" in Safari's share sheet, downloads, settings with themes.
-- [ ] **Extensions on**: the build has `FEEDME_EXTENSIONS = YES` (Part 1, step 1), so the widgets and the share
-      extension are in it. They and Siri are what reviewers see as more than a web page (guideline 4.2).
-- [ ] **App Privacy** (App Store Connect → App Privacy): **Data Not Collected**. Privacy policy URL
-      <https://paulgibeault.github.io/feed-me/privacy.html>. Before answering, check the app still matches
-      the policy. The app talks only to the publishers of the feeds a person follows (feeds, pages, pictures,
-      episodes and each site's own icon), to `paulgibeault.github.io` for the YouTube player page, to YouTube's
-      privacy-enhanced embed when a video plays, to Apple's iTunes lookup service for a pasted Apple Podcasts
-      link, and to the person's own Home Assistant if they connect one. A pasted YouTube channel page is read
-      once, only for the feed it offers (`<link rel="alternate">`); the app never reads YouTube's internal page
-      data, YouTube search or Substack's unpublished API. It never uses Google's favicon service or rss2json.com
-      (the web app still does, as it can't read other sites without a proxy; the policy has a "web version"
-      section). `site/privacy.html` says all this; publish it with `site/publish.sh` before submitting.
-- [ ] **Release note**: in the app, feeds no longer go through any proxy. A feed that only ever loaded through
-      rss2json (a site that blocks the app's direct request) now shows its error instead, in the app only; the
-      web app is unchanged.
-- [ ] **Starter feeds**: `node scripts/check-starter-feeds.mjs` passes (every first-launch topic feed answers,
-      parses, has a recent item and https episodes).
-- [ ] **Accessibility Nutrition Labels** (App Store Connect → the app → Accessibility): the draft below. Before
-      answering, do the on-device checks it lists (VoiceOver and Voice Control can't run in the simulator).
-- [ ] **Age rating**: answer the questionnaire honestly. Feed Me shows whatever web content the feeds a
-      person adds contain, and opens links in a Safari view, which the questionnaire may count as
-      unrestricted web access and a higher rating. Expect that.
-- [ ] **Category**: News. Secondary: none, or Entertainment.
-- [ ] **Support URL** <https://paulgibeault.github.io/feed-me/>; **Marketing URL** optional (same page).
-- [ ] **Copyright**: "2026 Paul Gibeault".
-- [ ] **Price**: Free. **Availability**: choose countries.
-- [ ] **Review notes and a screen recording** (below). Reviewers can't reach the house: the app must be useful
-      with no Home Assistant and no Mac Studio. No demo account is needed because sign-in is optional.
-- [ ] **Unlisted or public**: for unlisted, submit normally, then request unlisted distribution at
-      <https://developer.apple.com/support/unlisted-app-distribution/> (before or after approval). Unlisted apps
-      don't appear in search; anyone with the link can install. Public is the default.
-- [ ] Release: manual release after approval, so we pick the day.
+Run these from the repo root on the commit you'll submit. Each prints a clear pass line; anything else is a stop.
 
-### Accessibility Nutrition Labels (draft)
+| Command | Expect |
+| --- | --- |
+| `ios/scripts/selftest-sim.sh "iPhone 16 Pro Max"` | `SELFTEST done`, `bundle checks: all passed`, `native checks: all passed`, exit 0 (audio, storage, the data move, Siri and Shortcuts intents, `feedme://` links, the share extension's hand-off, widget entries) |
+| `EXTENSIONS=NO ios/scripts/nativetest-sim.sh "iPhone 16 Pro Max"` | `native checks: all passed` (the build without the App Group still works) |
+| `ios/scripts/authtest-sim.sh "iPhone 16 Pro Max"` | `SELFTEST-AUTH done`, `client_id checks: all passed` |
+| `ios/scripts/uitest-sim.sh "iPhone 16 Pro Max"` | the `UITEST` lines and exit 0: Xcode's accessibility audit passes on every screen, at the default and the largest text size |
+| `CHECKS=1 ios/scripts/tour-sim.sh "iPhone 16 Pro Max"` | a `SELFTEST appcheck {…}` line with `"ytBar":true`, `"viaWithRss2json":"app"`, `"rss2jsonInPage":false`, `"haStarterTopics":true` and the Substack profile refused; then look at the screenshots it lists |
+| `ios/scripts/check-release.sh` | `release checks: all passed`, built with the settings in `Base.xcconfig` (no command-line override): `FEEDME_EXTENSIONS = YES` and both extensions embedded; no Debug-only code (each marker it looks for is first found in a Debug build) and none of the screenshots' demo content; ATS has no internet exception; `ITSAppUsesNonExemptEncryption = NO`; every privacy manifest says no tracking and no data collected. Before enrolling it fails on the extensions, as it should |
+| `node scripts/check-starter-feeds.mjs` | every first-launch topic feed answers, parses, has a recent item and https episodes |
+| `python3 scripts/check-site.py` | `site checks: all passed` (tags balanced, links and anchors resolve, the `redirect_uri` link near the top, no email address) |
+| `python3 scripts/check-listing.py` | `listing checks: all passed`, with each field's length against its limit (section 4) |
+| `ios/scripts/store-shots.sh` | `7 screenshots, 1320x2868 (6.9in)`; then open `ios/build/store-shots/6.9in/contact-sheet.png` and look at every one |
+| `curl -s https://paulgibeault.github.io/feed-me/ \| grep redirect_uri` | the `feedme://auth-callback` link, after `site/publish.sh` |
+| `curl -s https://paulgibeault.github.io/feed-me/privacy.html \| grep 'Last updated'` | the date of the policy you checked |
+
+### 2. Build and release steps
+
+1. **Paid team and extensions on.** In `ios/Config/Base.xcconfig`: the paid team's `DEVELOPMENT_TEAM` and
+   `FEEDME_EXTENSIONS = YES` (Part 1, step 1). Run `ios/scripts/install-device.sh` once so automatic signing registers
+   the extensions and the App Group; on the phone, check Add Widget → Feed Me and Safari → Share → Feed Me.
+   The widgets, the share extension and Siri are what show App Review that Feed Me is more than a web page
+   (guideline 4.2), so **never submit a build without them**. `ios/scripts/check-release.sh` fails unless the
+   xcconfig turns them on and both are embedded, and `ios/scripts/testflight.sh` refuses to upload a build with
+   `FEEDME_EXTENSIONS` not `YES` (`--export-only` still runs, with a warning).
+2. **Version.** `MARKETING_VERSION = 1.0` for the first release. Commit, then run section 1.
+3. **Publish the site** (`site/publish.sh`) and check it with the two `curl` lines. The privacy policy and support
+   URLs must work before you submit.
+4. **Upload**: `ios/scripts/testflight.sh`. Wait for "Ready to Test".
+5. **Rehearse Beta App Review with external TestFlight.** Feed Me → TestFlight → External Testing → **+** → group
+   "Review rehearsal". Add the build and fill in Test Information (beta description: the description's first
+   paragraph; feedback email; review notes: section 6, with the screen recording). Beta App Review applies most of
+   the same guidelines and usually answers within a day: a rejection here costs nothing. Fix what it finds and
+   upload again.
+6. **Fill in the App Store version page** (sections 3 to 7), choose the build that passed, and **Add for Review**.
+7. **Manual release.** Under Version Release choose "Manually release this version", so we pick the day after
+   approval. (Phased release only matters for updates: leave it off for 1.0.)
+8. After release: raise `MARKETING_VERSION` before the next upload, and keep the TestFlight routine (Part 1, step 6)
+   for the family's builds.
+
+### 3. App Store Connect answers
+
+**App Information**
+
+- **Name** and **subtitle**: section 4.
+- **Category**: primary **News**; secondary **Entertainment** (podcasts) or none.
+- **Content rights** ("Does your app contain, show, or access third-party content?"): **Yes**. Then "Do you have all
+  necessary rights?": **Yes**. Feed Me is a feed reader and podcast player: it shows only what a person chooses to
+  subscribe to, fetched from the publishers' own public feeds, credited to them and linking back to them; the app
+  ships no third-party content of its own. The first-launch topics are suggestions of public feeds that the person
+  ticks to subscribe to; we don't copy, host or alter anyone's content.
+- **Age rating**: section 5.
+- **License agreement**: Apple's standard EULA.
+
+**Pricing and Availability**
+
+- **Price**: Free. **Availability**: all countries and regions **except China mainland**. There, apps that provide
+  news (RSS and feed readers and podcast apps included) need a licence from the authorities, which we don't have,
+  and App Review rejects them for that storefront.
+- **Distribution**: public, or unlisted: submit normally, then request unlisted distribution at
+  <https://developer.apple.com/support/unlisted-app-distribution/> (before or after approval). Unlisted apps don't
+  appear in search; anyone with the link can install.
+- **EU Digital Services Act**: when App Store Connect asks for trader status, declare **not a trader** (a free app, no
+  business, no revenue). A trader has to publish an address, phone number and email on the store page. If that ever
+  changes, the declaration changes too.
+
+**App Privacy: "Data Not Collected"**
+
+Apple's definition: data is *collected* when it leaves the device in a way that lets the developer (or a partner of
+the developer) access it for longer than it takes to serve the request in real time. Privacy policy URL:
+<https://paulgibeault.github.io/feed-me/privacy.html>. Answer **No, we do not collect data from this app**. Item by
+item, with what the app really does:
+
+| Apple's data type | Feed Me | Why it isn't collected |
+| --- | --- | --- |
+| Contact info, health, financial, sensitive info, contacts | Never asked for or read | n/a |
+| Location | Not used. Publishers see the phone's IP address, as with any web request | The request goes straight to the site the person subscribed to; nothing reaches us |
+| User content (subscriptions, stars, read state) | On the device; optionally in the person's **own** Home Assistant | Their own server, which we can't reach, not a partner of ours |
+| Browsing history (what is read) | On the device only; the widgets' summary is in the App Group, also on the device | Never transmitted |
+| Search history | In-app search filters the local list; the app doesn't search YouTube | Never transmitted |
+| Identifiers (user ID, device ID, advertising ID) | None: no accounts with us, no advertising identifier | n/a |
+| Usage data, diagnostics | No analytics, crash-reporting or advertising code (every privacy manifest: no tracking, no collected types) | Apple's own opt-in crash reports are Apple's, not an SDK of ours |
+| Siri requests | Voice handled by Apple; the app gets the action (and an address, for Add Feed) | Apple's service |
+| Apple Podcasts links | The podcast's ID goes to Apple's iTunes lookup to find its feed | A real-time request to Apple; nothing kept by us |
+| YouTube | Videos play through `yt.html` on GitHub Pages, which embeds youtube-nocookie.com and stores nothing | GitHub's ordinary server logs aren't something the app or we use; YouTube is the publisher being watched |
+
+Tracking: **No** (no data linked with other companies' data, no advertising identifier, no tracking domains).
+
+**Export compliance**: answered in the build (`ITSAppUsesNonExemptEncryption = NO` in `Base.xcconfig`): the app uses
+only Apple's HTTPS and Keychain, which are exempt. App Store Connect doesn't ask; no documents or annual report are
+needed.
+
+**Accessibility Nutrition Labels** (App Store Connect → the app → Accessibility). Phase C's draft follows. Before
+answering, do the on-device checks it lists: VoiceOver and Voice Control can't run in the simulator.
 
 Apple asks, per feature, whether people can complete the app's **common tasks** with it: here, picking topics on
 first launch, adding a feed, reading an article (and the full article), starring, playing a podcast (play, pause,
@@ -202,65 +260,203 @@ is in `ios/README.md` (Accessibility) and in the Phase C pull request.
 | Captions | **No** | Podcasts are audio only and feeds rarely include transcripts; YouTube videos play in YouTube's player, whose captions are YouTube's, not Feed Me's. |
 | Audio Descriptions | **No** | Feed Me has no video of its own. |
 
-### Listing copy (draft)
+### 4. Listing copy
 
-**Name**: Feed Me (fallbacks in step 2)
+`python3 scripts/check-listing.py` checks each block below against its limit and prints the counts. Limits: name 30,
+subtitle 30, promotional text 170, keywords 100 bytes, description 4000, What's New 4000 (characters). Keywords
+don't repeat words already in the name or subtitle (those count anyway), and name no other apps or companies
+(guideline 2.3.7).
 
-**Subtitle** (28/30): Feeds, articles and podcasts
+<!-- listing: name 30 -->
+```text
+Feed Me
+```
 
-**Promotional text** (170/170):
-Follow the sites, newsletters and podcasts you choose. Read full articles in a clean view, listen with
-lock-screen controls, and take it all offline. No ads, no tracking.
+If the name is taken, in this order:
 
-**Keywords** (99/100):
-`rss,atom,reader,podcasts,podcast player,news,newsletters,blogs,offline reading,articles,feeds,audio`
+<!-- listing: name-fallback-1 30 -->
+```text
+Feed Me: RSS & Podcasts
+```
 
-**Description**:
+<!-- listing: name-fallback-2 30 -->
+```text
+Feed Me – RSS Reader
+```
 
-> Feed Me is a calm reader for the things you actually chose to follow: news sites, blogs, newsletters,
-> video channels and podcasts, all in one place.
+<!-- listing: name-fallback-3 30 -->
+```text
+Feed Me Reader
+```
+
+The name under the icon stays "Feed Me" either way (`CFBundleDisplayName`).
+
+<!-- listing: subtitle 30 -->
+```text
+RSS reader & podcast player
+```
+
+<!-- listing: promotional-text 170 -->
+```text
+Follow the sites, newsletters and podcasts you choose. Read full articles in a clean view, listen offline, and catch up from widgets or Siri. No ads, no tracking.
+```
+
+<!-- listing: keywords 100 -->
+```text
+news,atom,blog,newsletter,offline,audio,episodes,widget,articles,reading,listen,headlines,magazine
+```
+
+<!-- listing: description 4000 -->
+```text
+Feed Me is a calm reader for the things you chose to follow: news sites, blogs, newsletters, video channels and podcasts, all in one place, with no account to create.
+
+START IN SECONDS
+• Pick a few topics on first launch, or paste any site, newsletter or podcast link and Feed Me finds its feed.
+• In Safari or any other app, Share → Feed Me follows the site you're looking at.
+• Bring your subscriptions from another reader with an OPML file.
+
+READ
+• New stories arrive as cards, grouped by day.
+• Open the full article in a clean reading view, in light, sepia or dark, with the typeface and text size you like.
+• Star what you want to keep. What you've read stays out of the way.
+
+LISTEN
+• A real podcast player: lock-screen, Control Center and AirPods controls, 15 seconds back and 30 forward, chapters, speed control and a sleep timer.
+• Your place in every episode is remembered.
+• New episodes download automatically, on Wi-Fi only if you like, and played ones are cleaned up for you.
+
+WIDGETS, SIRI AND SHORTCUTS
+• Listening: the episode you're on, with a play and pause button on the Home Screen; on the Lock Screen, the episode and its progress.
+• Unread: how many stories are waiting, and the newest headlines.
+• Ask Siri to resume your podcast, play the latest episode or show your unread articles, or use Feed Me's actions in the Shortcuts app.
+
+OFFLINE
+• Articles whose feed sends only a teaser are saved in full, with their pictures, so there's always something to read on the train.
+
+PRIVATE
+• No account, no ads, no analytics, no tracking. Feed Me fetches feeds straight from the people who publish them, and what you read stays on your iPhone.
+• If you run Home Assistant at home, you can sign in to it to keep your subscriptions and stars in step across your devices. It's entirely optional.
+
+Feed Me is open source.
+```
+
+**What's New**: App Store Connect has no What's New field for an app's first version. Use this as the TestFlight
+"What to Test" text for the 1.0 build, and as a starting point for 1.0.1:
+
+<!-- listing: whats-new 4000 -->
+```text
+The first release of Feed Me: follow sites, newsletters and podcasts, read full articles in a clean view, and listen with a real podcast player. With Home Screen and Lock Screen widgets, Siri and Shortcuts actions, and Add to Feed Me in the share sheet.
+```
+
+- **Support URL**: <https://paulgibeault.github.io/feed-me/>. **Marketing URL**: optional (the same page).
+- **Copyright**: `2026 Paul Gibeault`.
+
+### 5. Age rating
+
+Answer Apple's questionnaire (the one introduced in 2025, with ratings 4+, 9+, 13+, 16+ and 18+) for what the app
+itself does:
+
+- **In-app controls** (parental controls, age assurance): **No**.
+- **Capabilities**:
+  - **Unrestricted web access: Yes.** Feed Me shows whatever the feeds a person adds contain (any site's articles,
+    pictures and embedded videos) and opens their links in a Safari view inside the app. That is unrestricted web
+    content in the questionnaire's sense, even though the app isn't a browser.
+  - User-generated content, messaging and chat: **No** (nothing is posted or shared between people; Home Assistant
+    sync is the person's own data on their own server).
+  - Advertising: **No**.
+- **Mature themes, medical or wellness topics, sexuality or nudity, violence, chance-based activities**: **None** in
+  the app itself. What arrives through feeds the person chooses is what the web access answer covers.
+- **Made for Kids**: No.
+
+**Expect the highest rating (18+; 17+ before 2025)** because of the web access answer. That's normal for feed
+readers and browsers, and there's no honest way around it short of limiting which feeds can be added. Check the
+rating App Store Connect computes before saving; don't change answers to get a lower one.
+
+### 6. Review notes and attachments
+
+App Review Information: **Sign-in required: No** (no demo account). Contact: the owner's name, phone and email (seen
+only by Apple). **Notes**:
+
+> Feed Me is a feed and podcast reader. It works fully without any account or sign-in. On first launch a topic
+> picker offers public feeds (News, Technology, Science and Podcasts are ticked): tap Follow, open an article, then
+> open an episode from the Podcasts topic to see the native player, lock-screen and AirPods controls, the sleep
+> timer and downloads. Any site can be added with Add (for example, paste npr.org).
 >
-> READ
-> • Paste a site, a newsletter or a podcast link and Feed Me finds its feed.
-> • New stories arrive as cards, grouped by day.
-> • Open the full article in a clean reading view, in light, sepia or dark, with the type size you like.
-> • Star what you want to keep. Everything you've read stays out of the way.
+> Native iOS features to try:
+> - Widgets: on the Home Screen, Edit → Add Widget → Feed Me. "Listening" (small, medium) shows the episode in the
+>   player with a play/pause button that works without opening the app; on the Lock Screen it shows the episode and
+>   its progress. "Unread" (small, medium, large, Lock Screen) shows the count and the newest headlines; in the
+>   medium and large sizes each headline opens its article. Open the app once first so they have data.
+> - Siri and Shortcuts: "Resume my podcast in Feed Me", "Play the latest episode in Feed Me", "Pause my podcast in
+>   Feed Me", "Show my unread articles in Feed Me", "Add a feed to Feed Me". The same actions are in the Shortcuts app.
+> - Share sheet: in Safari, open a site (for example a news site's home page) and tap Share → Feed Me. The next time
+>   Feed Me comes to the front it finds the site's feed and subscribes.
 >
-> LISTEN
-> • A real podcast player: lock-screen and AirPods controls, 15 seconds back and 30 forward, speed control
->   and a sleep timer.
-> • Your place in every episode is remembered.
-> • Download episodes to listen offline; played ones are cleaned up for you.
+> "Home Assistant" in Settings is optional and off by default. Home Assistant is open-source home automation software
+> that people run on their own server at home; Feed Me can use the person's own server to sync subscriptions and
+> stars between their devices. We can't give reviewers access to a private home server, so the attached screen
+> recording shows sign-in and sync. No data is sent to us: the app has no backend of its own, no analytics and no ads.
 >
-> OFFLINE
-> • New episodes and articles, with their pictures, can be saved automatically, on Wi-Fi only if you like.
->
-> PRIVATE
-> • No account, no ads, no analytics, no tracking. Feed Me fetches feeds straight from the people who publish
->   them, and your reading stays on your iPhone.
-> • If you run Home Assistant at home, you can sign in to it to sync your subscriptions and stars between
->   devices. It's entirely optional.
+> Articles and episodes are fetched directly from the publishers' public feeds, over HTTPS only. YouTube videos in
+> feeds play in YouTube's own embedded player (privacy-enhanced mode) through a small page on our GitHub Pages site;
+> the app doesn't search YouTube or read its pages beyond the public feed of a channel the person adds.
 
-**Review notes** (App Review Information → Notes):
+**Attach a screen recording** (under a minute; on the phone, Control Center → Screen Recording): Settings → Home
+Assistant → enter the address → sign in on Home Assistant's page → back in Feed Me, add a feed → on a second device
+signed in to the same account, the feed appears. Before recording, make sure nothing personal is on screen: the Home
+Assistant address and user name show, so use a test user and an address you don't mind Apple seeing.
 
-> Feed Me is a feed and podcast reader. It works fully without signing in: on first launch, pick a few topics
-> (News, Technology, Science and Podcasts are ticked) or add a feed of your own (for example paste npr.org into
-> Add), open an article, and play a podcast episode to see the native player, lock-screen controls and
-> downloads.
->
-> "Sign in to Home Assistant" is optional. Home Assistant is open-source home automation software that
-> people run on their own server at home; Feed Me can use the person's own server to sync subscriptions
-> between their devices. We can't give reviewers access to a private home server, so the attached screen
-> recording shows sign-in and sync. No data is sent to us; the app has no backend of its own.
->
-> Articles and episodes are fetched directly from the publishers' public feeds. The app uses only standard
-> HTTPS (ITSAppUsesNonExemptEncryption = NO).
->
-> Native iOS features to try: podcasts play through the system player (lock screen, AirPods, Control Center,
-> sleep timer, background downloads). Home Screen and Lock Screen widgets: "Listening" with a play/pause button
-> and "Unread" with the newest headlines. In Safari, Share → Feed Me adds the site's feed. Siri and the Shortcuts
-> app: "Resume my podcast in Feed Me", "Play the latest episode in Feed Me", "Open Starred in Feed Me", "Add a feed
-> to Feed Me".
+### 7. Screenshots
 
-Attach a short screen recording (under a minute): sign in to Home Assistant, add a feed, see it appear on a
-second device.
+Made by `ios/scripts/store-shots.sh` from **made-up demo content only** (guideline 5.2: no publishers' names, logos or
+pictures): five invented publications and two invented podcasts with our own text, pictures drawn by
+`ios/scripts/store-art.swift`, and episodes spoken by macOS `say` (`ios/scripts/store-demo.py`), served on 127.0.0.1
+to a Debug build (`FeedMe/StoreShots.swift`, launch argument `-FeedMeStoreShots`). Their web addresses use the
+reserved `.example` domain. None of it is in the app, not even a Debug build: the steps come from the local server,
+and `check-release.sh` looks for every demo name in the Release build. The status bar is 9:41 with full signal and
+battery. One command regenerates them all (about two minutes), for example after a UI change:
+
+```sh
+ios/scripts/store-shots.sh                       # iPhone 16 Pro Max → ios/build/store-shots/6.9in/ (git-ignored)
+ios/scripts/store-shots.sh "iPhone 15 Pro Max"   # 1290 × 2796, also accepted in the 6.9" slot
+NOBUILD=1 ios/scripts/store-shots.sh             # reuse the last build after changing only the demo content
+```
+
+Upload in this order (the version page → iPhone 6.9" Display):
+
+| File | Shows |
+| --- | --- |
+| `01-cards.png` | The card list, Today, with the publications' icons |
+| `02-article.png` | The reading view |
+| `03-player.png` | The full podcast player: chapters, sleep timer, speed, skip |
+| `04-widgets.png` | Listening (medium and small) and Unread (small and large) on a plain wallpaper: the app's real widget views with the data the widgets get, at Home Screen sizes and margins, each with the app's name under it. iOS can't place widgets on the simulator's Home Screen by script, so this is a composite (no app icons or dock) |
+| `05-topics.png` | The first-launch topic picker: the real topics and defaults (News, Technology, Science and Podcasts ticked), filled with the made-up publications |
+| `06-episode-dark.png` | A podcast episode with show notes and chapter links, dark theme, the mini player |
+| `07-settings-dark.png` | Settings: themes, typeface, text size, offline downloads, dark |
+
+- **Sizes**: the 6.9" set (1320 × 2868) is the one App Store Connect requires; it scales it down for smaller iPhones.
+  A 6.5" set (1284 × 2778) is needed only without a 6.9" one, and this Mac has no simulator of that size. No iPad
+  set: the app is iPhone only.
+- **Replace the widgets composite with a real Home Screen before submitting** (recommended, by hand, once). After a
+  `store-shots.sh` run the demo app is still installed with its data, and the run's last line gives the simulator's
+  id, the demo folder, the port and the output folder (`for a real Home Screen: UDID=… DEMO=… PORT=… OUT=…`). Paste
+  those four assignments into the shell, then:
+  ```sh
+  python3 ios/scripts/range_serve.py "$DEMO" "$PORT" &   # the demo feeds, pictures and episodes again
+  xcrun simctl launch "$UDID" dev.garage.feedme           # the widgets get fresh data
+  ```
+  In the simulator: open Feed Me's article list once, go to the Home Screen, touch and hold → Edit → Add Widget →
+  Feed Me: Listening (medium) and Unread (large); move other apps' icons to another page. Then:
+  ```sh
+  xcrun simctl status_bar "$UDID" override --time 9:41 --dataNetwork wifi --wifiMode active --wifiBars 3 \
+    --cellularMode active --cellularBars 4 --operatorName '' --batteryState discharging --batteryLevel 100
+  xcrun simctl io "$UDID" screenshot "$OUT/04-widgets.png"
+  xcrun simctl status_bar "$UDID" clear; kill %1
+  ```
+  Look at it: only Feed Me's widgets and Apple's own icons. A later `store-shots.sh` run replaces it with the
+  composite again (it uninstalls the app and starts the folder afresh).
+- **Not captured**: the Lock Screen with the Now Playing controls. A simulator can't be locked by script, and a
+  screenshot from a phone would show a real show's artwork unless it plays the demo episode (served from the Mac to a
+  Debug build). The player screenshot shows the same controls.
+- Plain screenshots, no captions or device frames.
+

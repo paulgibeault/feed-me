@@ -29,6 +29,7 @@ else (Safari, the Home Screen web app, desktop) `NATIVE` is null and nothing cha
 | `FeedMe/AuthSelfTest.swift` | Debug-only Home Assistant self-test driven by `scripts/authtest-sim.sh` against `scripts/mock_ha.py` |
 | `FeedMe/Tour.swift` | Debug-only walk through the screens a new person sees, for screenshots (`scripts/tour-sim.sh`) |
 | `FeedMeUITests/` | XCUITest: Xcode's accessibility audit on each screen, with local fixture feeds (`scripts/uitest-sim.sh`) |
+| `FeedMe/StoreShots.swift` | Debug-only driver for the App Store screenshots (`scripts/store-shots.sh`): runs steps fetched from the demo server, shows the real widget views on a wallpaper |
 | `FeedMe/ImageStore.swift` | Pictures saved for offline reading, and each site's icon (`feedme-img://`) |
 | `FeedMe/NativeSelfTest.swift` | Debug-only check of intents, links, sharing and the widgets' data, driven by `scripts/nativetest-sim.sh` |
 | `Shared/SharedStore.swift` | What the app shares with its extensions (App Group, or the app's own defaults without one): page and player snapshots; shared links, one file each |
@@ -249,6 +250,9 @@ ios/scripts/authtest-sim.sh        # simulator: Home Assistant sign-in, adoption
 ios/scripts/tour-sim.sh            # simulator: fresh install, screenshots of every screen a new person sees
                                    # (APPEARANCE=dark, CONTENT_SIZE=accessibility-extra-extra-extra-large)
 ios/scripts/uitest-sim.sh          # simulator: accessibility audits of each screen (XCUITest), default and largest text
+ios/scripts/store-shots.sh         # simulator: the App Store screenshots, from made-up demo content (store-demo.py, store-art.swift)
+                                   # → ios/build/store-shots/<size>/NN-name.png and contact-sheet.png
+ios/scripts/check-release.sh       # Release build: no Debug-only code or demo content, ATS, export compliance, extensions
 ios/scripts/install-device.sh      # build Release and install on the paired iPhone
 ios/scripts/testflight.sh          # archive Release and upload to App Store Connect for TestFlight
 ios/scripts/testflight.sh --export-only   # archive and export an .ipa locally, no upload

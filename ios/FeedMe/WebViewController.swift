@@ -325,6 +325,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         SelfTest.pageLoaded(webView)
         SelfTest.bundleCheck(webView)
         Tour.pageLoaded(webView)
+        StoreShots.pageLoaded(webView)
         #endif
     }
 

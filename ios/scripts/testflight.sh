@@ -50,6 +50,15 @@ TEAM=$(setting DEVELOPMENT_TEAM)
 BUNDLE=$(setting PRODUCT_BUNDLE_IDENTIFIER)
 VERSION=$(setting MARKETING_VERSION)
 [ -n "$TEAM" ] || die "No DEVELOPMENT_TEAM in the build settings." "Set it in ios/Config/Base.xcconfig (or Local.xcconfig)."
+# The widgets and the share extension (and their App Group) are what App Review sees beyond the web page: never
+# upload a build without them. --export-only still runs, with a warning, so the free team can check signing.
+EXT=$(setting FEEDME_EXTENSIONS)
+if [ "$EXT" != YES ]; then
+  EXT_MSG=("FEEDME_EXTENSIONS is ${EXT:-not set}, so this build would have no widgets and no \"Add to Feed Me\"."
+    "Set FEEDME_EXTENSIONS = YES in ios/Config/Base.xcconfig (needs the paid team: docs/app-store.md, Part 1, step 1).")
+  [ "$MODE" = upload ] && die "${EXT_MSG[@]}"
+  printf 'Warning: %s\n  %s\n  Continuing (--export-only): this build must not be uploaded.\n' "${EXT_MSG[0]}" "${EXT_MSG[1]}" >&2
+fi
 
 # Xcode records which of the signed-in teams are free personal teams. Those can't use App Store Connect.
 FREE=$(defaults read com.apple.dt.Xcode IDEProvisioningTeamByIdentifier 2>/dev/null |
@@ -81,7 +90,7 @@ cp scripts/ExportOptions.plist "$OPTS"
 plutil -replace teamID -string "$TEAM" "$OPTS"
 [ "$MODE" = export ] && plutil -replace destination -string export "$OPTS"
 
-echo "Feed Me $VERSION ($BUILD), $BUNDLE, team $TEAM, signing in with $AUTH_DESC"
+echo "Feed Me $VERSION ($BUILD), $BUNDLE, team $TEAM, extensions ${EXT:-NO}, signing in with $AUTH_DESC"
 echo "Commit: $(git rev-parse --short HEAD 2>/dev/null || echo unknown)"
 
 # --- archive ---------------------------------------------------------------------------------------
