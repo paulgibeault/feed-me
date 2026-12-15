@@ -137,11 +137,14 @@ stored addresses; one added in the app by an `http://` address is stored as http
 
 | Call (page → app) | |
 | --- | --- |
-| `native.call('audio.load', {url, at, rate})` | Load an episode (kept if already loaded; the app's own saved position wins) |
+| `native.call('audio.load', {url, at, rate, video})` | Load an episode or direct video feed (kept if already loaded; the app's own saved position wins) |
 | `audio.play` / `audio.pause` / `audio.seek {t}` / `audio.rate {r}` / `audio.unload` | Player controls |
+| `audio.video {play}` | Present Apple's native `AVPlayerViewController` over the shared `AVPlayer` (PiP, AirPlay, detaches on lock so audio keeps playing; cap `video`) |
+| `audio.yield {active}` | Temporarily yield remote commands and Now Playing while an inline YouTube video is playing so AirPods don't resume a paused podcast |
 | `audio.meta {title, artist, art}` | Lock screen title, show, artwork |
 | `audio.state` | Current state |
 | `audio.sleep {secs}` | Sleep timer (0 cancels); runs while the page is frozen |
+| `openApp {url}` | Open a link via iOS Universal Links (e.g. YouTube at the current timestamp), falling back to a Safari sheet if no app handles it (cap `openApp`) |
 | `icon.save {url}` | Fetch a site's icon, keep it as a PNG of at most 128 px → its `feedme-img://` address (cap `icons`) |
 | `share {url, title}` | The system share sheet for a link (cap `share`) |
 | `haptic {style}` | `light`, `medium`, `success` or `selection` (cap `haptics`) |
@@ -169,23 +172,31 @@ today, all; unread and all set the Unread only switch as a tap would, and it sta
 `{action: 'article', id}`, `{action: 'play', id, episode}` (an episode Siri or the widget started: show it; `episode`
 has its title, show, url, art, position and duration, which the page uses if it no longer has the article).
 
-The app answers with `native.on('audio', s => …)` events: `s.type` is an `<audio>` event name
-(loadedmetadata, timeupdate, play, pause, ended, error) and `s` carries `url, t, d, paused, rate`.
+The app answers with `native.on('audio', s => …)` events (`s.type` is an `<audio>` event name:
+loadedmetadata, timeupdate, play, pause, ended, error; `s` carries `url, t, d, paused, rate, video`) and
+`native.on('app', s => …)` lifecycle events (`{state: 'background' | 'foreground'}`).
 Only the Feed Me page itself (`feedme-app://app`, or the `-FeedMeURL` copy in a development build; main frame) can
 use the bridge.
 
-## YouTube
+## YouTube & video feeds
 
 YouTube's player won't play in a page with no web address (on `feedme-app://` it shows error 153), so in the app the
 reader's video, and any YouTube iframe in an article, loads `https://paulgibeault.github.io/feed-me/yt.html?v=<id>`
 (`../site/yt.html`, `YT_WRAPPER` in `index.html`) in a frame, and that page embeds youtube-nocookie.com from a real
 https origin. It passes the player's state up (ready, playing/paused/ended, errors) and play/pause/seek down, only
-with a parent whose origin is `feedme-app://app` and only with YouTube's origins; the page uses it to pause a podcast
-when a video starts and the other way round. If the player page doesn't answer (offline, not published) or YouTube
-reports an error, the picture that opens the video in a Safari sheet takes its place. A Debug build can use another
+with a parent whose origin is `feedme-app://app` and only with YouTube's origins. The reader shows a subtle control
+bar below the video (Play/Resume/Pause with saved position, Back 15 s, Skip ad +1 min with Undo, Next, clickable
+description timestamps) and a quiet platform handoff row (**Continue in YouTube** at the current timestamp, plus
+**Queue N in YouTube** for unread walk queues via iOS Universal Links, falling back to a Safari sheet if the YouTube
+app isn't installed). While an inline YouTube video plays, `audio.yield` pauses any podcast and yields
+`MPRemoteCommandCenter` so AirPods don't accidentally resume a paused podcast; on background/lock the page saves the
+timestamp and pauses cleanly. Direct RSS video enclosures (`video/mp4`, `.m4v`, `.mov`, HLS) play natively through
+`AudioEngine`'s shared `AVPlayer` and Apple's `AVPlayerViewController` (`audio.video`), detaching the video surface on
+lock so audio continues seamlessly and reattaching immediately on unlock. If the YouTube player page doesn't answer
+(offline, not published) or YouTube reports an error, the picture link takes its place. A Debug build can use another
 copy: `python3 -m http.server 8612 --directory site`, launch with `-ytWrapper http://localhost:8612/yt.html`;
 `-FeedMeYTTest <video id>` logs a `SELFTEST yt` line (the direct embed's error 153, then the wrapped player's states).
-The web app and desktop browsers embed YouTube directly, as before.
+The web app and desktop browsers embed YouTube directly with the same controls.
 
 ## Siri, Shortcuts, widgets and the share sheet
 

@@ -1,11 +1,15 @@
+import AVKit
 import SafariServices
 import UIKit
 import WebKit
 
 /// Hosts the Feed Me page bundled in the app (`AppScheme`, feedme-app://app/index.html) and answers the page's
 /// `window.native` calls. Pages from anywhere else open in a Safari sheet and never see the bridge.
-final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandlerWithReply, WKDownloadDelegate {
+final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandlerWithReply, WKDownloadDelegate, AVPlayerViewControllerDelegate {
     private var webView: WKWebView!
+    private weak var videoController: AVPlayerViewController?
+    private var pipController: AVPlayerViewController? // retained only while Picture in Picture is active
+    private var pipActive = false
     private let home: URL = {
         #if DEBUG
         // a launch argument (-FeedMeURL http://mac.local:8080/index.html) points a development build at a served copy
@@ -59,6 +63,26 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         Downloads.shared.onEvent = { [weak self] state in self?.emit("download", state) }
         IntentInbox.shared.deliver = { [weak self] x in self?.emit("intent", x) } // Siri, Shortcuts, links (Shortcuts.swift)
         _ = NetState.shared // start watching the network now, so the first answer isn't a guess
+        let nc = NotificationCenter.default
+        nc.addObserver(self, selector: #selector(appBackground), name: UIApplication.didEnterBackgroundNotification, object: nil)
+        nc.addObserver(self, selector: #selector(appForeground), name: UIApplication.willEnterForegroundNotification, object: nil)
+    }
+
+    deinit {
+        NotificationCenter.default.removeObserver(self)
+    }
+
+    /// Locking or leaving the app: detach the video surface (unless PiP is active) so AVPlayer keeps playing audio
+    /// natively in the background, and let the page save any inline YouTube position before WebKit suspends.
+    @objc private func appBackground() {
+        if let vc = videoController, !pipActive { vc.player = nil }
+        if hasPage { emit("app", ["state": "background"]) }
+    }
+
+    /// Returning from the lock screen: reattach the video surface at the exact current second with no reload.
+    @objc private func appForeground() {
+        if let vc = videoController, vc.player == nil { vc.player = AudioEngine.shared.avPlayer }
+        if hasPage { emit("app", ["state": "foreground"]) }
     }
 
     override func viewDidLoad() {
@@ -152,7 +176,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
     static func bridgeScript() -> String {
         let url = Bundle.main.url(forResource: "bridge", withExtension: "js")!
         var info: [String: Any] = [
-            "caps": ["audio", "fetch", "download", "net", "images", "auth", "icons", "share", "haptics", "announce", "theme"],
+            "caps": ["audio", "video", "openApp", "fetch", "download", "net", "images", "auth", "icons", "share", "haptics", "announce", "theme"],
             "ha": HAAuth.shared.haURL ?? NSNull(), // Home Assistant's address, null until it's connected (Auth.swift)
             "bridge": 1,
             "app": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "",
@@ -186,18 +210,29 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
             guard let s = args["url"] as? String, let u = URL(string: s) else { return replyHandler(nil, "Bad URL") }
             // `dl` is the episode's download key (its article id), so a saved file is found even if the URL changed
             replyHandler(audio.load(url: u, key: args["dl"] as? String ?? s, gen: Int(num("gen")), at: num("at"), rate: Float(num("rate") > 0 ? num("rate") : 1),
-                                    restore: args["restore"] as? Bool ?? false), nil)
+                                    restore: args["restore"] as? Bool ?? false, video: args["video"] as? Bool ?? false), nil)
         case "audio.sleep": audio.sleep(after: num("secs")); replyHandler(true, nil)
         case "audio.play": audio.play(); replyHandler(true, nil)
         case "audio.pause": audio.pause(); replyHandler(true, nil)
         case "audio.seek": audio.seek(to: num("t")); replyHandler(true, nil)
         case "audio.rate": audio.setRate(Float(num("r") > 0 ? num("r") : 1)); replyHandler(true, nil)
+        case "audio.yield": audio.setWebVideoActive(args["active"] as? Bool ?? false); replyHandler(true, nil)
+        case "audio.video":
+            presentVideo(play: args["play"] as? Bool ?? true)
+            replyHandler(true, nil)
         case "audio.meta":
             audio.setMeta(title: args["title"] as? String ?? "", artist: args["artist"] as? String ?? "",
                           art: (args["art"] as? String).flatMap { $0.isEmpty ? nil : URL(string: $0, relativeTo: webView.url)?.absoluteString })
             replyHandler(true, nil)
-        case "audio.unload": audio.unload(); replyHandler(true, nil)
+        case "audio.unload":
+            if let vc = videoController { vc.player = nil; vc.dismiss(animated: true) }
+            audio.unload(); replyHandler(true, nil)
         case "audio.state": replyHandler(audio.state(), nil)
+        case "openApp": // Universal Link handoff to a native app (e.g. YouTube), falling back to a Safari sheet
+            guard let s = args["url"] as? String, let u = URL(string: s), u.scheme == "https" || u.scheme == "http" else {
+                return replyHandler(nil, "Bad URL")
+            }
+            openInAppOrSafari(u, replyHandler: replyHandler)
         case "download.start":
             guard let k = args["key"] as? String, let u = args["url"] as? String else { return replyHandler(nil, "Bad download") }
             Downloads.shared.start(key: k, url: u, wifiOnly: args["wifiOnly"] as? Bool ?? false)
@@ -311,6 +346,58 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         let safari = SFSafariViewController(url: url)
         safari.dismissButtonStyle = .close
         (presentedViewController ?? self).present(safari, animated: true)
+    }
+
+    /// Tries a Universal Link first (e.g. opening YouTube at the current timestamp in the YouTube app); if no app
+    /// handles the link, opens it in the usual Safari sheet instead.
+    private func openInAppOrSafari(_ url: URL, replyHandler: @escaping (Any?, String?) -> Void) {
+        UIApplication.shared.open(url, options: [.universalLinksOnly: true]) { [weak self] opened in
+            if opened {
+                replyHandler(["app": true], nil)
+            } else {
+                self?.openExternal(url)
+                replyHandler(["app": false], nil)
+            }
+        }
+    }
+
+    // MARK: native video player (AVKit over AudioEngine's shared AVPlayer)
+
+    private func presentVideo(play: Bool) {
+        let audio = AudioEngine.shared
+        guard audio.currentKey != nil else { return }
+        if play { audio.play() }
+        if let vc = videoController, vc.presentingViewController != nil {
+            if vc.player == nil { vc.player = audio.avPlayer }
+            return
+        }
+        let vc = AVPlayerViewController()
+        vc.player = audio.avPlayer
+        vc.allowsPictureInPicturePlayback = true
+        vc.canStartPictureInPictureAutomaticallyFromInline = true
+        vc.updatesNowPlayingInfoCenter = false // AudioEngine owns Lock Screen metadata and ±15/30 s controls
+        vc.delegate = self
+        videoController = vc
+        (presentedViewController ?? self).present(vc, animated: true)
+    }
+
+    func playerViewControllerWillStartPictureInPicture(_ vc: AVPlayerViewController) {
+        pipActive = true
+        pipController = vc
+    }
+
+    func playerViewControllerDidStopPictureInPicture(_ vc: AVPlayerViewController) {
+        pipActive = false
+        pipController = nil
+    }
+
+    func playerViewController(_ vc: AVPlayerViewController, restoreUserInterfaceForPictureInPictureStopWithCompletionHandler done: @escaping (Bool) -> Void) {
+        if vc.presentingViewController == nil {
+            videoController = vc
+            (presentedViewController ?? self).present(vc, animated: true) { done(true) }
+        } else {
+            done(true)
+        }
     }
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {

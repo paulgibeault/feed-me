@@ -11,12 +11,16 @@ import UIKit
 final class AudioEngine: NSObject {
     static let shared = AudioEngine()
 
-    /// (type, state) → the page. State: url, t (seconds), d (duration), paused, rate.
+    /// (type, state) → the page. State: url, t (seconds), d (duration), paused, rate, video.
     var onEvent: ((String, [String: Any]) -> Void)?
 
     private let player = AVPlayer()
+    /// Shared native player so `AVPlayerViewController` can show direct video feeds without reloading.
+    var avPlayer: AVPlayer { player }
     private var url: URL?
     private var upgraded = false // asked for over https in place of an http address
+    private var isVideo = false
+    private var webVideoActive = false // an inline web video (YouTube) owns audio right now; yield remote commands
     /// The episode loaded now, as the page names it (its web address, even when it plays from a download).
     private(set) var currentKey: String?
     private var rate: Float = 1
@@ -62,7 +66,7 @@ final class AudioEngine: NSObject {
     /// Loads an episode, or keeps it if it's the one already loaded (the page reloaded; playback shouldn't stop).
     /// Starts from `at`, except when the page is reopening its episode at launch (`restore`): then the app's own
     /// saved position wins, since it kept counting while the page was frozen in the background.
-    func load(url original: URL, key: String, gen g: Int, at: Double, rate r: Float, restore: Bool) -> [String: Any] {
+    func load(url original: URL, key: String, gen g: Int, at: Double, rate r: Float, restore: Bool, video: Bool = false) -> [String: Any] {
         // Siri or the widget started an episode before the page was up: the page reopening its older one at launch
         // mustn't replace it. The page is told to show the one playing (Shortcuts.swift), and then loads that.
         if restore, let pinned, pinned.id == currentKey, key != pinned.id, player.currentItem != nil {
@@ -70,9 +74,11 @@ final class AudioEngine: NSObject {
             return ["kept": true, "pinned": pinned.id]
         }
         pinned = nil
+        if webVideoActive { webVideoActive = false; setRemoteCommandsEnabled(true) }
         let u = original.upgradedToHTTPS // no plain http to the internet (HTTPS.swift)
         rate = r
         gen = g
+        isVideo = video
         // the same episode, even if its feed has handed out a new address since
         if u == url || key == currentKey, let item = player.currentItem, item.status != .failed {
             own = true
@@ -128,6 +134,7 @@ final class AudioEngine: NSObject {
 
     func play() {
         guard let item = player.currentItem else { return }
+        if webVideoActive { webVideoActive = false; setRemoteCommandsEnabled(true) }
         if atEnd || (ready && item.duration.seconds.isFinite && player.currentTime().seconds >= item.duration.seconds - 0.5) {
             atEnd = false
             player.seek(to: .zero) // like <audio>: play after the end starts over
@@ -136,6 +143,21 @@ final class AudioEngine: NSObject {
         player.defaultRate = rate
         player.playImmediately(atRate: rate)
         updateNowPlaying()
+    }
+
+    /// Yields remote commands and Now Playing while an inline web video (YouTube) is playing, so an AirPods tap
+    /// doesn't unexpectedly resume a paused podcast underneath it.
+    func setWebVideoActive(_ active: Bool) {
+        if active {
+            if !isPaused { pause() }
+            webVideoActive = true
+            setRemoteCommandsEnabled(false)
+            MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+        } else if webVideoActive {
+            webVideoActive = false
+            setRemoteCommandsEnabled(true)
+            updateNowPlaying()
+        }
     }
 
     func pause() {
@@ -215,7 +237,7 @@ final class AudioEngine: NSObject {
         player.pause()
         if let currentKey { var s = Self.saved(); s[currentKey] = nil; UserDefaults.standard.set(s, forKey: Self.savedKey) }
         player.replaceCurrentItem(with: nil)
-        url = nil; currentKey = nil; ready = false; pinned = nil
+        url = nil; currentKey = nil; ready = false; pinned = nil; isVideo = false
         Downloads.shared.playerReleased()
         publish() // closed: the widget offers the newest episode instead
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
@@ -224,7 +246,7 @@ final class AudioEngine: NSObject {
 
     func state() -> [String: Any] {
         var s: [String: Any] = ["url": url?.absoluteString ?? "", "gen": gen, "own": own,
-                                "paused": isPaused, "rate": rate]
+                                "paused": isPaused, "rate": rate, "video": isVideo]
         s["t"] = position
         s["local"] = (player.currentItem?.asset as? AVURLAsset)?.url.isFileURL ?? false // playing a download
         if let d = player.currentItem?.duration.seconds, d.isFinite, d > 0 { s["d"] = d }
@@ -334,8 +356,18 @@ final class AudioEngine: NSObject {
         c.previousTrackCommand.isEnabled = false
     }
 
+    private func setRemoteCommandsEnabled(_ on: Bool) {
+        let c = MPRemoteCommandCenter.shared()
+        c.playCommand.isEnabled = on
+        c.pauseCommand.isEnabled = on
+        c.togglePlayPauseCommand.isEnabled = on
+        c.skipBackwardCommand.isEnabled = on
+        c.skipForwardCommand.isEnabled = on
+        c.changePlaybackPositionCommand.isEnabled = on
+    }
+
     private func updateNowPlaying() {
-        guard url != nil else { MPNowPlayingInfoCenter.default().nowPlayingInfo = nil; return }
+        guard url != nil, !webVideoActive else { MPNowPlayingInfoCenter.default().nowPlayingInfo = nil; return }
         let s = state()
         var info: [String: Any] = [
             MPMediaItemPropertyTitle: title.isEmpty ? "Feed Me" : title,
@@ -344,7 +376,7 @@ final class AudioEngine: NSObject {
             MPNowPlayingInfoPropertyElapsedPlaybackTime: s["t"] as? Double ?? 0,
             MPNowPlayingInfoPropertyPlaybackRate: isPaused ? 0.0 : Double(rate),
             MPNowPlayingInfoPropertyDefaultPlaybackRate: Double(rate),
-            MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue,
+            MPNowPlayingInfoPropertyMediaType: (isVideo ? MPNowPlayingInfoMediaType.video : MPNowPlayingInfoMediaType.audio).rawValue,
         ]
         if let d = s["d"] as? Double { info[MPMediaItemPropertyPlaybackDuration] = d }
         if let artwork { info[MPMediaItemPropertyArtwork] = artwork }
@@ -353,7 +385,7 @@ final class AudioEngine: NSObject {
 
     private func activateSession() {
         let s = AVAudioSession.sharedInstance()
-        try? s.setCategory(.playback, mode: .spokenAudio)
+        try? s.setCategory(.playback, mode: isVideo ? .moviePlayback : .spokenAudio)
         try? s.setActive(true)
     }
 
