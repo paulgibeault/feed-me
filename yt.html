@@ -71,7 +71,7 @@ p{position:fixed;inset:0;margin:auto;height:1.5em;text-align:center}
       const { cmd, t } = e.data;
       if (cmd === 'play') yt('playVideo');
       else if (cmd === 'pause') yt('pauseVideo');
-      else if (cmd === 'seek' && Number.isFinite(t) && t >= 0) yt('seekTo', [t, true]);
+      else if (cmd === 'seek' && Number.isFinite(t) && t >= 0) { last.t = t; last.sent = 0; yt('seekTo', [t, true]); }
       return;
     }
     if (e.source !== f.contentWindow || !YT.has(e.origin) || typeof e.data !== 'string') return;
