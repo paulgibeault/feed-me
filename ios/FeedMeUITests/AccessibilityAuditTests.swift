@@ -19,6 +19,9 @@ final class AccessibilityAuditTests: XCTestCase {
         if let size = env["FEEDME_CONTENT_SIZE"], !size.isEmpty {
             app.launchArguments += ["-UIPreferredContentSizeCategoryName", size]
         }
+        if let fixtures = env["FEEDME_FIXTURES"], !fixtures.isEmpty {
+            app.launchArguments += ["-ytWrapper", "\(fixtures)/yt.html"]
+        }
         app.launch()
     }
 
@@ -68,8 +71,38 @@ final class AccessibilityAuditTests: XCTestCase {
         // paused for the audit: the times change every second, and the audit can't name an element that changed
         tap(web.buttons["Pause"])
         XCTAssertTrue(web.buttons["Play"].waitForExistence(timeout: 5), "the play button says Play when paused")
+        XCTAssertTrue(web.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Next:'")).firstMatch.exists, "the full-screen player offers Next")
         try audit("player")
         tap(close)
+
+        // a video feed: subtle video controls (play/pause, skip ad + undo, next) and YouTube handoff
+        tap(web.buttons["Back"])
+        tap(web.buttons["Show feeds"])
+        tap(web.buttons["Add"])
+        subscribe(web, "\(fixtures)/videos.xml")
+        let video = web.buttons.matching(NSPredicate(format: "label BEGINSWITH 'First fixture video'")).firstMatch
+        XCTAssertTrue(video.waitForExistence(timeout: 30), "the fixture video feed in the list")
+        tap(video)
+        let ytPlay = web.buttons["Play video"]
+        XCTAssertTrue(ytPlay.waitForExistence(timeout: 10), "video Play button")
+        let ytAd = web.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Skip ad'")).firstMatch
+        XCTAssertTrue(ytAd.exists, "video Skip ad button")
+        // at Accessibility XXXL the title and 16:9 player push the video bar behind the bottom reader bar; scroll from above the iframe
+        let barTop = web.buttons["Star"].frame.minY
+        for _ in 0..<6 where !ytAd.isHittable || ytAd.frame.maxY > barTop - 8 {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.10)))
+        }
+        tap(ytAd)
+        XCTAssertTrue(web.buttons["Undo skipping"].waitForExistence(timeout: 5), "Undo appears after Skip ad")
+        XCTAssertTrue(web.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Continue in YouTube'")).firstMatch.exists, "Continue in YouTube shows timestamp")
+        XCTAssertTrue(web.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Queue 2 in YouTube'")).firstMatch.exists, "Queue in YouTube shows unread count")
+        tap(web.buttons["Undo skipping"])
+        XCTAssertTrue(web.buttons["Open in YouTube"].waitForExistence(timeout: 5), "Undo restores the timestamp")
+        tap(ytAd)
+        try audit("video")
+        tap(web.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Next:'")).firstMatch)
+        XCTAssertTrue(web.staticTexts["Second fixture video"].waitForExistence(timeout: 10), "Next advances to the second video")
 
         // settings
         tap(web.buttons["Back"])

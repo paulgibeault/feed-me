@@ -28,6 +28,25 @@ para="<p>This paragraph has enough words in it to read like the body of a real s
 { echo "<?xml version=\"1.0\"?><rss version=\"2.0\" xmlns:itunes=\"http://www.itunes.com/dtds/podcast-1.0.dtd\"><channel><title>Fixture Podcast</title><link>$BASE/</link><itunes:image href=\"$BASE/pic.png\"/>"
   for n in one two; do echo "<item><title>Episode $n of the fixture podcast</title><guid>fx-ep-$n</guid><pubDate>$now</pubDate><enclosure url=\"$BASE/episode.m4a\" type=\"audio/mp4\" length=\"100000\"/><itunes:duration>2:00</itunes:duration><description><![CDATA[<p>Show notes for episode $n. 0:10 The start. 1:00 The middle.</p>]]></description></item>"; done
   echo "</channel></rss>"; } > "$FIX/podcast.xml"
+{ echo "<?xml version=\"1.0\"?><feed xmlns=\"http://www.w3.org/2005/Atom\" xmlns:yt=\"http://www.youtube.com/xml/schemas/2015\"><title>Fixture Videos</title><link href=\"$BASE/\"/>"
+  echo "<entry><id>yt:video:dQw4w9WgXcQ</id><yt:videoId>dQw4w9WgXcQ</yt:videoId><title>First fixture video</title><link rel=\"alternate\" href=\"https://www.youtube.com/watch?v=dQw4w9WgXcQ\"/><published>2026-12-14T12:00:00Z</published><summary>Video notes for the fixture item. 0:10 The start. 1:30 The middle.</summary></entry>"
+  echo "<entry><id>yt:video:M7lc1UVf-VE</id><yt:videoId>M7lc1UVf-VE</yt:videoId><title>Second fixture video</title><link rel=\"alternate\" href=\"https://www.youtube.com/watch?v=M7lc1UVf-VE\"/><published>2026-12-14T11:00:00Z</published><summary>Another video in the queue.</summary></entry>"
+  echo "</feed>"; } > "$FIX/videos.xml"
+cat > "$FIX/yt.html" <<'HTML'
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Video stub</title></head>
+<body style="margin:0;background:#000"><script>
+const APP = 'feedme-app://app';
+let state = 5, t = Number(new URLSearchParams(location.search).get('start')) || 0;
+const up = m => window.parent.postMessage({ feedme: 'yt', ...m }, APP);
+addEventListener('message', e => {
+  if (e.origin !== APP || e.data?.feedme !== 'yt') return;
+  if (e.data.cmd === 'play') { state = 1; up({ type: 'state', state, t, d: 600 }); }
+  else if (e.data.cmd === 'pause') { state = 2; up({ type: 'state', state, t, d: 600 }); }
+  else if (e.data.cmd === 'seek' && Number.isFinite(e.data.t)) { t = e.data.t; up({ type: 'state', state, t, d: 600 }); }
+});
+up({ type: 'ready' });
+</script></body></html>
+HTML
 for a in a1 a2 a3; do echo "<!doctype html><html><head><title>$a</title></head><body><article><h1>$a</h1>$para$para$para$para</article></body></html>" > "$FIX/$a.html"; done
 
 python3 ios/scripts/range_serve.py "$FIX" "$MEDIA_PORT" & P=$!
