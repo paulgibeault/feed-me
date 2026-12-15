@@ -121,7 +121,9 @@ final class AudioEngine: NSObject {
     var isAtEnd: Bool { atEnd }
 
     private func setItem(_ source: URL) {
-        let item = AVPlayerItem(url: source)
+        let item = source.isFileURL
+            ? AVPlayerItem(url: source)
+            : AVPlayerItem(asset: AVURLAsset(url: source, options: [AVURLAssetHTTPCookiesKey: [] as [HTTPCookie]]))
         itemObservers = [item.observe(\.status, options: [.new]) { [weak self] item, _ in
             Task { @MainActor in self?.itemStatusChanged(item) }
         }]
@@ -202,7 +204,7 @@ final class AudioEngine: NSObject {
             var req = URLRequest(url: artURL, timeoutInterval: 15)
             req.httpShouldHandleCookies = false
             guard let (data, resp) = try? await NativeFetch.mediaSession.data(for: req, delegate: UpgradeRedirects.shared),
-                  (resp as? HTTPURLResponse)?.statusCode ?? 0 < 300,
+                  (200..<300).contains((resp as? HTTPURLResponse)?.statusCode ?? 0),
                   data.count <= 10_000_000,
                   let image = UIImage(data: data) else { return }
             // a small copy for the Listening widget, which can't load pictures itself

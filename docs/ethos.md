@@ -31,7 +31,7 @@ Feed Me talks straight to the sites you choose to follow:
 
 - **No middleman proxies:** Feeds, full articles, images, site icons, and podcast episodes are fetched directly by native code (`NativeFetch.swift`, `ImageStore.swift`, `Downloads.swift`, `AudioEngine.swift`). Nothing is routed through a third-party proxy or feed-conversion service.
 - **No third-party favicon service:** Site icons are discovered directly from each publisher's own site (`findIcon`), shrunk locally to ≤128 px PNGs in `ImageStore.swift`, and cached on-device.
-- **Cookie-less and cache-isolated:** Native HTTP sessions use `.ephemeral` configurations with cookies disabled (`httpShouldSetCookies = false`, `httpCookieAcceptPolicy = .never`) and `urlCache = nil`, and background episode downloads disable cookies too.
+- **Cookie-less native networking:** Native HTTP sessions (`NativeFetch`, `ImageStore`, `AudioEngine` artwork, `HAAuth`) use `.ephemeral` configurations with cookies disabled (`httpShouldSetCookies = false`, `httpCookieAcceptPolicy = .never`) and `urlCache = nil`; background episode downloads disable cookies too, and `AVPlayer` streams remote media with `AVURLAssetHTTPCookiesKey: []`. (Uncached inline article images or third-party embeds rendered directly inside WebKit use WebKit's standard networking, with `referrerpolicy="no-referrer"`.)
 - **HTTPS-only to the internet:** `Info.plist` has no App Transport Security internet exception. Legacy `http://` URLs in feeds, images, redirects, and enclosures are upgraded to `https://` (`HTTPS.swift` and `toHttps()`/`httpsHtml()`); sites without working HTTPS fail with a clear explanation instead of silently downgrading.
 
 ---
@@ -49,7 +49,7 @@ Your reading life lives on your iPhone, in open formats you can take with you at
 
 Cross-device sync is entirely optional — Feed Me works indefinitely with no server at all. If you already run [Home Assistant](https://www.home-assistant.io/) on your own hardware, you can sign in to keep subscriptions and starred articles in step across your devices:
 
-- **Your server, your rules:** Subscriptions and stars are stored in your own Home Assistant user profile (`frontend/get_user_data` / `frontend/set_user_data`, key `feed_me`). Read state, settings, playback positions, and cached articles stay on each device.
+- **Your server, your rules:** Subscriptions and stars are stored in your own Home Assistant user profile (`frontend/get_user_data` / `frontend/set_user_data`, key `feed_me`); admins can also share an optional starter feed list for new household accounts under `frontend/get_system_data` / `frontend/set_system_data` (same `feed_me` key). Read state, settings, playback positions, and cached articles stay on each device.
 - **Standard, minimal auth:** Sign-in uses Home Assistant's OAuth flow with random `state` and PKCE S256 in `ASWebAuthenticationSession` (`prefersEphemeralWebBrowserSession = true`; `Auth.swift`). Refresh tokens live in the iOS Keychain (`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`) and are revoked on sign-out.
 - **Strictly sync-only:** The app exposes no Home Assistant REST bridge and never creates integrations, reads home entities, or calls Home Assistant services. Signing in gives Feed Me sync — nothing else.
 
@@ -71,7 +71,7 @@ Real data sovereignty means stating plainly where external hosts are still invol
 
 | Destination | When it's contacted | Why & how it's minimized |
 | --- | --- | --- |
-| **Publishers you subscribe to** | Refreshing feeds, reading articles, loading images/icons, playing/downloading podcasts; and (when offline saving is on) pre-fetching recent unread teaser articles and their first few pictures | Fetched directly without cookies and with `referrerpolicy="no-referrer"`. Publishers see your IP address, as with any browser. |
+| **Publishers you subscribe to** | Refreshing feeds, reading articles, loading images/icons, playing/downloading podcasts; and (when offline saving is on) pre-fetching recent unread teaser articles and their first few pictures | Native fetches, downloads, and media streams send no cookies; article images use `referrerpolicy="no-referrer"`. Publishers see your IP address, as with any browser. |
 | **GitHub Pages (`paulgibeault.github.io/feed-me/`)** | (1) Playing a YouTube video (`yt.html`); (2) Once per Home Assistant sign-in (`client_id` metadata page) | Static HTML hosted by GitHub Pages — no backend, no cookies, no storage. `yt.html` exists only because YouTube refuses playback inside a custom-scheme (`feedme-app://`) page (error 153) and relays messages only with `feedme-app://app`. For offline/private HA setups, `<ha>/local/feed-me/` works as the fallback `client_id`. |
 | **YouTube (`youtube-nocookie.com`, `i.ytimg.com`)** | Opening a YouTube feed item or an article that embeds one | Uses Google's privacy-enhanced embed domain (`youtube-nocookie.com`); falls back to a thumbnail link when offline. The app never searches YouTube or scrapes its pages beyond standard `<link rel="alternate">` feed autodiscovery on a pasted channel URL. |
 | **Other article embeds** | Opening an article that embeds Vimeo, SoundCloud, Spotify, or Twitch | Restricted to explicit `/embed/` allowlists inside sandboxed iframes; all other iframes are turned into plain links. |

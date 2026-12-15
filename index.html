@@ -1002,9 +1002,39 @@ const hash = s => fnv(s, 0x811c9dc5) + fnv(s, 0x2b8e3f1d);
 const host = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
 const absUrl = (u, base) => { try { return new URL(u, base).href; } catch { return ''; } };
 const safeUrl = (u, base, { mailto = false, localImg = false } = {}) => {
-  const v = absUrl(u, base);
+  if (typeof u !== 'string' || !u.trim()) return '';
+  const v = absUrl(u.trim(), base);
   return /^https?:\/\//i.test(v) || (mailto && /^mailto:/i.test(v)) || (localImg && /^feedme-img:\/\//i.test(v)) ? v : '';
 };
+// Spec-compliant srcset parser: preserves commas inside CDN URLs (Substack, Cloudinary, Cloudflare)
+// when not followed by whitespace.
+function mapSrcset(raw, fn) {
+  const s = String(raw || ''), out = [];
+  let i = 0;
+  while (i < s.length) {
+    while (i < s.length && /[\s,]/.test(s[i])) i++;
+    if (i >= s.length) break;
+    const u0 = i;
+    while (i < s.length && !/\s/.test(s[i])) i++;
+    let u = s.slice(u0, i), desc = '';
+    if (u.endsWith(',')) {
+      u = u.replace(/,+$/, '');
+    } else {
+      while (i < s.length && /\s/.test(s[i])) i++;
+      let d0 = i, parens = 0;
+      while (i < s.length && (parens > 0 || s[i] !== ',')) {
+        if (s[i] === '(') parens++; else if (s[i] === ')' && parens > 0) parens--;
+        i++;
+      }
+      desc = s.slice(d0, i).trim();
+      if (i < s.length && s[i] === ',') i++;
+    }
+    if (!u) continue;
+    const mapped = fn(u);
+    if (mapped) out.push(desc ? `${mapped} ${desc}` : mapped);
+  }
+  return out.join(', ');
+}
 // false for the page bundled in the iPhone app (feedme-app://app/): no same-origin proxy, no service worker, no hub
 const WEB_PAGE = /^https?:$/.test(location.protocol);
 // the current iPhone app (the bundled page, or a development copy loaded into it): see the "app" class at the top
@@ -1258,7 +1288,7 @@ async function appFetch(url) {
 // still allow http, and must keep storing the addresses that worked.
 const APP_HTTPS = !!window.native?.caps?.includes('auth');
 // Genuine local-network / loopback / private addresses only (never public IP literals).
-const LOCAL_HOST = /^(localhost|[^.]+|.*\.local|127\.\d+\.\d+\.\d+|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|169\.254\.\d+\.\d+|\[(::1|f[cd][0-9a-f]{2}:.*|fe[89ab][0-9a-f]:.*)\])$/i;
+const LOCAL_HOST = /^(localhost|[^.:\[\]]+|.*\.local|127\.\d+\.\d+\.\d+|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|169\.254\.\d+\.\d+|\[(::1|f[cd][0-9a-f]{2}:.*|fe[89ab][0-9a-f]:.*)\])$/i;
 function toHttps(u) {
   if (!APP_HTTPS || !/^http:\/\//i.test(u || '')) return u;
   try { const x = new URL(u); if (LOCAL_HOST.test(x.hostname)) return u; x.protocol = 'https:'; if (x.port === '80') x.port = ''; return x.href; } catch { return u; }
@@ -1273,10 +1303,7 @@ function httpsHtml(h) {
       if (v && /^http:\/\//i.test(v)) el.setAttribute(at, toHttps(v));
     }
     if (el.hasAttribute('srcset')) {
-      el.setAttribute('srcset', el.getAttribute('srcset').split(',').map(p => {
-        const [u, d] = p.trim().split(/\s+/);
-        return (u ? toHttps(u) : '') + (d ? ' ' + d : '');
-      }).filter(Boolean).join(', '));
+      el.setAttribute('srcset', mapSrcset(el.getAttribute('srcset'), toHttps));
     }
   }
   return doc.body.innerHTML;
@@ -1938,11 +1965,7 @@ function sanitize(html, base) {
         if (!v) el.removeAttribute(at); else el.setAttribute(at, v);
       }
       if (el.hasAttribute('srcset')) {
-        const cleaned = el.getAttribute('srcset').split(',').map(p => {
-          const [u, d] = p.trim().split(/\s+/);
-          const v = safeUrl(u, base);
-          return v ? v + (d ? ' ' + d : '') : '';
-        }).filter(Boolean).join(', ');
+        const cleaned = mapSrcset(el.getAttribute('srcset'), u => safeUrl(u, base));
         if (cleaned) el.setAttribute('srcset', cleaned); else el.removeAttribute('srcset');
       }
       if (tag === 'a') { el.target = '_blank'; el.rel = 'noopener noreferrer'; }
@@ -1958,9 +1981,9 @@ function sanitize(html, base) {
           if (src) { const a = doc.createElement('a'); a.href = src; a.textContent = 'Embedded content: ' + host(src); a.target = '_blank'; a.rel = 'noopener noreferrer'; el.replaceWith(a); } else el.remove();
           continue;
         }
-        // Always use YouTube's privacy-enhanced domain for article embeds
-        if (/^https:\/\/(www\.)?youtube\.com\/embed\//.test(src)) {
-          src = src.replace(/^https:\/\/(www\.)?youtube\.com\/embed\//, 'https://www.youtube-nocookie.com/embed/');
+        // Always normalize YouTube article embeds to https://www.youtube-nocookie.com/embed/
+        if (/^https:\/\/(www\.)?youtube(-nocookie)?\.com\/embed\//.test(src)) {
+          src = src.replace(/^https:\/\/(www\.)?youtube(-nocookie)?\.com\/embed\//, 'https://www.youtube-nocookie.com/embed/');
           el.setAttribute('src', src);
         }
         el.textContent = '';
@@ -4417,8 +4440,8 @@ const lsGet = (k, d) => { try { return JSON.parse(localStorage.getItem(k) || 'nu
 const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
 const authErr = msg => Object.assign(new Error(msg), { auth: true });
 // In the iOS app (caps 'auth') the app holds the session: it signs in with a system sheet, keeps the refresh token in
-// the Keychain and hands this page a current access token for the WebSocket; REST calls go through it too (a page
-// on the app's own origin can't call HA: CORS). The hub hand-over and HA's stored tokens stay web-only.
+// the Keychain and hands this page a current access token for the sync WebSocket (strictly subscriptions and stars).
+// The hub hand-over and HA's stored tokens stay web-only.
 // "Don't sync on this phone" is feedme.local ("Use on this device only").
 const NAUTH = window.native?.caps?.includes('auth') ? window.native : null;
 const nCall = (m, a) => NAUTH.call(m, a).catch(e => { const t = String(e?.message || e); throw t.startsWith('AUTH: ') ? authErr(t.slice(6)) : new Error(t); });

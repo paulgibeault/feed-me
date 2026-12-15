@@ -36,7 +36,7 @@ final class ImageStore: NSObject, WKURLSchemeHandler, @unchecked Sendable {
         let data: Data, response: URLResponse
         do { (data, response) = try await NativeFetch.mediaSession.data(for: req, delegate: UpgradeRedirects.shared) }
         catch { throw HTTPSOnly.explain(error, upgraded: url != original) }
-        guard (response as? HTTPURLResponse)?.statusCode ?? 0 < 300, response.mimeType?.hasPrefix("image/") == true else { throw NativeFetch.FetchError("Not a picture") }
+        guard (200..<300).contains((response as? HTTPURLResponse)?.statusCode ?? 0), response.mimeType?.hasPrefix("image/") == true else { throw NativeFetch.FetchError("Not a picture") }
         guard data.count < 15_000_000 else { throw NativeFetch.FetchError("Picture too large") }
         let jpeg = try await Task.detached(priority: .utility) { () throws -> Data in
             // decode straight to at most 1000 px: a full decode of a huge photo can take hundreds of MB
@@ -77,7 +77,7 @@ final class ImageStore: NSObject, WKURLSchemeHandler, @unchecked Sendable {
         let data: Data, response: URLResponse
         do { (data, response) = try await NativeFetch.mediaSession.data(for: req, delegate: UpgradeRedirects.shared) }
         catch { throw HTTPSOnly.explain(error, upgraded: url != original) }
-        guard (response as? HTTPURLResponse)?.statusCode ?? 0 < 300, response.mimeType?.hasPrefix("text/") != true else { throw NativeFetch.FetchError("Not a picture") }
+        guard (200..<300).contains((response as? HTTPURLResponse)?.statusCode ?? 0), response.mimeType?.hasPrefix("text/") != true else { throw NativeFetch.FetchError("Not a picture") }
         guard data.count < 2_000_000 else { throw NativeFetch.FetchError("Icon too large") }
         let png = try await Task.detached(priority: .utility) { () throws -> Data in
             // an .ico holds several sizes: take the largest

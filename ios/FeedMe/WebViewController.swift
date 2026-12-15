@@ -319,8 +319,8 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-        // <a download> (OPML export) becomes a file to share
-        if action.shouldPerformDownload { return decisionHandler(.download) }
+        // <a download> (OPML export) becomes a file to share (main frame only)
+        if action.shouldPerformDownload { return decisionHandler(action.sourceFrame.isMainFrame ? .download : .cancel) }
         guard let url = action.request.url, action.targetFrame?.isMainFrame ?? true else { return decisionHandler(.allow) }
         if action.targetFrame == nil || !staysInApp(url) {
             openExternal(url)
@@ -436,7 +436,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let base = (suggestedFilename as NSString).lastPathComponent
-        let safe = base.isEmpty || base == "." || base == ".." ? "download" : base
+        let safe = base.isEmpty || base == "." || base == ".." || base == "/" ? "download" : base
         let dest = dir.appendingPathComponent(safe)
         downloads[ObjectIdentifier(download)] = dest
         completionHandler(dest)

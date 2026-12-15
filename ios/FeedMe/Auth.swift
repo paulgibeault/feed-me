@@ -132,9 +132,13 @@ final class HAAuth: NSObject, ASWebAuthenticationPresentationContextProviding {
     static func normalize(_ raw: String) throws -> String {
         var s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         if !s.contains("://") { s = "https://" + s }
+        let hostAllowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyz0123456789.-:")
         guard let c = URLComponents(string: s), let scheme = c.scheme?.lowercased(), scheme == "https" || scheme == "http",
-              let host = c.host?.lowercased(), !host.isEmpty else { throw AuthError("That isn't a web address") }
-        return "\(scheme)://\(host.contains(":") ? "[\(host)]" : host)" + (c.port.map { ":\($0)" } ?? "")
+              let host = c.host?.lowercased(), !host.isEmpty,
+              host.unicodeScalars.allSatisfy({ hostAllowed.contains($0) }) else { throw AuthError("That isn't a web address") }
+        let out = "\(scheme)://\(host.contains(":") ? "[\(host)]" : host)" + (c.port.map { ":\($0)" } ?? "")
+        guard URL(string: out + "/auth/providers") != nil else { throw AuthError("That isn't a web address") }
+        return out
     }
 
     /// Connects (checks that a Home Assistant answers there) or, with no address, disconnects. A different HA signs out.
@@ -145,7 +149,8 @@ final class HAAuth: NSObject, ASWebAuthenticationPresentationContextProviding {
             return nil
         }
         let url = try Self.normalize(raw)
-        var req = URLRequest(url: URL(string: url + "/auth/providers")!, timeoutInterval: 10)
+        guard let providersURL = URL(string: url + "/auth/providers") else { throw AuthError("That isn't a web address") }
+        var req = URLRequest(url: providersURL, timeoutInterval: 10)
         req.cachePolicy = .reloadIgnoringLocalCacheData
         do {
             let (data, r) = try await Self.http.data(for: req)

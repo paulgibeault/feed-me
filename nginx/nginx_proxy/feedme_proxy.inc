@@ -5,7 +5,7 @@ proxy_http_version 1.1;
 proxy_ssl_server_name on;
 proxy_ssl_verify on;
 proxy_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;
-proxy_ssl_verify_depth 2;
+proxy_ssl_verify_depth 5;
 proxy_connect_timeout 10s;
 proxy_read_timeout 25s;
 proxy_buffering on;

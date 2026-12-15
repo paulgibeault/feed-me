@@ -51,6 +51,7 @@ def check(ok, what):
 check(adopted.get('homeOn') is False, 'homeOn must be false in the app')
 check(adopted.get('tvShown') is False, 'Play on TV must be hidden in the app')
 check('Unknown method ha.api' in str(adopted.get('haApi', '')), 'ha.api must not exist in the app')
+check(bool(ml), 'mock HA log must be non-empty')
 check(not any(l.startswith(('api ', 'ws todo/', 'ws call_service')) for l in ml), f'unexpected HA control/todo calls: {[l for l in ml if l.startswith(("api ", "ws todo/", "ws call_service"))]}')
 print('sync-only checks: ' + ('all passed' if not bad else 'FAILED: ' + '; '.join(bad)))
 sys.exit(1 if bad else 0)

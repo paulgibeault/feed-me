@@ -28,7 +28,7 @@ final class AppScheme: NSObject, WKURLSchemeHandler {
         }
         let mime = UTType(filenameExtension: file.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
         var extra: [String: String] = ["X-Content-Type-Options": "nosniff"]
-        if rel == "index.html", let html = String(data: data, encoding: .utf8) {
+        if file == root.appendingPathComponent("index.html"), let html = String(data: data, encoding: .utf8) {
             let nonce = Self.randomNonce()
             data = Data(html.replacingOccurrences(of: "<script>", with: "<script nonce=\"\(nonce)\">").utf8)
             extra["Content-Security-Policy"] = Self.csp(nonce: nonce)
@@ -57,10 +57,14 @@ final class AppScheme: NSObject, WKURLSchemeHandler {
     /// user's configured Home Assistant WebSocket (when connected); frames allow only the supported video/audio embeds.
     private static func csp(nonce: String) -> String {
         var connect = ["'self'"]
-        if let ha = UserDefaults.standard.string(forKey: "haURL"), !ha.isEmpty {
-            let ws = ha.hasPrefix("https://") ? "wss://" + ha.dropFirst(8)
-                   : ha.hasPrefix("http://") ? "ws://" + ha.dropFirst(7) : ""
-            if !ws.isEmpty { connect.append(ws) }
+        if let ha = UserDefaults.standard.string(forKey: "haURL"),
+           let c = URLComponents(string: ha),
+           let scheme = c.scheme?.lowercased(), scheme == "https" || scheme == "http",
+           let host = c.host?.lowercased(), !host.isEmpty,
+           host.unicodeScalars.allSatisfy({ CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyz0123456789.-:").contains($0) }) {
+            let wsScheme = scheme == "https" ? "wss" : "ws"
+            let h = host.contains(":") ? "[\(host)]" : host
+            connect.append("\(wsScheme)://\(h)" + (c.port.map { ":\($0)" } ?? ""))
         }
         var frames = [
             "https://paulgibeault.github.io",
