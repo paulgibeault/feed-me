@@ -27,6 +27,8 @@ a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 nav{display:flex;gap:1.2rem;font-size:.95rem;margin-bottom:2rem}
 ul{padding-left:1.2em}
 li{margin:.3em 0}
+h3{font-family:var(--ui);font-size:1rem;margin:1.6em 0 .2em}
+.toc{font-family:var(--ui);font-size:.95rem}
 footer{margin-top:3rem;padding-top:1rem;border-top:1px solid var(--border);color:var(--muted);font-size:.85rem}
 </style>
 </head>
@@ -34,34 +36,96 @@ footer{margin-top:3rem;padding-top:1rem;border-top:1px solid var(--border);color
 <main>
 <header><svg aria-hidden="true" viewBox="0 0 512 512"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e2672f"/><stop offset="1" stop-color="#b23a14"/></linearGradient></defs><rect width="512" height="512" rx="112" fill="url(#g)"/><g fill="none" stroke="#fff6ea" stroke-width="44" stroke-linecap="round"><path d="M150 250a112 112 0 0 1 112 112"/><path d="M150 150a212 212 0 0 1 212 212"/></g><circle cx="166" cy="346" r="32" fill="#fff6ea"/></svg><div><h1>Feed Me</h1><p class="lede">A calm reader for feeds and podcasts</p></div></header>
 <nav aria-label="Site"><a href="./">Support</a><a href="privacy.html">Privacy</a></nav>
-<p>Feed Me is a calm reader for the feeds, newsletters and podcasts you choose. It shows the newest
-stories as cards, opens full articles in a clean reading view, and plays podcasts with lock-screen and AirPods
-controls. There are no ads, no accounts with us and no tracking.</p>
+<p>Feed Me is a calm reader for the sites, newsletters, video channels and podcasts you choose. It shows the
+newest stories as cards, opens full articles in a clean reading view, and plays podcasts with lock-screen and
+AirPods controls. There are no ads, no accounts with us and no tracking.</p>
 
-<h2>What it does</h2>
+<h2 id="features">What it does</h2>
 <ul>
-<li>Follow RSS and Atom feeds, podcasts and YouTube channels by pasting a site or feed address.</li>
-<li>Read the full article without leaving the app, in a light, sepia or dark theme.</li>
-<li>Play podcasts with a sleep timer, speed control, and positions that are kept when you pause.</li>
-<li>Download episodes and save articles with their pictures to read and listen offline.</li>
-<li>Optional: sign in to your own Home Assistant to sync subscriptions and stars between your devices.</li>
+<li><strong>Follow anything with a feed.</strong> Paste a site, a newsletter, a podcast or a YouTube channel
+address and Feed Me finds its RSS or Atom feed. On first launch, pick a few topics to start with.</li>
+<li><strong>Read.</strong> New stories arrive as cards, grouped by day. Articles open in a clean reading view,
+in a light, sepia or dark theme, with the typeface and text size you like. Star what you want to keep.</li>
+<li><strong>Listen.</strong> A real podcast player: lock-screen, Control Center and AirPods controls, 15 seconds
+back and 30 forward, chapters, playback speed and a sleep timer. Your place in every episode is kept.</li>
+<li><strong>Offline.</strong> New episodes download automatically (on Wi-Fi only, if you like), and recent
+articles whose feed sends only a teaser are saved in full, with their pictures.</li>
+<li><strong>Widgets.</strong> "Listening" shows the episode you're on, with a play and pause button on the Home
+Screen; on the Lock Screen, the episode and its progress. "Unread" shows how many articles are waiting and the
+newest headlines.</li>
+<li><strong>Siri and Shortcuts.</strong> Resume or pause a podcast, play the latest episode, open a list or add a
+feed, by voice or in the Shortcuts app.</li>
+<li><strong>Add to Feed Me.</strong> In Safari or any app, Share → Feed Me follows the site you're looking
+at.</li>
+<li><strong>Optional sync.</strong> If you run Home Assistant at home, sign in to it to keep your subscriptions
+and stars the same on all your devices.</li>
 </ul>
 
-<h2>Getting the app</h2>
-<p>Feed Me for iPhone is in testing with family through TestFlight. The same reader also runs in any web
-browser.</p>
+<h2 id="get">Getting the app</h2>
+<p>Feed Me for iPhone needs iOS 17 or later. The same reader also runs in any web browser.</p>
 
-<h2>Common questions</h2>
-<p><strong>Do I need Home Assistant?</strong> No. The app fetches and reads feeds on its own. Home Assistant
-only adds sync between devices for people who already run it at home.</p>
-<p><strong>A feed won't load.</strong> Check that the address opens in Safari. Some sites block apps or only
-publish a short teaser; Feed Me then links to the original page.</p>
-<p><strong>Where are my downloads?</strong> On your iPhone, inside the app. Played episodes are removed
-automatically to save space.</p>
+<h2 id="faq">Common questions</h2>
+<p class="toc"><a href="#add">Adding feeds</a> · <a href="#folders">Folders</a> · <a href="#offline">Podcasts offline</a> ·
+<a href="#sync">Sync with Home Assistant</a> · <a href="#widgets">Widgets</a> · <a href="#siri">Siri and
+Shortcuts</a> · <a href="#share">Add to Feed Me</a> · <a href="#broken">A feed won't load</a> ·
+<a href="#data">Your data</a></p>
 
-<h2>Contact</h2>
+<h3 id="add">How do I add a feed?</h3>
+<p>Tap <strong>Add</strong> and paste almost any address: a news site's home page, a blog post, a newsletter, an
+Apple Podcasts link, a podcast's RSS address or a YouTube channel page. Feed Me looks for the feed the site
+publishes and subscribes to it. You can also import an OPML file exported from another reader (Settings → Subscriptions → Import). To rename,
+file or remove feeds, open the menu and tap <strong>Feeds</strong>.</p>
+
+<h3 id="folders">How do I organise my feeds into folders, or rename or merge folders?</h3>
+<p>When you add a feed, type a folder name in <strong>Folder</strong> (a new name makes a new folder). To move a feed
+later, open the menu, tap <strong>Feeds</strong> and change its folder. To rename a whole folder, touch and hold it in
+the list of feeds (on a computer, right-click it) and choose <strong>Rename folder…</strong>; you can also tap
+<strong>Rename…</strong> next to it under <strong>Feeds → Folders</strong>, or in the view options while the folder
+is open. Give it the name of a folder you already have and the two become one: the button says <strong>Merge
+into</strong> that folder. Changed your mind? Tap <strong>Undo</strong>. With Home Assistant sync, the new name
+follows you to your other devices.</p>
+
+<h3 id="offline">Can I listen to podcasts offline?</h3>
+<p>Yes. Open an episode and tap <strong>Download</strong>, or let Feed Me download the newest episodes of each
+podcast automatically (Settings → Offline: how many per podcast, Wi-Fi only, and how much space to use). Played
+episodes are removed to save space. Downloads stay on your iPhone, inside the app.</p>
+
+<h3 id="sync">How does sync with Home Assistant work? Do I need it?</h3>
+<p>You don't need it: Feed Me works fully on its own, with nothing to sign up for. If you already run
+<a href="https://www.home-assistant.io/">Home Assistant</a>, open Settings → Home Assistant, enter its address
+and sign in with your Home Assistant account. Your subscriptions and starred articles are then kept there, and
+every device signed in to the same account shows the same list. Feed Me only syncs; it doesn't control anything
+in your home. Your Home Assistant must be able to reach this page, which it reads during sign-in to check the
+app.</p>
+
+<h3 id="widgets">How do I add the widgets?</h3>
+<p>Touch and hold an empty part of the Home Screen, tap <strong>Edit</strong> → <strong>Add Widget</strong>, and
+choose Feed Me. "Listening" comes in small and medium sizes, "Unread" in small, medium and large. For the Lock
+Screen, touch and hold it, tap <strong>Customize</strong> → Lock Screen, and add a Feed Me widget below the
+time. Widgets update when you use the app; open Feed Me once after adding them.</p>
+
+<h3 id="siri">What can I ask Siri?</h3>
+<p>For example: "Resume my podcast in Feed Me", "Play the latest episode in Feed Me", "Pause my podcast in Feed
+Me", "Show my unread articles in Feed Me" or "Add a feed to Feed Me". The same actions are in the Shortcuts app,
+where you can build them into your own shortcuts and automations.</p>
+
+<h3 id="share">How does "Add to Feed Me" work?</h3>
+<p>On a web page in Safari (or a link in another app), tap Share and choose <strong>Feed Me</strong>. If you
+don't see it, scroll the row of apps to the end, tap More, and turn Feed Me on. The next time you open Feed Me it
+finds the site's feed and subscribes, just as if you had pasted the address.</p>
+
+<h3 id="broken">A feed won't load. What can I do?</h3>
+<p>Check that the address opens in Safari. Some sites block apps, publish only a short teaser, or serve their feed
+only over plain http, which the app doesn't use; Feed Me then shows why and links to the original page. Pull
+down on the list to try again.</p>
+
+<h3 id="data">Where is my data, and how do I delete it?</h3>
+<p>Everything stays on your iPhone, or in your own Home Assistant if you sign in. Settings → Data → Reset everything
+clears it; deleting the app removes it too. See the <a href="privacy.html">privacy policy</a>.</p>
+
+<h2 id="contact">Contact</h2>
 <p>Questions, problems or ideas: <a href="https://github.com/paulgibeault/feed-me/issues">open an issue on
-GitHub</a>.</p>
+GitHub</a>. Please include your iPhone model, iOS version and Feed Me version (Settings → About).</p>
 
 <footer>Feed Me is a personal project by Paul Gibeault. <a href="https://github.com/paulgibeault/feed-me">Source on GitHub</a>.</footer>
 </main>
