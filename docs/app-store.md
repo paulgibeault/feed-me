@@ -43,7 +43,7 @@ Nothing here is automatic: each step is done by the owner, in a browser or in Xc
    - Platform iOS; Name **Feed Me**; Primary language English (U.S.); Bundle ID `dev.garage.feedme`;
      SKU `feedme-ios`; User access Full Access.
    - **The name must be unique on the whole App Store**, and "Feed Me" may be taken. If it is, try in order:
-     "Feed Me: Feeds & Podcasts", "Feed Me - RSS & Podcasts", "Feed Me Reader" (30 characters at most). The
+     "Feed Me: RSS & Podcasts", "Feed Me – RSS Reader", "Feed Me Reader" (30 characters at most). The
      name under the icon on the phone stays "Feed Me" either way (`CFBundleDisplayName`). You can change the
      store name later, before the first public release.
 
@@ -213,6 +213,9 @@ Run these from the repo root on the commit you'll submit. Each prints a clear pa
 - **EU Digital Services Act**: when App Store Connect asks for trader status, declare **not a trader** (a free app, no
   business, no revenue). A trader has to publish an address, phone number and email on the store page. If that ever
   changes, the declaration changes too.
+- **Mac & Apple Vision Pro availability**: Apple enables iPhone apps on Apple Silicon Macs and Apple Vision Pro by
+  default (PLA 6.3). Uncheck **Make this app available** for macOS and visionOS under *Pricing and Availability* if
+  you only want to support iPhone (and iPad compatibility mode).
 
 **App Privacy: "Data Not Collected"**
 
@@ -402,15 +405,16 @@ only by Apple). **Notes**:
 > feeds play in YouTube's own embedded player (privacy-enhanced mode) through a small page on our GitHub Pages site;
 > the app doesn't search YouTube or read its pages beyond the public feed of a channel the person adds.
 
-**Attach a screen recording** (under a minute; on the phone, Control Center → Screen Recording): Settings → Home
-Assistant → enter the address → sign in on Home Assistant's page → back in Feed Me, add a feed → on a second device
-signed in to the same account, the feed appears. Before recording, make sure nothing personal is on screen: the Home
-Assistant address and user name show, so use a test user and an address you don't mind Apple seeing.
+**Attach a screen recording** (under a minute; on the phone via Control Center → Screen Recording, or on a Mac with
+`Cmd+Shift+5` showing your mirrored iPhone next to Feed Me in Safari): Settings → Home Assistant → enter the address →
+sign in on Home Assistant's page → back in Feed Me, add a feed → on the second device signed in to the same account,
+the feed appears. Before recording, make sure nothing personal is on screen: the Home Assistant address and user name
+show, so use a test user and an address you don't mind Apple seeing.
 
 ### 7. Screenshots
 
 Made by `ios/scripts/store-shots.sh` from **made-up demo content only** (guideline 5.2: no publishers' names, logos or
-pictures): five invented publications and two invented podcasts with our own text, pictures drawn by
+pictures): invented publications, two invented podcasts, and a made-up video channel with our own text, pictures drawn by
 `ios/scripts/store-art.swift`, and episodes spoken by macOS `say` (`ios/scripts/store-demo.py`), served on 127.0.0.1
 to a Debug build (`FeedMe/StoreShots.swift`, launch argument `-FeedMeStoreShots`). Their web addresses use the
 reserved `.example` domain. None of it is in the app, not even a Debug build: the steps come from the local server,
