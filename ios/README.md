@@ -22,7 +22,7 @@ else (Safari, the Home Screen web app, desktop) `NATIVE` is null and nothing cha
 | `FeedMe/NativeFetch.swift` | Feeds and pages fetched by the app (no proxy, works away from home) |
 | `FeedMe/Downloads.swift` | Background episode downloads, played from the file |
 | `FeedMe/HTTPS.swift` | https only: upgrades `http://` addresses, explains sites that have no https |
-| `FeedMe/Auth.swift` | Home Assistant, optional: its address, native sign-in (`ASWebAuthenticationSession`), tokens in the Keychain, REST calls for the page |
+| `FeedMe/Auth.swift` | Home Assistant, optional: its address, native sign-in (`ASWebAuthenticationSession`), tokens in the Keychain (sync only) |
 | `FeedMe/Shortcuts.swift` | App Intents (Siri, Shortcuts, Spotlight), `feedme://` links, links shared to Feed Me, the widgets' data; hands the page intents |
 | `FeedMe/bridge.js` | The `window.native` object the page sees |
 | `FeedMe/SelfTest.swift` | Debug-only self-test driven by `scripts/selftest-sim.sh` |
@@ -158,7 +158,6 @@ stored addresses; one added in the app by an `http://` address is stored as http
 | `auth.token {force}` | A current access token (refreshed by the app within a minute of expiry, or when forced) → `{access_token, expires}` |
 | `auth.signOut` | Forget the session and revoke its refresh token |
 | `auth.adopt {refresh_token, access_token, expires, clientId, ha, revoke}` | Take over the web app's own earlier sign-in (`feedme.ha`) when the Keychain is empty; refreshes keep its `clientId`. → `{adopted, reload}` |
-| `ha.api {path, method, body}` | An HA REST call (`/api/…`) with the bearer token, from the app (the bundled page can't: CORS) → `{status, json}` |
 | `intents.ready` | The page has registered `native.on('intent', …)` → the intents that arrived before it was ready; later ones come as events |
 | `widget.snapshot {unread, starred, headlines, latest, next, rate}` | What the widgets, Siri and Shortcuts know of the page: counts, the newest unread headlines `{id, title, source, date}`, the newest unplayed episode and the one after it `{id, title, show, url, art, position, duration}` (`next` is what Play Latest takes when `latest` was just played to the end while the page was frozen) |
 
@@ -292,9 +291,7 @@ ios/scripts/testflight.sh --export-only   # archive and export an .ipa locally, 
 
 ## Home Assistant sign-in
 
-Home Assistant is optional in the app: without it the app starts with the topic picker, and the Home feed, Play on
-TV and sync stay hidden. Settings → Home Assistant connects an address, signs in, signs out, and has
-"Don't sync on this phone" (`feedme.local`, the web app's "Use on this device only").
+Home Assistant is optional in the app and strictly for syncing subscriptions and stars: without it the app starts with the topic picker, and the Home feed and Play on TV stay web-only (on Home Assistant's own `/local/` origin). Settings → Home Assistant connects an address, signs in, signs out, and has "Don't sync on this phone" (`feedme.local`, the web app's "Use on this device only").
 
 HA only redirects a sign-in to `feedme://auth-callback` if the **client_id page** declares it with
 `<link rel="redirect_uri" href="feedme://auth-callback">` in its first 10 kB, and HA's own server fetches that page

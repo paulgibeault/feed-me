@@ -84,6 +84,7 @@ for p in ('fresh', 'relaunch', 'migrated', 'migrated2', 'slow', 'retried'):
     if j: check(j['href'] == 'feedme-app://app/index.html' and j['ready'] and not j['sw'], p + ': bundled page booted')
 f, rl, m, m2, sl, rt = (r.get(p, {}) for p in ('fresh', 'relaunch', 'migrated', 'migrated2', 'slow', 'retried'))
 check(f.get('migration') == 'nothing' and f.get('offerOld') == '1' and f.get('feeds', 0) > 1, 'fresh: starter feeds, offer pending')
+check(f.get('cspBlocksInline') is True, 'fresh: nonce CSP blocks un-nonced inline script')
 check(rl.get('lsMarker') == f.get('wrote') and rl.get('idbMarker') == f.get('wrote'), 'relaunch: localStorage and IndexedDB kept')
 check(m.get('firstFeed') == 'Migrated feed' and m.get('fontSize') == 23 and m.get('migArticles') == 301 and m.get('migRead') == 150
       and m.get('bigKB', 0) > 4000 and m.get('bigStarred') and m.get('offerOld') is None

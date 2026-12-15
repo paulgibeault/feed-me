@@ -1,12 +1,12 @@
 #!/bin/bash
 # Deploy Feed Me into Home Assistant (/config/www/feed-me → https://homeassistant.local/local/feed-me/).
 # Follows the home-view ha-deploy recipe and reuses its icon inliner, live check and CA cert.
-# Usage: ./deploy-ha.sh [user@host]   (default root@10.0.0.59; SSH to homeassistant.local is flaky)
+# Usage: ./deploy-ha.sh [user@host]   (or set HA_HOST; default root@homeassistant.local)
 set -euo pipefail
 cd "$(dirname "$0")"
 
 HV=${HOME_VIEW:-$HOME/work/home-view}
-HOST=${1:-root@10.0.0.59}
+HOST=${1:-${HA_HOST:-root@homeassistant.local}}
 VERSION=$(date +%Y.%m.%d-%H%M%S)
 STAGE=$(mktemp -d)
 trap 'rm -rf "$STAGE"' EXIT

@@ -4,8 +4,8 @@ import WebKit
 
 /// Development-only check of Home Assistant in the app, against `scripts/mock_ha.py`: run with
 /// `-FeedMeAuthTest <mock HA URL>` (see ios/scripts/authtest-sim.sh). Starts with no HA, adopts the web app's old
-/// sign-in, syncs, uses the REST bridge, signs out, signs in with the real sign-in sheet (or, with
-/// `-FeedMeAuthBypass YES`, by following the redirect itself), turns sync off and disconnects.
+/// sign-in, syncs (verifying sync-only: no Home feed, no Play on TV, no REST/service calls), signs out, signs in with
+/// the real sign-in sheet (or, with `-FeedMeAuthBypass YES`, by following the redirect itself), turns sync off and disconnects.
 /// With `-FeedMeAuthClientTest YES` it instead checks the choice of client_id against a mock HA that can't fetch the
 /// public page (`/mock/config?offline=1`): the first sheet is cancelled, the other method is offered and signs in,
 /// and the next sign-in goes straight to the one that worked.
@@ -32,7 +32,7 @@ enum AuthSelfTest {
                 renderAccount(); out.connectShown = !!$('#s-account [data-acct="connect"]');
                 out.account = $('#s-account').innerText.replace(/\\s+/g, ' ').trim().slice(0, 160);
                 S.articles.set('st-v', { id: 'st-v', feedId: S.feeds[0]?.id, title: 'A video', link: 'https://www.youtube.com/watch?v=x', video: 'x', date: Date.now(), html: '', text: '', read: false, starred: false, added: Date.now() });
-                selectArticle('st-v'); await new Promise(r => setTimeout(r, 300)); out.tvShown = !!$('.tvrow'); S.articles.delete('st-v');
+                selectArticle('st-v'); await new Promise(r => setTimeout(r, 300)); out.tvShown = !!$('[data-act="tv"]'); S.articles.delete('st-v');
                 try { await window.native.call('ha.set', { url: 'http://127.0.0.1:9' }); out.badAddress = 'accepted?'; } catch (e) { out.badAddress = e.message; }
                 // what the migration copies over from the web app: its own sign-in, issued to client_id <HA>/
                 localStorage.setItem('feedme.ha', JSON.stringify({ access_token: 'stale', refresh_token: 'legacy-rt', expires: 0, clientId: \(json(mock + "/")), from: 'feedme' }));
@@ -50,7 +50,10 @@ enum AuthSelfTest {
                 out.ha = window.native.ha; out.auth = !!AC.auth; out.user = AC.user?.name; out.err = AC.err;
                 out.oldTokenLeft = localStorage.getItem('feedme.ha'); out.feeds = S.feeds.map(f => f.title);
                 out.state = await window.native.call('auth.state');
-                try { await refreshHome(); out.home = 'ok'; } catch (e) { out.home = e.message; }
+                out.homeOn = homeOn();
+                S.articles.set('st-v2', { id: 'st-v2', feedId: S.feeds[0]?.id, title: 'A video', link: 'https://www.youtube.com/watch?v=x', video: 'x', date: Date.now(), html: '', text: '', read: false, starred: false, added: Date.now() });
+                selectArticle('st-v2'); await new Promise(r => setTimeout(r, 200)); out.tvShown = !!$('[data-act="tv"]'); S.articles.delete('st-v2');
+                try { await window.native.call('ha.api', { path: '/api/' }); out.haApi = 'still?'; } catch (e) { out.haApi = e.message; }
                 const a = { id: 'st-star', feedId: 'mockfeed', title: 'Starred in the test', link: 'http://example.com/s', date: Date.now(), html: '<p>x</p>', text: 'x', read: false, starred: true, added: Date.now() };
                 S.articles.set(a.id, a); starChanged(a); clearTimeout(syncTimer); syncTimer = null;
                 await sync(); while (AC.busy) await AC.busy;

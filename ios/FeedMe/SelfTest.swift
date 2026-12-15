@@ -224,6 +224,11 @@ enum SelfTest {
               mig0: S.articles.has('mig-0') ? { read: !!S.articles.get('mig-0').read, title: S.articles.get('mig-0').title, fetchedAgain: S.articles.get('mig-0').fetchedAgain || null } : null,
               offerOld: localStorage.getItem('feedme.offerOld'), beforeMoveFeeds: !!localStorage.getItem('feedme.beforeMove.feedme.feeds'), lsMarker: localStorage.getItem('selftest.marker'),
               idbMarker: (await req(kv.transaction('kv').objectStore('kv').get('marker'))) || null };
+            // Verify the nonce CSP blocks an un-nonced inline <script> injected into the bundled page.
+            window.__cspRan = false;
+            const cspProbe = document.createElement('script'); cspProbe.textContent = 'window.__cspRan = true;';
+            document.head.append(cspProbe); cspProbe.remove();
+            out.cspBlocksInline = !window.__cspRan;
             // an http picture (many feeds still use them) from this https-like origin
             if (img) out.httpImage = await new Promise(ok => { const i = new Image(); i.onload = () => ok(i.naturalWidth); i.onerror = () => ok('blocked'); i.src = img + '?' + Date.now(); });
             if (phase === 'fresh' || phase === 'migrated') {

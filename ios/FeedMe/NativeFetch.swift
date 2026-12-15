@@ -4,12 +4,29 @@ import Foundation
 /// goes through the proxy on Home Assistant; the app can read them directly, so feeds refresh away from home too.
 /// Like the proxy: no cookies or credentials are sent, redirects are followed, and the body comes back as text.
 enum NativeFetch {
+    static let userAgent = "Mozilla/5.0 (compatible; FeedMe/1.0; +RSS reader)"
+
     private static let session: URLSession = {
         let c = URLSessionConfiguration.ephemeral // no cookies, no shared cache
+        c.httpShouldSetCookies = false
+        c.httpCookieAcceptPolicy = .never
+        c.urlCache = nil
         c.httpAdditionalHeaders = [
-            "User-Agent": "Mozilla/5.0 (compatible; FeedMe/1.0; +RSS reader)",
+            "User-Agent": userAgent,
             "Accept": "application/rss+xml, application/atom+xml, application/feed+json, application/xml;q=0.9, text/xml;q=0.9, text/html;q=0.8, */*;q=0.5",
         ]
+        c.requestCachePolicy = .reloadIgnoringLocalCacheData
+        c.waitsForConnectivity = false
+        return URLSession(configuration: c)
+    }()
+
+    /// Shared ephemeral, cookie-less session for images, icons and episode artwork (no shared URLCache or cookies).
+    static let mediaSession: URLSession = {
+        let c = URLSessionConfiguration.ephemeral
+        c.httpShouldSetCookies = false
+        c.httpCookieAcceptPolicy = .never
+        c.urlCache = nil
+        c.httpAdditionalHeaders = ["User-Agent": userAgent]
         c.requestCachePolicy = .reloadIgnoringLocalCacheData
         c.waitsForConnectivity = false
         return URLSession(configuration: c)
@@ -21,7 +38,7 @@ enum NativeFetch {
     /// (images saved into articles for offline reading).
     /// An `http://` address is fetched over https (see HTTPS.swift); "url" in the answer is where it really came from.
     static func fetch(_ original: URL, timeout: Double, binary: Bool = false) async throws -> [String: Any] {
-        guard original.scheme == "https" || original.scheme == "http" else { throw FetchError("Only web addresses") }
+        guard original.isWebURL else { throw FetchError("Only web addresses") }
         let url = original.upgradedToHTTPS
         var req = URLRequest(url: url, timeoutInterval: min(max(timeout, 3), 60))
         req.httpShouldHandleCookies = false

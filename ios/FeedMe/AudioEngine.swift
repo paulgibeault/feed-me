@@ -121,7 +121,9 @@ final class AudioEngine: NSObject {
     var isAtEnd: Bool { atEnd }
 
     private func setItem(_ source: URL) {
-        let item = AVPlayerItem(url: source)
+        let item = source.isFileURL
+            ? AVPlayerItem(url: source)
+            : AVPlayerItem(asset: AVURLAsset(url: source, options: [AVURLAssetHTTPCookiesKey: [] as [HTTPCookie]]))
         itemObservers = [item.observe(\.status, options: [.new]) { [weak self] item, _ in
             Task { @MainActor in self?.itemStatusChanged(item) }
         }]
@@ -195,10 +197,16 @@ final class AudioEngine: NSObject {
         title = t; artist = a
         updateNowPlaying()
         publish()
-        guard let art, let artURL = URL(string: art)?.upgradedToHTTPS, art != self.artURL else { return }
+        guard let art, let rawArt = URL(string: art), rawArt.isWebURL, art != self.artURL else { return }
+        let artURL = rawArt.upgradedToHTTPS
         self.artURL = art
         Task {
-            guard let (data, _) = try? await URLSession.shared.data(from: artURL, delegate: UpgradeRedirects.shared), let image = UIImage(data: data) else { return }
+            var req = URLRequest(url: artURL, timeoutInterval: 15)
+            req.httpShouldHandleCookies = false
+            guard let (data, resp) = try? await NativeFetch.mediaSession.data(for: req, delegate: UpgradeRedirects.shared),
+                  (200..<300).contains((resp as? HTTPURLResponse)?.statusCode ?? 0),
+                  data.count <= 10_000_000,
+                  let image = UIImage(data: data) else { return }
             // a small copy for the Listening widget, which can't load pictures itself
             let side = max(image.size.width, image.size.height), scale = min(1, 300 / max(side, 1))
             let thumb = await image.byPreparingThumbnail(ofSize: CGSize(width: image.size.width * scale, height: image.size.height * scale))

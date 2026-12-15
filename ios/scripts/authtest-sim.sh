@@ -1,9 +1,10 @@
 #!/bin/bash
-# Home Assistant in the app, against a mock HA (scripts/mock_ha.py): no HA, adopting the web app's sign-in, sync,
-# REST through the app, sign-out (revoke), sign-in through the sign-in sheet (PKCE, client_id page checked like HA
-# does), "Don't sync on this phone", disconnect. Then the choice of client_id for an HA that can't reach the public
-# page: the sheet is cancelled, "Try the other sign-in method" signs in with <ha>/local/feed-me/, which is then tried
-# first. Prints the SELFTEST-AUTH lines (FeedMe/AuthSelfTest.swift); exits non-zero if a check fails.
+# Home Assistant in the app, against a mock HA (scripts/mock_ha.py): no HA, adopting the web app's sign-in, sync-only
+# (no Home feed, no Play on TV, no REST or service calls), sign-out (revoke), sign-in through the sign-in sheet (PKCE,
+# client_id page checked like HA does), "Don't sync on this phone", disconnect. Then the choice of client_id for an HA
+# that can't reach the public page: the sheet is cancelled, "Try the other sign-in method" signs in with
+# <ha>/local/feed-me/, which is then tried first. Prints the SELFTEST-AUTH lines (FeedMe/AuthSelfTest.swift); exits
+# non-zero if a check fails.
 # Usage: ios/scripts/authtest-sim.sh ["iPhone 16 Pro"]   (AUTH_BYPASS=1 skips the system sheet)
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -35,6 +36,26 @@ xcrun simctl io "$SIM" screenshot "$WORK/screen.png" >/dev/null 2>&1 || true
 kill $L 2>/dev/null || true
 grep -o "SELFTEST-AUTH.*" "$WORK/console.log" || { echo "no SELFTEST-AUTH output; see $WORK/console.log"; exit 1; }
 grep -q "SELFTEST-AUTH done" "$WORK/console.log" || { echo "auth self-test did not finish"; exit 1; }
+python3 - "$WORK/console.log" <<'PY'
+import json, re, sys
+log = open(sys.argv[1]).read()
+def grab(tag):
+    m = re.search(rf'SELFTEST-AUTH {tag} (\{{.*\}})', log)
+    return json.loads(m.group(1)) if m else {}
+adopted = grab('adopted')
+final = grab('mock-final')
+ml = final.get('log', [])
+bad = []
+def check(ok, what):
+    if not ok: bad.append(what)
+check(adopted.get('homeOn') is False, 'homeOn must be false in the app')
+check(adopted.get('tvShown') is False, 'Play on TV must be hidden in the app')
+check('Unknown method ha.api' in str(adopted.get('haApi', '')), 'ha.api must not exist in the app')
+check(bool(ml), 'mock HA log must be non-empty')
+check(not any(l.startswith(('api ', 'ws todo/', 'ws call_service')) for l in ml), f'unexpected HA control/todo calls: {[l for l in ml if l.startswith(("api ", "ws todo/", "ws call_service"))]}')
+print('sync-only checks: ' + ('all passed' if not bad else 'FAILED: ' + '; '.join(bad)))
+sys.exit(1 if bad else 0)
+PY
 echo "screenshot: $WORK/screen.png"
 
 # An HA without internet (the mock refuses every client_id page but its own), the public page stood in for by the
