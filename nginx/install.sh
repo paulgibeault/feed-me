@@ -1,10 +1,10 @@
 #!/bin/bash
 # Copy Feed Me's NGINX SSL proxy add-on customization into HA's /share.
 # Takes effect only with the add-on option customize.active = true and an add-on restart (done in the HA UI).
-# Usage: nginx/install.sh [user@host]   (default root@10.0.0.59)
+# Usage: nginx/install.sh [user@host]   (or set HA_HOST; default root@homeassistant.local)
 set -euo pipefail
 cd "$(dirname "$0")"
-HOST=${1:-root@10.0.0.59}
+HOST=${1:-${HA_HOST:-root@homeassistant.local}}
 SSH=(ssh -o HostKeyAlias=homeassistant.local)
 "${SSH[@]}" "$HOST" 'mkdir -p /share/nginx_proxy'
 scp -q -o HostKeyAlias=homeassistant.local nginx_proxy_default_feedme.conf "$HOST:/share/"

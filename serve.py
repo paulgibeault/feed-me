@@ -8,7 +8,7 @@
 Browsers can't read most RSS feeds directly (CORS), so the page calls ./proxy?url=…
 on this server, which fetches the feed for it. Standard library only.
 """
-import http.server, socketserver, sys, os, ssl, urllib.request, urllib.parse, urllib.error, gzip, zlib
+import http.server, socketserver, sys, os, ssl, socket, ipaddress, urllib.request, urllib.parse, urllib.error, zlib
 
 # python.org builds on macOS ship without CA certs; fall back to certifi or the system bundle.
 SSL_CTX = ssl.create_default_context()
@@ -25,6 +25,53 @@ LAN = '--lan' in args
 PORT = int(next((a for a in args if a.isdigit()), 8080))
 UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Safari/537.36 FeedMe/1.0'
 
+MAX_BYTES = 15_000_000
+
+def check_public_url(target):
+    u = urllib.parse.urlsplit(target)
+    if u.scheme not in ('http', 'https') or not u.hostname or u.username or u.password:
+        raise ValueError('Only public http(s) URLs are allowed')
+    host = u.hostname.rstrip('.').lower()
+    if host == 'localhost' or host.endswith(('.local', '.internal', '.arpa', '.localhost')):
+        raise ValueError('Local addresses are not allowed')
+    try:
+        infos = socket.getaddrinfo(host, u.port or (443 if u.scheme == 'https' else 80), type=socket.SOCK_STREAM)
+    except OSError as e:
+        raise ValueError(f'DNS lookup failed: {e}') from e
+    if not infos:
+        raise ValueError('No address found')
+    for _, _, _, _, sockaddr in infos:
+        ip = ipaddress.ip_address(sockaddr[0])
+        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_reserved or ip.is_unspecified:
+            raise ValueError('Private or local network addresses are not allowed')
+    return target
+
+class SafeRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        resolved = urllib.parse.urljoin(req.full_url, newurl)
+        check_public_url(resolved)
+        return super().redirect_request(req, fp, code, msg, headers, resolved)
+
+OPENER = urllib.request.build_opener(SafeRedirect(), urllib.request.HTTPSHandler(context=SSL_CTX))
+
+def read_limited(resp, limit=MAX_BYTES):
+    data = resp.read(limit + 1)
+    if len(data) > limit:
+        raise ValueError('Response too large')
+    enc = (resp.headers.get('Content-Encoding') or '').lower().strip()
+    if enc in ('gzip', 'x-gzip'):
+        d = zlib.decompressobj(16 + zlib.MAX_WBITS)
+        out = d.decompress(data, limit + 1) + d.flush(limit + 1)
+        if len(out) > limit or d.unconsumed_tail:
+            raise ValueError('Response too large')
+        return out
+    if enc == 'deflate':
+        d = zlib.decompressobj()
+        out = d.decompress(data, limit + 1) + d.flush(limit + 1)
+        if len(out) > limit or d.unconsumed_tail:
+            raise ValueError('Response too large')
+        return out
+    return data
 class Handler(http.server.SimpleHTTPRequestHandler):
     def __init__(self, *a, **kw):
         super().__init__(*a, directory=ROOT, **kw)
@@ -54,25 +101,32 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return self.send_error(403)
         if not target.startswith(('http://', 'https://')):
             return self.send_error(400, 'Usage: /proxy?url=https://example.com/feed.xml')
+        try:
+            check_public_url(target)
+        except ValueError as e:
+            return self.send_error(400, str(e))
         req = urllib.request.Request(target, headers={
             'User-Agent': UA,
             'Accept': 'application/rss+xml, application/atom+xml, application/feed+json, application/xml;q=0.9, text/xml;q=0.9, text/html;q=0.8, */*;q=0.5',
             'Accept-Encoding': 'gzip, deflate',
         })
         try:
-            with urllib.request.urlopen(req, timeout=20, context=SSL_CTX) as r:
-                status, ctype, enc, body = r.status, r.headers.get('Content-Type', 'text/plain'), r.headers.get('Content-Encoding', ''), r.read(15_000_000)
+            with OPENER.open(req, timeout=20) as r:
+                status, body = r.status, read_limited(r)
         except urllib.error.HTTPError as e:
-            status, ctype, enc, body = e.code, e.headers.get('Content-Type', 'text/plain'), e.headers.get('Content-Encoding', ''), e.read(1_000_000)
+            try:
+                status, body = e.code, read_limited(e, 1_000_000)
+            except ValueError:
+                status, body = e.code, b''
+        except ValueError as e:
+            return self.send_error(400, str(e)[:200])
         except Exception as e:
             return self.send_error(502, str(e)[:200])
-        try:
-            if enc == 'gzip': body = gzip.decompress(body)
-            elif enc == 'deflate': body = zlib.decompress(body)
-        except Exception:
-            pass
+        # Always sandboxed plain text: proxied responses share localhost's origin with Feed Me.
         self.send_response(status)
-        self.send_header('Content-Type', ctype)
+        self.send_header('Content-Type', 'text/plain; charset=utf-8')
+        self.send_header('X-Content-Type-Options', 'nosniff')
+        self.send_header('Content-Security-Policy', "sandbox; default-src 'none'")
         self.send_header('Content-Length', str(len(body)))
         self.send_header('X-FeedMe-Proxy', '1')
         self.send_header('Cache-Control', 'no-store')

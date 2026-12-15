@@ -68,9 +68,10 @@ its address: it then checks that Home Assistant answers there, and syncs once yo
 <h2 id="network">Who the app talks to</h2>
 <ul>
 <li><strong>Publishers.</strong> Feeds, articles, pictures and podcast episodes are fetched directly from the
-sites that publish them, the same way a web browser would. Those sites see a normal request from your device
-(including its IP address) and their own privacy policies apply. Links you open from an article show in a
-Safari view inside the app.</li>
+sites that publish them, the same way a web browser would (without cookies). When offline saving is on in Settings,
+the app also fetches recent unread teaser articles, their first few pictures, and new podcast episodes in the
+background so they're ready offline. Those sites see a normal request from your device (including its IP address) and
+their own privacy policies apply. Links you open from an article show in a Safari view inside the app.</li>
 <li><strong>Site icons.</strong> The small icon beside each feed comes from that site itself (its home page
 names it), fetched now and then and kept on your device. No icon service is used.</li>
 <li><strong>YouTube.</strong> When you open a YouTube video from a feed, or an article that embeds one, the app
@@ -114,7 +115,7 @@ happen when you use those features.</li>
 <h2 id="contact">Changes and contact</h2>
 <p>If this policy changes, the new version will be posted on this page with a new date. Questions:
 <a href="https://github.com/paulgibeault/feed-me/issues">open an issue on GitHub</a>.</p>
-<p>Last updated: 12 December 2026.</p>
+<p>Last updated: 14 December 2026.</p>
 
 <footer>Feed Me is a personal project by Paul Gibeault. <a href="https://github.com/paulgibeault/feed-me">Source on GitHub</a>.</footer>
 </main>

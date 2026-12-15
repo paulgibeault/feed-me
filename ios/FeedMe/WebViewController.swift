@@ -207,7 +207,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         func num(_ k: String) -> Double { (args[k] as? NSNumber)?.doubleValue ?? 0 }
         switch method {
         case "audio.load":
-            guard let s = args["url"] as? String, let u = URL(string: s) else { return replyHandler(nil, "Bad URL") }
+            guard let s = args["url"] as? String, let u = URL(string: s), u.isWebURL else { return replyHandler(nil, "Bad URL") }
             // `dl` is the episode's download key (its article id), so a saved file is found even if the URL changed
             replyHandler(audio.load(url: u, key: args["dl"] as? String ?? s, gen: Int(num("gen")), at: num("at"), rate: Float(num("rate") > 0 ? num("rate") : 1),
                                     restore: args["restore"] as? Bool ?? false, video: args["video"] as? Bool ?? false), nil)
@@ -229,7 +229,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
             audio.unload(); replyHandler(true, nil)
         case "audio.state": replyHandler(audio.state(), nil)
         case "openApp": // Universal Link handoff to a native app (e.g. YouTube), falling back to a Safari sheet
-            guard let s = args["url"] as? String, let u = URL(string: s), u.scheme == "https" || u.scheme == "http" else {
+            guard let s = args["url"] as? String, let u = URL(string: s), u.isWebURL else {
                 return replyHandler(nil, "Bad URL")
             }
             openInAppOrSafari(u, replyHandler: replyHandler)
@@ -248,13 +248,13 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
             Task { replyHandler(await Downloads.shared.all(), nil) }
         case "net": replyHandler(NetState.shared.state, nil)
         case "icon.save": // a site's icon, from the site itself (the page finds it; see findIcon in index.html)
-            guard let s = args["url"] as? String, let u = URL(string: s), u.scheme?.hasPrefix("http") == true else { return replyHandler(nil, "Bad URL") }
+            guard let s = args["url"] as? String, let u = URL(string: s), u.isWebURL else { return replyHandler(nil, "Bad URL") }
             Task {
                 do { replyHandler(try await ImageStore.shared.saveIcon(u, fresh: args["fresh"] as? Bool ?? false), nil) }
                 catch { replyHandler(nil, error.localizedDescription) }
             }
         case "share": // web links only (an article's link)
-            guard let s = args["url"] as? String, let u = URL(string: s), u.scheme == "https" || u.scheme == "http" else { return replyHandler(nil, "Bad URL") }
+            guard let s = args["url"] as? String, let u = URL(string: s), u.isWebURL else { return replyHandler(nil, "Bad URL") }
             share(u, title: args["title"] as? String ?? "")
             replyHandler(true, nil)
         case "haptic":
@@ -275,7 +275,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
             }
             replyHandler(true, nil)
         case "image.save":
-            guard let s = args["url"] as? String, let u = URL(string: s), u.scheme?.hasPrefix("http") == true else { return replyHandler(nil, "Bad URL") }
+            guard let s = args["url"] as? String, let u = URL(string: s), u.isWebURL else { return replyHandler(nil, "Bad URL") }
             Task {
                 do { replyHandler(try await ImageStore.shared.save(u), nil) }
                 catch { replyHandler(nil, error.localizedDescription) }
@@ -339,8 +339,8 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         // window.open returns null here, and the page then tries location.href with the same URL: open it once
         if let (last, at) = lastExternal, last == url, Date().timeIntervalSince(at) < 2 { return }
         lastExternal = (url, Date())
-        guard url.scheme == "http" || url.scheme == "https" else {
-            UIApplication.shared.open(url)
+        guard url.isWebURL else {
+            if url.scheme?.lowercased() == "mailto" { UIApplication.shared.open(url) }
             return
         }
         let safari = SFSafariViewController(url: url)
@@ -424,7 +424,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse, decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
-        decisionHandler(response.canShowMIMEType ? .allow : .download)
+        decisionHandler(response.canShowMIMEType ? .allow : response.isForMainFrame ? .download : .cancel)
     }
 
     // MARK: downloads → share sheet
@@ -435,7 +435,9 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
     func download(_ download: WKDownload, decideDestinationUsing response: URLResponse, suggestedFilename: String, completionHandler: @escaping (URL?) -> Void) {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let dest = dir.appendingPathComponent(suggestedFilename.isEmpty ? "download" : suggestedFilename)
+        let base = (suggestedFilename as NSString).lastPathComponent
+        let safe = base.isEmpty || base == "." || base == ".." ? "download" : base
+        let dest = dir.appendingPathComponent(safe)
         downloads[ObjectIdentifier(download)] = dest
         completionHandler(dest)
     }

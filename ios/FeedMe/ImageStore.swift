@@ -33,9 +33,8 @@ final class ImageStore: NSObject, WKURLSchemeHandler, @unchecked Sendable {
         }
         var req = URLRequest(url: url, timeoutInterval: 20)
         req.httpShouldHandleCookies = false
-        req.setValue("Mozilla/5.0 (compatible; FeedMe/1.0; +RSS reader)", forHTTPHeaderField: "User-Agent")
         let data: Data, response: URLResponse
-        do { (data, response) = try await URLSession.shared.data(for: req, delegate: UpgradeRedirects.shared) }
+        do { (data, response) = try await NativeFetch.mediaSession.data(for: req, delegate: UpgradeRedirects.shared) }
         catch { throw HTTPSOnly.explain(error, upgraded: url != original) }
         guard (response as? HTTPURLResponse)?.statusCode ?? 0 < 300, response.mimeType?.hasPrefix("image/") == true else { throw NativeFetch.FetchError("Not a picture") }
         guard data.count < 15_000_000 else { throw NativeFetch.FetchError("Picture too large") }
@@ -75,9 +74,8 @@ final class ImageStore: NSObject, WKURLSchemeHandler, @unchecked Sendable {
         if !fresh && FileManager.default.fileExists(atPath: file.path) { return "\(Self.scheme)://p/\(n)" }
         var req = URLRequest(url: url, timeoutInterval: 15)
         req.httpShouldHandleCookies = false
-        req.setValue("Mozilla/5.0 (compatible; FeedMe/1.0; +RSS reader)", forHTTPHeaderField: "User-Agent")
         let data: Data, response: URLResponse
-        do { (data, response) = try await URLSession.shared.data(for: req, delegate: UpgradeRedirects.shared) }
+        do { (data, response) = try await NativeFetch.mediaSession.data(for: req, delegate: UpgradeRedirects.shared) }
         catch { throw HTTPSOnly.explain(error, upgraded: url != original) }
         guard (response as? HTTPURLResponse)?.statusCode ?? 0 < 300, response.mimeType?.hasPrefix("text/") != true else { throw NativeFetch.FetchError("Not a picture") }
         guard data.count < 2_000_000 else { throw NativeFetch.FetchError("Icon too large") }
@@ -118,8 +116,10 @@ final class ImageStore: NSObject, WKURLSchemeHandler, @unchecked Sendable {
 
     func webView(_ webView: WKWebView, start task: any WKURLSchemeTask) {
         let n = task.request.url?.lastPathComponent ?? ""
+        let stem = n.dropLast(4)
+        let validHex = n.count == 36 && (n.hasSuffix(".jpg") || n.hasSuffix(".png")) && stem.allSatisfy(\.isHexDigit)
         let file = dir.appendingPathComponent(n)
-        guard n.hasSuffix(".jpg") || n.hasSuffix(".png"), !n.contains("/"), let data = try? Data(contentsOf: file) else {
+        guard validHex, let data = try? Data(contentsOf: file) else {
             task.didFailWithError(URLError(.fileDoesNotExist)); return
         }
         task.didReceive(URLResponse(url: task.request.url!, mimeType: n.hasSuffix(".png") ? "image/png" : "image/jpeg", expectedContentLength: data.count, textEncodingName: nil))

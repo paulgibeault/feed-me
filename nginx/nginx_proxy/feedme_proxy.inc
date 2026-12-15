@@ -3,6 +3,9 @@ resolver 127.0.0.11 valid=300s ipv6=off;   # Docker's DNS inside the add-on cont
 resolver_timeout 5s;
 proxy_http_version 1.1;
 proxy_ssl_server_name on;
+proxy_ssl_verify on;
+proxy_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;
+proxy_ssl_verify_depth 2;
 proxy_connect_timeout 10s;
 proxy_read_timeout 25s;
 proxy_buffering on;

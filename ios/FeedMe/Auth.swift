@@ -6,7 +6,7 @@ import WebKit
 /// Home Assistant, optional: where it is (`haURL`, null until the person connects it), signing in with a native
 /// web-auth sheet, and the session's tokens. The refresh token lives in the Keychain; the short-lived access token
 /// only in memory, refreshed here before it expires. The page asks for a current access token (`auth.token`) for its
-/// WebSocket, and sends its few REST calls through `ha.api` (a page on the app's own origin can't call HA: CORS).
+/// sync WebSocket (strictly subscriptions and stars; the app never writes entities or calls services in Home Assistant).
 ///
 /// Sign-in uses HA's IndieAuth rules (homeassistant/components/auth/indieauth.py): a redirect to `feedme://` is only
 /// accepted if the client_id page, fetched by HA's server (first 10 kB, TLS verified), declares
@@ -96,9 +96,6 @@ final class HAAuth: NSObject, ASWebAuthenticationPresentationContextProviding {
                     let url = try await setHA(args["url"] as? String)
                     reply(url ?? NSNull(), nil)
                     if url != before { reloadPage(web) }
-                case "ha.api":
-                    guard let path = args["path"] as? String else { throw AuthError("Bad request") }
-                    reply(try await api(path: path, method: args["method"] as? String ?? "GET", body: args["body"]), nil)
                 default: reply(nil, "Unknown method \(method)")
                 }
             } catch let e as AuthError {
@@ -347,7 +344,7 @@ final class HAAuth: NSObject, ASWebAuthenticationPresentationContextProviding {
     func adopt(_ a: [String: Any]) throws -> Bool {
         guard session == nil else { return false }
         guard let rt = a["refresh_token"] as? String, !rt.isEmpty, let client = a["clientId"] as? String,
-              let clientURL = URL(string: client), clientURL.scheme?.hasPrefix("http") == true else { throw AuthError("Nothing to adopt") }
+              let clientURL = URL(string: client), clientURL.isWebURL else { throw AuthError("Nothing to adopt") }
         let ha = try Self.normalize(a["ha"] as? String ?? client)
         if let h = haURL, h != ha { throw AuthError("That sign-in is for another Home Assistant") }
         store(Session(refresh: rt, clientID: client, ha: ha, revoke: a["revoke"] as? Bool ?? true))
@@ -428,26 +425,6 @@ final class HAAuth: NSObject, ASWebAuthenticationPresentationContextProviding {
         SecItemDelete(Self.keychainQuery as CFDictionary)
     }
 
-    // MARK: REST (CORS keeps the page itself from calling HA once it's no longer HA's own page)
-
-    func api(path: String, method: String, body: Any?) async throws -> [String: Any] {
-        guard path.hasPrefix("/api/"), let s = session, let url = URL(string: s.ha + path) else { throw AuthError("Bad request") }
-        for attempt in 0..<2 {
-            var req = URLRequest(url: url, timeoutInterval: 20)
-            req.httpMethod = method.uppercased()
-            req.setValue("Bearer \(try await token(force: attempt > 0))", forHTTPHeaderField: "Authorization")
-            if let body, !(body is NSNull) {
-                req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-                req.httpBody = try JSONSerialization.data(withJSONObject: body, options: [.fragmentsAllowed])
-            }
-            let (data, r) = try await Self.http.data(for: req)
-            let status = (r as? HTTPURLResponse)?.statusCode ?? 0
-            if status == 401 && attempt == 0 { continue }
-            return ["status": status, "json": (try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed])) ?? NSNull()]
-        }
-        throw AuthError("Your Home Assistant sign-in expired", auth: true)
-    }
-
     // MARK: Keychain
 
     private static var keychainQuery: [String: Any] {
@@ -488,6 +465,8 @@ final class HAAuth: NSObject, ASWebAuthenticationPresentationContextProviding {
         let c = URLSessionConfiguration.ephemeral
         c.requestCachePolicy = .reloadIgnoringLocalCacheData
         c.httpShouldSetCookies = false
+        c.httpCookieAcceptPolicy = .never
+        c.urlCache = nil
         return URLSession(configuration: c)
     }()
 

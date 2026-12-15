@@ -39,6 +39,7 @@ if (window.native?.caps?.includes('auth')) {
 <meta name="feedme-version" content="dev">
 <meta name="theme-color" content="#fbfaf7">
 <meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="object-src 'none'; base-uri 'none'">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -999,6 +1000,10 @@ function fnv(s, seed) { let h = seed; for (let i = 0; i < s.length; i++) { h ^= 
 const hash = s => fnv(s, 0x811c9dc5) + fnv(s, 0x2b8e3f1d);
 const host = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
 const absUrl = (u, base) => { try { return new URL(u, base).href; } catch { return ''; } };
+const safeUrl = (u, base, { mailto = false, localImg = false } = {}) => {
+  const v = absUrl(u, base);
+  return /^https?:\/\//i.test(v) || (mailto && /^mailto:/i.test(v)) || (localImg && /^feedme-img:\/\//i.test(v)) ? v : '';
+};
 // false for the page bundled in the iPhone app (feedme-app://app/): no same-origin proxy, no service worker, no hub
 const WEB_PAGE = /^https?:$/.test(location.protocol);
 // the current iPhone app (the bundled page, or a development copy loaded into it): see the "app" class at the top
@@ -1251,13 +1256,30 @@ async function appFetch(url) {
 // Only the https-only app build (it also has the 'auth' capability); older app builds that load the HA-served page
 // still allow http, and must keep storing the addresses that worked.
 const APP_HTTPS = !!window.native?.caps?.includes('auth');
-const LOCAL_HOST = /^(\[.*\]|[^.]+|.*\.local|\d+\.\d+\.\d+\.\d+)$/i;
+// Genuine local-network / loopback / private addresses only (never public IP literals).
+const LOCAL_HOST = /^(localhost|[^.]+|.*\.local|127\.\d+\.\d+\.\d+|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|169\.254\.\d+\.\d+|\[(::1|f[cd][0-9a-f]{2}:.*|fe[89ab][0-9a-f]:.*)\])$/i;
 function toHttps(u) {
   if (!APP_HTTPS || !/^http:\/\//i.test(u || '')) return u;
   try { const x = new URL(u); if (LOCAL_HOST.test(x.hostname)) return u; x.protocol = 'https:'; if (x.port === '80') x.port = ''; return x.href; } catch { return u; }
 }
-// the picture and media addresses in an article's (sanitized) HTML
-const httpsHtml = h => APP_HTTPS && h ? h.replace(/(\s(?:src|srcset|poster|data-src)=")([^"]*)"/g, (m, a, v) => a + v.replace(/http:\/\/[^\s,"]+/gi, toHttps) + '"') : h;
+// the picture and media addresses in an article's (sanitized) HTML, upgraded on the DOM
+function httpsHtml(h) {
+  if (!APP_HTTPS || !h || !/http:\/\//i.test(h)) return h;
+  const doc = new DOMParser().parseFromString(`<body>${h}</body>`, 'text/html');
+  for (const el of doc.body.querySelectorAll('img,source,video,audio')) {
+    for (const at of ['src', 'poster', 'data-src']) {
+      const v = el.getAttribute(at);
+      if (v && /^http:\/\//i.test(v)) el.setAttribute(at, toHttps(v));
+    }
+    if (el.hasAttribute('srcset')) {
+      el.setAttribute('srcset', el.getAttribute('srcset').split(',').map(p => {
+        const [u, d] = p.trim().split(/\s+/);
+        return (u ? toHttps(u) : '') + (d ? ' ' + d : '');
+      }).filter(Boolean).join(', '));
+    }
+  }
+  return doc.body.innerHTML;
+}
 // Episode downloads, in the app only. Keyed by article id (some feeds give an episode a new signed URL on every
 // refresh); DL: id → { state: 'progress' | 'done', p }. The app keeps the files.
 const APP_DL = !!window.native?.caps?.includes('download');
@@ -1391,12 +1413,13 @@ async function keepPictures(html) {
 }
 async function fetchVia(url, prefer, accept = t => t, { page = false } = {}) {
   const direct = location.protocol === 'https:' ? url.replace(/^http:/i, 'https:') : toHttps(url);
-  // The app reads every site itself and never sends addresses to a proxy (least of all the public rss2json): no
-  // proxies at all, even ones kept in settings moved over from the web app.
-  let routes = [{ via: 'direct', u: direct }, ...(IN_APP ? [] : S.settings.proxies).filter(p => p && !(page && feedOnlyProxy(p)) && (WEB_PAGE || /^https?:/i.test(p))).map(p => ({ via: p, u: proxyUrl(p, url) }))];
+  // The app reads every site itself through NativeFetch: no proxies and no WKWebView direct fetch fallback
+  // (which would send duplicate requests and leak Origin: feedme-app://app on errors).
+  let routes = IN_APP && APP_FETCH ? [{ via: 'app', u: url }]
+    : [{ via: 'direct', u: direct }, ...S.settings.proxies.filter(p => p && !(page && feedOnlyProxy(p)) && (WEB_PAGE || /^https?:/i.test(p))).map(p => ({ via: p, u: proxyUrl(p, url) }))];
   if (feedOnlyProxy(prefer)) prefer = null; // a last resort stays last, even after it once worked
-  if (prefer) routes.sort((a, b) => (b.via === prefer) - (a.via === prefer));
-  if (APP_FETCH) routes.unshift({ via: 'app', u: url }); // the app asks for http addresses over https (and says so when a site has none)
+  if (prefer && routes.length > 1) routes.sort((a, b) => (b.via === prefer) - (a.via === prefer));
+  if (!IN_APP && APP_FETCH) routes.unshift({ via: 'app', u: url });
   let lastErr; const errs = [];
   for (const r of routes) {
     try {
@@ -1455,34 +1478,36 @@ function parseFeed(text, baseUrl) {
         date: parseDate(txt(e, 'published', 'updated', 'issued', 'modified')),
         author: kids(e, 'author').map(a => txt(a, 'name')).filter(Boolean).join(', '),
         html: atomHtml(c) || atomHtml(s) || textHtml(txt(kid(e, 'media:group') || e, 'media:description')), image: mediaImage(e, baseUrl),
-        video: txt(e, 'yt:videoid') || ytId(link), short: /youtube\.com\/shorts\//.test(link),
+        video: ytValid(txt(e, 'yt:videoid')) || ytId(link), short: /youtube\.com\/shorts\//.test(link),
       });
     }
   } else if (rn === 'rss' || rn === 'rdf') {
     const ch = kid(root, 'channel') || root;
     out.title = decodeText(txt(ch, 'title'));
-    out.link = absUrl(txt(ch, 'link'), baseUrl);
+    out.link = safeUrl(txt(ch, 'link'), baseUrl);
     const items = rn === 'rss' ? kids(ch, 'item') : kids(root, 'item');
     for (const it of items) {
       const guid = txt(it, 'guid');
       let link = txt(it, 'link') || (/^https?:/.test(guid) ? guid : '') || atomLink(it, baseUrl);
       let author = txt(it, 'dc:creator', 'author');
       author = author.replace(/^\S+@\S+\s*\((.*)\)$/, '$1');
+      const safeLink = safeUrl(link, baseUrl);
       out.items.push({
         ...mediaAudio(it, baseUrl),
-        guid, title: decodeText(txt(it, 'title')), link: absUrl(link, baseUrl),
+        guid, title: decodeText(txt(it, 'title')), link: safeLink,
         date: parseDate(txt(it, 'pubdate', 'dc:date', 'a10:updated', 'published')),
         author, html: txt(it, 'content:encoded') || txt(it, 'description') || textHtml(txt(it, 'itunes:summary')) || textHtml(txt(kid(it, 'media:group') || it, 'media:description')), image: mediaImage(it, baseUrl),
-        video: ytId(link),
+        video: ytId(safeLink),
       });
     }
     // show artwork stands in for episodes without their own
-    const art = kid(ch, 'itunes:image')?.getAttribute('href') || txt(kid(ch, 'image'), 'url');
-    if (art) for (const i of out.items) if (i.audio && !i.image) i.image = absUrl(art, baseUrl);
+    const art = safeUrl(kid(ch, 'itunes:image')?.getAttribute('href') || txt(kid(ch, 'image'), 'url'), baseUrl);
+    if (art) for (const i of out.items) if (i.audio && !i.image) i.image = art;
   } else throw new Error('Not a valid feed');
   return out;
 }
 const isShort = it => !!it.short || /youtube\.com\/shorts\//.test(it.link || '');
+const ytValid = id => /^[\w-]{11}$/.test(id || '') ? id : '';
 // YouTube video id from a watch/shorts/embed/youtu.be URL
 function ytId(u) {
   const m = /^https?:\/\/(?:(?:www|m)\.)?(?:youtube(?:-nocookie)?\.com\/(?:watch\?(?:.*&)?v=|shorts\/|embed\/|live\/|v\/)|youtu\.be\/)([\w-]{11})/.exec(u || '');
@@ -1503,13 +1528,23 @@ const ytLink = id => `<a class="player ext" href="https://www.youtube.com/watch?
 // YouTube start times: 90, 90s, 1m30s, 1h2m3s
 const ytSecs = v => { const m = /^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s?)?$/.exec(String(v || '').trim()); return m ? (+m[1] || 0) * 3600 + (+m[2] || 0) * 60 + (+m[3] || 0) : 0; };
 const YT_ALLOW = 'autoplay; encrypted-media; picture-in-picture; fullscreen';
-// in the app, a YouTube iframe in an article's (sanitized) HTML plays through the player page too
-const ytWrapHtml = h => YT_WRAP && h ? h.replace(/<iframe\b([^>]*)>/g, (m, at) => {
-  const src = /\ssrc="([^"]*)"/.exec(at)?.[1]?.replace(/&amp;/g, '&') || '';
-  const id = ytId(src); if (!id) return m;
-  let start = 0; try { const u = new URL(src); start = ytSecs(u.searchParams.get('start') || u.searchParams.get('t')); } catch {}
-  return `<iframe${at.replace(/\s(src|allow)="[^"]*"/g, '')} src="${esc(ytWrapUrl(id, start))}" allow="${YT_ALLOW}" data-ytw="${id}">`;
-}) : h;
+// in the app, a YouTube iframe in an article's (sanitized) HTML plays through the player page too (DOM transform)
+function ytWrapHtml(h) {
+  if (!YT_WRAP || !h || !/<iframe\b/i.test(h)) return h;
+  const doc = new DOMParser().parseFromString(`<body>${h}</body>`, 'text/html');
+  let changed = false;
+  for (const el of doc.body.querySelectorAll('iframe[src]')) {
+    const src = el.getAttribute('src') || '';
+    const id = ytId(src); if (!id) continue;
+    let start = 0; try { const u = new URL(src); start = ytSecs(u.searchParams.get('start') || u.searchParams.get('t')); } catch {}
+    el.setAttribute('src', ytWrapUrl(id, start));
+    el.setAttribute('allow', YT_ALLOW);
+    el.setAttribute('data-ytw', id);
+    el.textContent = '';
+    changed = true;
+  }
+  return changed ? doc.body.innerHTML : h;
+}
 const YTW = { frames: new Map(), run: null, runTimer: 0, autoplayNext: '', yielded: false }; // player frame window → { el, state, t, d, error, lastSave, endedNotified }
 // a player page that never says it's there (offline, blocked) or a video YouTube won't play: the picture link instead
 function ytFallback(el) {
@@ -1793,12 +1828,13 @@ function mediaAudio(el, base) {
   const cands = [...kids(el, 'enclosure'), ...kids(el, 'media:content'), ...kids(kid(el, 'media:group'), 'media:content')];
   let vid = null;
   for (const c of cands) {
-    const u = c.getAttribute('url') || c.getAttribute('href'), t = (c.getAttribute('type') || c.getAttribute('medium') || '').toLowerCase();
+    const raw = c.getAttribute('url') || c.getAttribute('href'), t = (c.getAttribute('type') || c.getAttribute('medium') || '').toLowerCase();
+    const u = safeUrl(raw, base);
     if (!u) continue;
     if (/^audio/.test(t) || (!/^(image|video)/.test(t) && AUDIO_EXT.test(u)))
-      return { audio: absUrl(u, base), dur: parseDur(txt(el, 'itunes:duration')) || parseDur(c.getAttribute('duration')) };
+      return { audio: u, dur: parseDur(txt(el, 'itunes:duration')) || parseDur(c.getAttribute('duration')) };
     if (!vid && isDirectVideo(t, u))
-      vid = { audio: absUrl(u, base), mediaVideo: true, dur: parseDur(txt(el, 'itunes:duration')) || parseDur(c.getAttribute('duration')) };
+      vid = { audio: u, mediaVideo: true, dur: parseDur(txt(el, 'itunes:duration')) || parseDur(c.getAttribute('duration')) };
   }
   return vid || {};
 }
@@ -1811,7 +1847,7 @@ function textHtml(t) {
 function atomLink(el, base) {
   const ls = kids(el, 'link', 'atom:link');
   const l = ls.find(l => (!l.getAttribute('rel') || l.getAttribute('rel') === 'alternate') && (!l.getAttribute('type') || /html/.test(l.getAttribute('type')))) || ls.find(l => !l.getAttribute('rel'));
-  return l ? absUrl(l.getAttribute('href') || l.textContent.trim(), base) : '';
+  return l ? safeUrl(l.getAttribute('href') || l.textContent.trim(), base) : '';
 }
 function atomHtml(el) {
   if (!el) return '';
@@ -1833,41 +1869,51 @@ function mediaImage(el, base) {
     }
   };
   scan(el);
-  return cands[0] ? absUrl(cands[0], base) : '';
+  return cands[0] ? safeUrl(cands[0], base) : '';
 }
 function parseRss2Json(j, base) {
   if (j.status !== 'ok') throw new Error(j.message || 'Feed service error');
   return {
-    title: j.feed.title || '', link: j.feed.link || '',
-    items: j.items.map(i => ({
-      guid: i.guid || i.link || '', title: i.title || '', link: absUrl(i.link || '', base), author: i.author || '',
-      date: parseDate(i.pubDate && /^\d{4}-\d\d-\d\d \d/.test(i.pubDate) ? i.pubDate.replace(' ', 'T') + 'Z' : i.pubDate),
-      html: i.content || i.description || '', image: i.thumbnail || (/^image/.test(i.enclosure?.type || '') ? i.enclosure.link : ''),
-      video: ytId(i.link),
-      ...((e => e?.link ? (/^audio/.test(e.type || '') ? { audio: e.link, dur: parseDur(e.duration) } : isDirectVideo((e.type || '').toLowerCase(), e.link) ? { audio: e.link, mediaVideo: true, dur: parseDur(e.duration) } : {}) : {})(i.enclosure)),
-    })),
+    title: j.feed.title || '', link: safeUrl(j.feed.link || '', base),
+    items: j.items.map(i => {
+      const link = safeUrl(i.link || '', base);
+      const e = i.enclosure, elink = e?.link ? safeUrl(e.link, base) : '';
+      return {
+        guid: i.guid || i.link || '', title: i.title || '', link, author: i.author || '',
+        date: parseDate(i.pubDate && /^\d{4}-\d\d-\d\d \d/.test(i.pubDate) ? i.pubDate.replace(' ', 'T') + 'Z' : i.pubDate),
+        html: i.content || i.description || '', image: safeUrl(i.thumbnail || (/^image/.test(e?.type || '') ? elink : ''), base),
+        video: ytId(link),
+        ...(elink ? (/^audio/.test(e.type || '') ? { audio: elink, dur: parseDur(e.duration) } : isDirectVideo((e.type || '').toLowerCase(), elink) ? { audio: elink, mediaVideo: true, dur: parseDur(e.duration) } : {}) : {}),
+      };
+    }),
   };
 }
 function parseJsonFeed(j, base) {
   if (!j || !Array.isArray(j.items)) throw new Error('Not a valid feed');
   return {
-    title: j.title || '', link: j.home_page_url || '',
-    items: j.items.map(i => ({
-      guid: String(i.id ?? i.url ?? ''), title: i.title || '', link: absUrl(i.url || i.external_url || '', base),
-      date: parseDate(i.date_published || i.date_modified), author: (i.authors || [i.author]).filter(Boolean).map(a => a.name).join(', '),
-      html: i.content_html || (i.content_text ? '<p>' + esc(i.content_text) + '</p>' : i.summary ? esc(i.summary) : ''), image: i.image || i.banner_image || '',
-      video: ytId(i.url || i.external_url),
-      ...((a => a ? { audio: absUrl(a.url, base), ...(isDirectVideo((a.mime_type || '').toLowerCase(), a.url) ? { mediaVideo: true } : {}), dur: Math.round(a.duration_in_seconds || 0) } : {})((i.attachments || []).find(x => /^audio/.test(x.mime_type || '') && x.url) || (i.attachments || []).find(x => x.url && isDirectVideo((x.mime_type || '').toLowerCase(), x.url)))),
-    })),
+    title: j.title || '', link: safeUrl(j.home_page_url || '', base),
+    items: j.items.map(i => {
+      const link = safeUrl(i.url || i.external_url || '', base);
+      const att = (i.attachments || []).find(x => /^audio/.test(x.mime_type || '') && safeUrl(x.url, base))
+        || (i.attachments || []).find(x => safeUrl(x.url, base) && isDirectVideo((x.mime_type || '').toLowerCase(), x.url));
+      const aurl = att ? safeUrl(att.url, base) : '';
+      return {
+        guid: String(i.id ?? i.url ?? ''), title: i.title || '', link,
+        date: parseDate(i.date_published || i.date_modified), author: (i.authors || [i.author]).filter(Boolean).map(a => a.name).join(', '),
+        html: i.content_html || (i.content_text ? '<p>' + esc(i.content_text) + '</p>' : i.summary ? esc(i.summary) : ''), image: safeUrl(i.image || i.banner_image || '', base),
+        video: ytId(link),
+        ...(aurl ? { audio: aurl, ...(isDirectVideo((att.mime_type || '').toLowerCase(), aurl) ? { mediaVideo: true } : {}), dur: Math.round(att.duration_in_seconds || 0) } : {}),
+      };
+    }),
   };
 }
 
 /* ---------- sanitizing ---------- */
 const KEEP = new Set('a abbr b blockquote br caption cite code dd del details dfn div dl dt em figcaption figure h1 h2 h3 h4 h5 h6 hr i img ins kbd li mark ol p picture pre q s samp small source span strong sub summary sup table tbody td tfoot th thead time tr u ul video audio iframe'.split(' '));
-const DROP = new Set('script style noscript form input button select textarea object embed link meta base svg math template canvas head title nav'.split(' '));
+const DROP = new Set('script style noscript noembed noframes xmp plaintext form input button select textarea object embed link meta base svg math template canvas head title nav frame frameset applet marquee portal fencedframe'.split(' '));
 const ATTRS = { a: ['href', 'title'], img: ['src', 'srcset', 'alt', 'title', 'width', 'height'], source: ['src', 'srcset', 'type', 'media'], video: ['src', 'poster', 'width', 'height'], audio: ['src'], iframe: ['src'], td: ['colspan', 'rowspan'], th: ['colspan', 'rowspan'], time: ['datetime'], ol: ['start'] };
 const TRACKER = /feedburner\.com\/~|feeds\.feedblitz|feedsportal|pixel\.|\/pixel|stats\.wordpress|doubleclick|\/~r\/|\/~ff\/|share-buttons|gravatar\.com\/avatar/i;
-const EMBED = /^https:\/\/(www\.)?(youtube\.com|youtube-nocookie\.com|player\.vimeo\.com|w\.soundcloud\.com|open\.spotify\.com|player\.twitch\.tv)\//;
+const EMBED = /^https:\/\/((www\.)?youtube(-nocookie)?\.com\/embed\/|player\.vimeo\.com\/video\/|w\.soundcloud\.com\/player\/|open\.spotify\.com\/embed\/|player\.twitch\.tv\/)/;
 
 function sanitize(html, base) {
   const doc = new DOMParser().parseFromString(`<body>${html || ''}</body>`, 'text/html');
@@ -1887,11 +1933,16 @@ function sanitize(html, base) {
       for (const at of [...el.attributes]) if (!allowed.includes(at.name)) el.removeAttribute(at.name);
       for (const at of ['href', 'src', 'poster']) {
         if (!el.hasAttribute(at)) continue;
-        const v = absUrl(el.getAttribute(at), base);
-        if (!/^(https?:|mailto:)/i.test(v)) el.removeAttribute(at); else el.setAttribute(at, v);
+        const v = safeUrl(el.getAttribute(at), base, { mailto: at === 'href' });
+        if (!v) el.removeAttribute(at); else el.setAttribute(at, v);
       }
       if (el.hasAttribute('srcset')) {
-        el.setAttribute('srcset', el.getAttribute('srcset').split(',').map(p => { const [u, d] = p.trim().split(/\s+/); return absUrl(u, base) + (d ? ' ' + d : ''); }).join(', '));
+        const cleaned = el.getAttribute('srcset').split(',').map(p => {
+          const [u, d] = p.trim().split(/\s+/);
+          const v = safeUrl(u, base);
+          return v ? v + (d ? ' ' + d : '') : '';
+        }).filter(Boolean).join(', ');
+        if (cleaned) el.setAttribute('srcset', cleaned); else el.removeAttribute('srcset');
       }
       if (tag === 'a') { el.target = '_blank'; el.rel = 'noopener noreferrer'; }
       if (tag === 'img') {
@@ -1901,14 +1952,20 @@ function sanitize(html, base) {
       }
       if (tag === 'video' || tag === 'audio') { el.setAttribute('controls', ''); el.setAttribute('preload', 'none'); }
       if (tag === 'iframe') {
-        const src = el.getAttribute('src') || '';
+        let src = el.getAttribute('src') || '';
         if (!EMBED.test(src)) {
-          if (src) { const a = doc.createElement('a'); a.href = src; a.textContent = 'Embedded content: ' + host(src); a.target = '_blank'; a.rel = 'noopener'; el.replaceWith(a); } else el.remove();
+          if (src) { const a = doc.createElement('a'); a.href = src; a.textContent = 'Embedded content: ' + host(src); a.target = '_blank'; a.rel = 'noopener noreferrer'; el.replaceWith(a); } else el.remove();
           continue;
         }
+        // Always use YouTube's privacy-enhanced domain for article embeds
+        if (/^https:\/\/(www\.)?youtube\.com\/embed\//.test(src)) {
+          src = src.replace(/^https:\/\/(www\.)?youtube\.com\/embed\//, 'https://www.youtube-nocookie.com/embed/');
+          el.setAttribute('src', src);
+        }
+        el.textContent = '';
         el.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-presentation allow-popups');
         el.setAttribute('allowfullscreen', ''); el.setAttribute('loading', 'lazy');
-        if (/youtube/.test(src)) el.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin'); // YouTube refuses to play without one
+        if (/youtube-nocookie\.com/.test(src)) el.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin'); // YouTube refuses to play without one
       }
     }
   };
@@ -2434,7 +2491,7 @@ function npInit() {
    another (script.feedme_tv_queue in HA, so a locked phone doesn't stop it) and shows how each start is going:
    play/pause, next, stop and the volume all live there now. What has played the hub notes in this origin's storage
    (hv-yt-played: [{ id, at }]); when that's shared with this page (same browser), those videos are marked read here. */
-const HUB = (location.pathname.startsWith('/local/') ? '' : window.native?.ha || 'https://homeassistant.local') + '/local/hub/index.html';
+const HUB = '/local/hub/index.html';
 // This video, then the unread videos after it in the list as it's shown.
 function tvQueueFrom(id) {
   const ids = [id];
@@ -2710,18 +2767,18 @@ function importOPML(text) {
   const walk = (el, folder) => {
     for (const o of el.children) {
       if (o.localName !== 'outline') continue;
-      const xml = o.getAttribute('xmlUrl') || o.getAttribute('xmlurl');
+      const xml = safeUrl(o.getAttribute('xmlUrl') || o.getAttribute('xmlurl') || '');
       const name = (o.getAttribute('title') || o.getAttribute('text') || '').trim();
       if (xml) {
         if (overcast) for (const e of o.querySelectorAll('outline[type="podcast-episode"]')) {
-          const u = e.getAttribute('enclosureUrl'), at = Date.parse(e.getAttribute('pubDate') || '') || 0;
+          const u = safeUrl(e.getAttribute('enclosureUrl') || ''), at = Date.parse(e.getAttribute('pubDate') || '') || 0;
           if (!u || at < since) continue;
           const m = { p: e.getAttribute('played') === '1' ? 1 : 0, d: e.getAttribute('userDeleted') === '1' ? 1 : 0, pos: Math.floor(+e.getAttribute('progress') || 0) };
           if (m.p || m.d || m.pos) { podMarks[markKey(u)] = m; marks++; }
         }
         if (subsMarked && o.getAttribute('subscribed') !== '1') continue;
         if (S.feeds.some(f => f.url === xml)) continue;
-        S.feeds.push({ id: hash(xml), url: xml, title: name || host(xml), siteUrl: o.getAttribute('htmlUrl') || '', folder: overcast ? 'Podcasts' : folder || '', error: '' });
+        S.feeds.push({ id: hash(xml), url: xml, title: name || host(xml), siteUrl: safeUrl(o.getAttribute('htmlUrl') || ''), folder: overcast ? 'Podcasts' : folder || '', error: '' });
         added++;
       } else walk(o, overcast ? '' : name || folder);
     }
@@ -2881,7 +2938,7 @@ function patchHTML(parent, html) {
   nodes.forEach((n, i) => { const at = parent.children[i]; if (at !== n) parent.insertBefore(n, at || null); });
   while (parent.children.length > nodes.length) parent.lastElementChild.remove();
   tplEl.innerHTML = '';
-  if (had && !parent.contains(document.activeElement)) $(`[data-id="${had}"] > .inner`, parent)?.focus({ preventScroll: true });
+  if (had && !parent.contains(document.activeElement)) $(`[data-id="${CSS.escape(had)}"] > .inner`, parent)?.focus({ preventScroll: true });
 }
 
 /* place keeping: the list only moves when you move it */
@@ -2971,7 +3028,7 @@ function renderNav() {
   if (!S.feeds.length) h += `<p class="hint" style="padding:0 10px">No feeds yet. Add one below or drop in an OPML file.</p>`;
   const feedRow = (f, top) => {
     const n = c.byFeed.get(f.id) || 0;
-    return `<button class="nav-item feed${top ? ' top' : ''}${act('feed', f.id)}" data-view="feed" data-id="${f.id}" title="${esc(f.title)}${f.error ? ' — ' + esc(f.error) : ''}">${favicon(f)}<span class="name">${esc(f.title)}</span>${f.error ? '<span class="err" title="' + esc(f.error) + '">!</span>' : ''}${num(n)}</button>`;
+    return `<button class="nav-item feed${top ? ' top' : ''}${act('feed', f.id)}" data-view="feed" data-id="${esc(f.id)}" title="${esc(f.title)}${f.error ? ' — ' + esc(f.error) : ''}">${favicon(f)}<span class="name">${esc(f.title)}</span>${f.error ? '<span class="err" title="' + esc(f.error) + '">!</span>' : ''}${num(n)}</button>`;
   };
   if (homeOn()) h += feedRow(HOME, true);
   for (const [folder, feeds] of groupFeeds()) {
@@ -2993,7 +3050,7 @@ function renderNav() {
     + (c.hasVideo ? chip(ic('play') + 'Videos', 'data-view="video"', c.video, v.type === 'video') : '')
     + (c.hasAudio ? chip(ic('headphones') + 'Podcasts', 'data-view="audio"', c.audio, v.type === 'audio') : '');
   for (const [folder, feeds] of groupFeeds()) if (folder) ch += chip(esc(folder) + srText(' folder'), `data-view="folder" data-name="${esc(folder)}"`, feeds.reduce((s, f) => s + (c.byFeed.get(f.id) || 0), 0), v.type === 'folder' && v.name === folder);
-  if (v.type === 'feed' && v.id !== HOME.id) { const f = S.feedMap.get(v.id); ch += chip(favicon(f) + esc(f?.title || 'Feed'), `data-view="feed" data-id="${v.id}"`, c.byFeed.get(v.id), true); }
+  if (v.type === 'feed' && v.id !== HOME.id) { const f = S.feedMap.get(v.id); ch += chip(favicon(f) + esc(f?.title || 'Feed'), `data-view="feed" data-id="${esc(v.id)}"`, c.byFeed.get(v.id), true); }
   patchHTML($('#chips'), ch);
   $('#view-title').textContent = viewTitle();
   document.title = c.total ? `(${c.total}) Feed Me` : 'Feed Me';
@@ -3020,9 +3077,9 @@ function itemHtml(a, v = 'row') {
   const said = [a.title, f?.title, a.video ? 'Video' : a.audio ? ['Podcast episode', left.replace(/(\d+)h/, '$1 hours').replace(/(\d+)m\b/, '$1 minutes')].filter(Boolean).join(', ') : '',
     agoSpoken(a.date), a.read ? '' : 'Unread', a.starred ? 'Starred' : ''].filter(Boolean).join(', ');
   const inner = `<div class="inner" role="button" tabindex="0" aria-label="${esc(said)}">`;
-  if (v === 'row') return `<li class="${cls}" data-id="${a.id}" data-v="row">${inner}${meta}<div class="row"><div class="txt">${title}${snip}</div>${img('thumb')}</div></div></li>`;
+  if (v === 'row') return `<li class="${cls}" data-id="${esc(a.id)}" data-v="row">${inner}${meta}<div class="row"><div class="txt">${title}${snip}</div>${img('thumb')}</div></div></li>`;
   const tag = v === 'tile' ? 'div' : 'li';
-  return `<${tag} class="${cls}" data-id="${a.id}" data-v="${v}">${inner}${a.image ? `<div class="media">${img('cimg')}${a.video ? `<span class="badge">${ic('play', 'fill')}Video</span>` : a.audio ? `<span class="badge">${ic('headphones')}${left || 'Episode'}</span>` : ''}</div>` : ''}<div class="body">${meta}${title}${snip}</div></div></${tag}>`;
+  return `<${tag} class="${cls}" data-id="${esc(a.id)}" data-v="${v}">${inner}${a.image ? `<div class="media">${img('cimg')}${a.video ? `<span class="badge">${ic('play', 'fill')}Video</span>` : a.audio ? `<span class="badge">${ic('headphones')}${left || 'Episode'}</span>` : ''}</div>` : ''}<div class="body">${meta}${title}${snip}</div></div></${tag}>`;
 }
 
 function groupHead(g, collapsed) {
@@ -3105,7 +3162,7 @@ function buildList() {
 }
 
 function updateItem(a) {
-  const el = $(`#list .item[data-id="${a.id}"]`);
+  const el = $(`#list .item[data-id="${CSS.escape(a.id)}"]`);
   if (!el) return;
   tplEl.innerHTML = itemHtml(a, el.dataset.v);
   const n = tplEl.content.firstElementChild; n._h = n.outerHTML;
@@ -3163,17 +3220,18 @@ function renderReader() {
     ? `<div class="ep-btns"><button class="btn primary" data-act="play"></button><button class="btn" data-act="watch">${ic('tv')}Watch</button>${APP_DL ? `<button class="btn" data-act="dl"></button>` : ''}</div>`
     : APP_DL ? `<div class="ep-btns"><button class="btn primary" data-act="play"></button><button class="btn" data-act="dl"></button></div>`
     : `<button class="btn primary" data-act="play"></button>`) : '';
+  const artLink = safeUrl(a.link), kickerLink = safeUrl(f?.siteUrl) || artLink;
   body.innerHTML = `<article class="post">
-    ${hm ? `<span class="kicker">${favicon(f)} ${esc(f?.title || '')}</span>` : `<a class="kicker" href="${esc(f?.siteUrl || a.link)}" target="_blank" rel="noopener">${favicon(f)} ${esc(f?.title || '')}</a>`}
-    <h1 tabindex="-1">${hm ? esc(a.title) : `<a href="${esc(a.link)}" target="_blank" rel="noopener">${esc(a.title)}</a>`}</h1>
+    ${hm || !kickerLink ? `<span class="kicker">${favicon(f)} ${esc(f?.title || '')}</span>` : `<a class="kicker" href="${esc(kickerLink)}" target="_blank" rel="noopener noreferrer">${favicon(f)} ${esc(f?.title || '')}</a>`}
+    <h1 tabindex="-1">${hm || !artLink ? esc(a.title) : `<a href="${esc(artLink)}" target="_blank" rel="noopener noreferrer">${esc(a.title)}</a>`}</h1>
     <div class="byline">${a.author ? `<span>${esc(a.author)}</span>` : ''}<span title="${esc(fullDate(a.date))}">${esc(shortDate(a.date))}</span>${a.audio ? (a.dur ? `<span>${fmtDur(a.dur)}</span>` : '') : words && !vid ? `<span>${mins} min read</span>` : ''}</div>
     ${player}${vid ? videoBar(a) : ''}${aud ? `<div class="episode">${a.image ? `<img class="ep-art" src="${esc(a.image)}" alt="" referrerpolicy="no-referrer">` : ''}<div class="ep-ctl">${epBtns}<span class="ep-time"></span><div class="ep-bar"><i></i></div></div></div>` : ''}${heroNeeded ? `<figure class="hero"><img src="${esc(a.image)}" alt="" referrerpolicy="no-referrer"></figure>` : ''}
     ${thin ? `<div class="notice">${ic('doc')}<span>This feed only includes a preview.</span><button class="btn" data-act="full">Load full article</button></div>` : ''}
     ${showFull ? `<div class="notice">${ic('doc')}<span>Showing text extracted from the original page.</span><button class="btn" data-act="full">Show feed version</button></div>` : ''}
     <div class="content">${content || `<p>${esc(a.text)}</p>`}</div>
     <div class="post-foot">
-      ${hm ? `<div class="homeacts">${(hm.actions || []).map((x, i) => `<button class="btn${i ? '' : ' primary'}" data-act="haction" data-i="${i}">${esc(x.label)}</button>`).join('')}${a.link ? `<button class="btn" data-act="hopen">${ic('external')} Open ${esc(hm.srcName || 'app')}</button>` : ''}</div>` : `<div class="row2">${vid ? `<button type="button" class="btn" data-act="ytopen">${ic('external')} Watch on YouTube</button>` : `<a class="btn" href="${esc(a.link)}" target="_blank" rel="noopener">${ic('external')} ${a.audio ? 'Episode page on' : 'Read on'} ${esc(host(a.link) || 'site')}</a>`}</div>`}
-      ${nx ? `<button class="next" data-act="next" data-id="${nx.id}"><small>Up next</small><b>${esc(nx.title)}</b><span>${esc(S.feedMap.get(nx.feedId)?.title || '')} · ${ago(nx.date)}</span></button>` : `<p class="hint">That's the end of this list. ✨</p>`}
+      ${hm ? `<div class="homeacts">${(hm.actions || []).map((x, i) => `<button class="btn${i ? '' : ' primary'}" data-act="haction" data-i="${i}">${esc(x.label)}</button>`).join('')}${artLink ? `<button class="btn" data-act="hopen">${ic('external')} Open ${esc(hm.srcName || 'app')}</button>` : ''}</div>` : `<div class="row2">${vid ? `<button type="button" class="btn" data-act="ytopen">${ic('external')} Watch on YouTube</button>` : artLink ? `<a class="btn" href="${esc(artLink)}" target="_blank" rel="noopener noreferrer">${ic('external')} ${a.audio ? 'Episode page on' : 'Read on'} ${esc(host(artLink) || 'site')}</a>` : ''}</div>`}
+      ${nx ? `<button class="next" data-act="next" data-id="${esc(nx.id)}"><small>Up next</small><b>${esc(nx.title)}</b><span>${esc(S.feedMap.get(nx.feedId)?.title || '')} · ${ago(nx.date)}</span></button>` : `<p class="hint">That's the end of this list. ✨</p>`}
     </div>
   </article>`;
   if (aud || vid || directVid) linkTimestamps($('.content', body), a.dur);
@@ -3208,7 +3266,7 @@ function wireToolbar(bar) {
 function videoBar(a) {
   const nx = ytNextItem(a.id);
   const qn = tvQueueFrom(a.id).length;
-  const tv = WEB_PAGE || haHosted();
+  const tv = !IN_APP && location.pathname.startsWith('/local/');
   const hasApp = nativeHas('openApp');
   const t = a.pos || 0, cont = t >= 5 && !a.done;
   const playLabel = a.done ? 'Play again' : cont ? 'Resume' : 'Play';
@@ -3247,7 +3305,7 @@ function selectArticle(id, { fromList = false } = {}) {
   S.selectedId = id;
   if (S.settings.markOnOpen && !a.read) { a.read = true; S.sticky.add(id); markDirty(a); scheduleNavOnly(); }
   $$('#list .item.sel').forEach(el => el.classList.remove('sel'));
-  const li = $(`#list .item[data-id="${id}"]`);
+  const li = $(`#list .item[data-id="${CSS.escape(id)}"]`);
   if (li) { li.classList.add('sel'); li.classList.replace('unread', 'read'); if (!fromList) li.scrollIntoView({ block: 'nearest' }); }
   renderReader();
   $('#rscroll').scrollTop = 0; $('#rtop').classList.remove('show');
@@ -3273,7 +3331,7 @@ function closeReader() {
   const was = document.body.classList.contains('reading');
   document.body.classList.remove('reading'); a11yLayers(); // the list isn't inert now, so it can take the focus
   // VoiceOver (and the keyboard) carry on from the article that was open
-  if (was && isPhone()) focusSoon($(`#list .item[data-id="${S.selectedId}"] > .inner`));
+  if (was && isPhone() && S.selectedId) focusSoon($(`#list .item[data-id="${CSS.escape(S.selectedId)}"] > .inner`));
 }
 // VoiceOver reaches only what's on screen: the drawer when it's hidden, the reader while it's off to the side on a
 // phone, and whatever is behind the open drawer or the full-screen player are inert
@@ -3297,7 +3355,7 @@ function move(dir, unreadOnly = false) {
   const inList = $('#list').contains(document.activeElement);
   selectArticle(a.id);
   // the keyboard's focus follows j / k when it's in the list, so Space and Enter act on the article now open
-  if (inList) $(`#list .item[data-id="${a.id}"] > .inner`)?.focus({ preventScroll: true });
+  if (inList) $(`#list .item[data-id="${CSS.escape(a.id)}"] > .inner`)?.focus({ preventScroll: true });
 }
 function toggleRead(a = S.articles.get(S.selectedId)) {
   if (!a) return;
@@ -3320,7 +3378,7 @@ function markRead(items) {
   toast(`Marked ${items.length} as read`, 'Undo', () => { items.forEach(a => { a.read = false; markDirty(a); }); renderNav(); renderList(); updateReaderBar(); });
 }
 const markAllRead = () => markRead(visibleArticles());
-function openOriginal(a = S.articles.get(S.selectedId)) { if (a?.home) homeOpen(a.link); else if (a?.video) ytOpenApp(a); else if (a?.link) window.open(a.link, '_blank', 'noopener'); }
+function openOriginal(a = S.articles.get(S.selectedId)) { if (a?.home) homeOpen(a.link); else if (a?.video) ytOpenApp(a); else if (safeUrl(a?.link)) window.open(safeUrl(a.link), '_blank', 'noopener'); }
 async function share(a = S.articles.get(S.selectedId)) {
   if (!a?.link) return;
   // in the app: the system share sheet, shown by the app (the same one as everywhere else on the iPhone)
@@ -3475,7 +3533,7 @@ function ytWalk(root, key) {
   return out;
 }
 const ytText = x => !x ? '' : x.simpleText ?? x.content ?? (x.runs || []).map(r => r.text).join('');
-const ytImg = u => !u ? '' : u.startsWith('//') ? 'https:' + u : u;
+const ytImg = u => safeUrl(!u ? '' : u.startsWith('//') ? 'https:' + u : u);
 async function ytSearch(q) {
   const { result } = await fetchVia(`https://www.youtube.com/results?search_query=${encodeURIComponent(q)}&sp=EgIQAg%3D%3D`, null, ytData, { page: true });
   const seen = new Set();
@@ -3623,7 +3681,7 @@ function pickCount() {
 }
 
 function renderManage() {
-  const rows = S.feeds.map(f => `<tr data-id="${f.id}">
+  const rows = S.feeds.map(f => `<tr data-id="${esc(f.id)}">
     <td style="width:24px">${favicon(f)}</td>
     <td><input class="input" data-k="title" value="${esc(f.title)}" aria-label="Name"><div class="url ${f.error ? 'bad' : ''}">${esc(f.url)}${f.error ? ' — ' + esc(f.error) : f.lastFetched ? ' — updated ' + ago(f.lastFetched) + (f.via && f.via !== 'direct' && f.via !== 'app' ? ' via ' + esc(host(f.via)) : '') : ''}</div></td>
     <td style="width:170px"><input class="input" data-k="folder" list="folders" value="${esc(f.folder || '')}" placeholder="No folder" aria-label="Folder for ${esc(f.title)}"></td>
@@ -4364,7 +4422,6 @@ const authErr = msg => Object.assign(new Error(msg), { auth: true });
 const NAUTH = window.native?.caps?.includes('auth') ? window.native : null;
 const nCall = (m, a) => NAUTH.call(m, a).catch(e => { const t = String(e?.message || e); throw t.startsWith('AUTH: ') ? authErr(t.slice(6)) : new Error(t); });
 const noSync = () => !!NAUTH && !!localStorage.getItem('feedme.local');
-const haRel = () => NAUTH ? haBase() + '/' : location.href; // what Home feed links are relative to
 
 function haSave(d) { AC.auth = d; if (!NAUTH) d ? lsSet('feedme.ha', d) : localStorage.removeItem('feedme.ha'); if (!d) homeUser = null; buildFeedMap(); }
 function haLoad() {
@@ -4389,16 +4446,31 @@ function haLoad() {
   }
   AC.auth = null;
 }
-function haLogin() {
+function b64url(bytes) {
+  let s = ''; for (const b of bytes) s += String.fromCharCode(b);
+  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+async function haLogin() {
   if (NAUTH) { flush(); savePlace(); localStorage.removeItem('feedme.signedout'); return haNativeSignIn(); }
   try { sessionStorage.setItem('feedme.resume', JSON.stringify({ sel: S.selectedId, reading: document.body.classList.contains('reading'), rs: $('#rscroll').scrollTop })); } catch {}
   flush(); savePlace(); localStorage.removeItem('feedme.signedout');
+  const state = b64url(crypto.getRandomValues(new Uint8Array(24)));
+  let verifier = '', pkce = '';
+  if (crypto.subtle) {
+    verifier = b64url(crypto.getRandomValues(new Uint8Array(48)));
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
+    pkce = `&code_challenge=${encodeURIComponent(b64url(new Uint8Array(digest)))}&code_challenge_method=S256`;
+  }
+  try { sessionStorage.setItem('feedme.oauth', JSON.stringify({ state, verifier })); } catch {}
   location.href = `/auth/authorize?response_type=code&client_id=${encodeURIComponent(haClientId())}`
-    + `&redirect_uri=${encodeURIComponent(location.origin + location.pathname + '?auth_callback=1')}&state=feedme`;
+    + `&redirect_uri=${encodeURIComponent(location.origin + location.pathname + '?auth_callback=1')}&state=${encodeURIComponent(state)}${pkce}`;
 }
 async function haTokenRequest(body) {
   const r = await fetch(haBase() + '/auth/token', { method: 'POST', body: new URLSearchParams(body) });
-  if (r.status === 400 || r.status === 403) throw authErr('Your Home Assistant sign-in expired');
+  if (r.status === 400 || r.status === 403) {
+    const j = await r.json().catch(() => ({}));
+    throw Object.assign(authErr('Your Home Assistant sign-in expired'), { status: r.status, desc: j.error_description || '' });
+  }
   if (!r.ok) throw new Error(`Home Assistant answered ${r.status}`);
   const t = await r.json();
   return { access_token: t.access_token, refresh_token: t.refresh_token ?? body.refresh_token, expires: Date.now() + t.expires_in * 1000 };
@@ -4409,9 +4481,21 @@ async function haCallback() {
   const q = new URLSearchParams(location.search);
   if (!q.has('auth_callback') || !haHosted()) return;
   history.replaceState(history.state, '', location.pathname);
+  let saved = null;
+  try { saved = JSON.parse(sessionStorage.getItem('feedme.oauth') || 'null'); sessionStorage.removeItem('feedme.oauth'); } catch {}
+  if (!saved?.state || q.get('state') !== saved.state) return toast("Sign-in didn't come back from Home Assistant");
   if (!q.get('code')) return toast('Sign-in was cancelled');
-  try { haSave({ ...await haTokenRequest({ grant_type: 'authorization_code', code: q.get('code'), client_id: haClientId() }), clientId: haClientId(), from: 'feedme' }); }
-  catch (e) { toast(e.message); }
+  const req = { grant_type: 'authorization_code', code: q.get('code'), client_id: haClientId(), ...(saved.verifier ? { code_verifier: saved.verifier } : {}) };
+  try {
+    let tok;
+    try { tok = await haTokenRequest(req); }
+    catch (e) {
+      if (req.code_verifier && e.status === 400 && /no code challenge/i.test(e.desc || '')) {
+        delete req.code_verifier; tok = await haTokenRequest(req);
+      } else throw e;
+    }
+    haSave({ ...tok, clientId: haClientId(), from: 'feedme' });
+  } catch (e) { toast(e.message); }
 }
 async function haToken(force) {
   const d = AC.auth; if (!d) throw authErr('Not signed in');
@@ -4458,7 +4542,7 @@ async function haNativeSignIn() {
     localStorage.removeItem('feedme.local'); // signing in here means syncing here
     AC.user = null; AC.last = 0; AC.err = '';
     haSave({ native: 1, access_token: t.access_token, expires: t.expires });
-    renderAccount(); render(); sync(); homeTick();
+    renderAccount(); render(); sync();
   } catch (e) { toast(e.message); renderAccount(); }
 }
 // A short-lived WebSocket to HA (user data is only reachable there); it closes itself after a quiet spell.
@@ -4501,7 +4585,8 @@ async function haCall(msg) {
 // Assist: "add … to Home Feed") show too, as notes from Home Assistant. Read state stays on the device, like any feed.
 const HOME_ENTITY = 'todo.home_feed', HOME_MARK = '<!--home-feed ', HOME_END = ' -->';
 const HOME = { id: 'home', url: 'ha:' + HOME_ENTITY, title: 'Home', folder: '', siteUrl: '', home: true, error: '' };
-const homeOn = () => haHosted() && !!AC.auth;
+// Home feed is HA-hosted web only; the iPhone app uses Home Assistant strictly for sync.
+const homeOn = () => !NAUTH && haHosted() && !!AC.auth;
 let homeUser = null, homePruned = 0, homeCreated = 0;
 function homeDecode(it) {
   const d = it.description || '', i = d.indexOf(HOME_MARK);
@@ -4531,9 +4616,7 @@ function homeHtml(body) {
 async function homeCreate() {
   if (Date.now() - homeCreated < 6e4) return; homeCreated = Date.now();
   const token = await haToken();
-  const api = NAUTH ? (path, body) => nCall('ha.api', { path, method: 'POST', body })
-    .then(r => { if (r.status < 200 || r.status > 299) throw new Error(`Home Assistant answered ${r.status}`); return r.json; })
-    : (path, body) => fetch(haBase() + path, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+  const api = (path, body) => fetch(haBase() + path, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
     .then(r => { if (!r.ok) throw new Error(`Home Assistant answered ${r.status}`); return r.json(); });
   const flow = await api('/api/config/config_entries/flow', { handler: 'local_todo' });
   const done = await api(`/api/config/config_entries/flow/${flow.flow_id}`, { todo_list_name: 'Home Feed' });
@@ -4568,12 +4651,12 @@ async function refreshHome() {
     }
     const sig = JSON.stringify(ev);
     if (a.hsig !== sig) {
-      const c = sanitize(homeHtml(ev.body), haRel());
+      const c = sanitize(homeHtml(ev.body), location.href);
       Object.assign(a, {
-        hsig: sig, title: (ev.icon ? ev.icon + ' ' : '') + ev.title, link: ev.link ? absUrl(ev.link, haRel()) : '',
+        hsig: sig, title: (ev.icon ? ev.icon + ' ' : '') + ev.title, link: ev.link ? safeUrl(ev.link, location.href) : '',
         author: ev.srcName + (ev.by ? ' · ' + ev.by : ''), html: c.html, words: 0,
         text: String(ev.body || '').split('\n').map(l => l.replace(/^\s*[-•]\s+/, '').trim()).filter(Boolean).join('; ').slice(0, 400),
-        image: ev.image ? absUrl(ev.image, haRel()) : '', home: { src: ev.src, srcName: ev.srcName, kind: ev.kind, actions: ev.actions || [] },
+        image: ev.image ? safeUrl(ev.image, location.href) : '', home: { src: ev.src, srcName: ev.srcName, kind: ev.kind, actions: ev.actions || [] },
       });
       if (!ev.hand && ev.kind !== 'nudge') a.date = Math.min(now, ev.t || a.date);
       markDirty(a);
@@ -4606,7 +4689,8 @@ async function homeTick() {
 // browser view that doesn't share Feed Me's storage. Only on the link that's opened, never stored.
 function homeOpen(url) {
   if (!url) return;
-  let u; try { u = new URL(url, haRel()); } catch { return; }
+  let u; try { u = new URL(url, location.href); } catch { return; }
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') return;
   const d = AC.auth;
   if (!NAUTH && u.origin === new URL(haBase()).origin && u.pathname.startsWith('/local/') && d?.access_token) {
     const t = { access_token: d.access_token, refresh_token: d.refresh_token || null, expires: d.expires || 0, llat: !!d.llat, clientId: d.clientId || haClientId() };
@@ -4691,9 +4775,11 @@ function applySync(v) {
   try {
     for (const f of [...S.feeds]) if (!want.has(f.id)) removeFeed(f.id);
     for (const w of v.feeds) {
+      const furl = safeUrl(w.url), fsite = safeUrl(w.siteUrl || '');
+      if (!furl) continue;
       const f = S.feedMap.get(w.id);
-      if (f) Object.assign(f, { url: w.url, title: w.title, folder: w.folder || '', siteUrl: w.siteUrl || '', at: w.at || 0, fat: folderAt(w) });
-      else { const nf = { id: w.id, url: w.url, title: w.title, folder: w.folder || '', siteUrl: w.siteUrl || '', at: w.at || 0, fat: folderAt(w), error: '' }; S.feeds.push(nf); added.push(nf); }
+      if (f) Object.assign(f, { url: furl, title: w.title, folder: w.folder || '', siteUrl: fsite, at: w.at || 0, fat: folderAt(w) });
+      else { const nf = { id: w.id, url: furl, title: w.title, folder: w.folder || '', siteUrl: fsite, at: w.at || 0, fat: folderAt(w), error: '' }; S.feeds.push(nf); added.push(nf); }
     }
     saveFeeds();
   } finally { AC.applying = false; }
@@ -4703,9 +4789,9 @@ function applySync(v) {
     const a = S.articles.get(id);
     if (a) { if (!!a.starred !== !!s.on) { a.starred = !!s.on; markDirty(a); } continue; }
     if (!s.on || !s.a) continue;
-    const x = s.a, clean = sanitize(x.html || (x.text ? `<p>${esc(x.text)}</p>` : ''), x.link || '');
-    const art = { id, feedId: x.feedId, title: x.title || '(untitled)', link: x.link || '', author: x.author || '', date: x.date || Date.now(), raw: '', html: clean.html, text: (x.text || clean.text).slice(0, 400), words: clean.words,
-      image: x.image || '', read: true, starred: true, added: Date.now(), lastSeen: Date.now(), video: x.video || '', audio: x.audio || '', dur: x.dur || 0 };
+    const x = s.a, xlink = safeUrl(x.link || ''), clean = sanitize(x.html || (x.text ? `<p>${esc(x.text)}</p>` : ''), xlink);
+    const art = { id, feedId: x.feedId, title: x.title || '(untitled)', link: xlink, author: x.author || '', date: x.date || Date.now(), raw: '', html: clean.html, text: (x.text || clean.text).slice(0, 400), words: clean.words,
+      image: safeUrl(x.image || '', xlink, { localImg: true }), read: true, starred: true, added: Date.now(), lastSeen: Date.now(), video: ytValid(x.video), audio: safeUrl(x.audio || '', xlink), dur: x.dur || 0 };
     S.articles.set(id, art); markDirty(art);
   }
   lsSet('feedme.stars', v.stars);
@@ -5001,9 +5087,11 @@ async function init() {
   if (S.view.type === 'feed' && !S.feedMap.has(S.view.id)) S.view = { type: 'all' };
   if (S.view.type === 'folder' && !S.feeds.some(f => f.folder === S.view.name)) S.view = { type: 'all' };
   bind(); playerInit();
-  tvSynced();
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) tvSynced(); });
-  addEventListener('storage', e => { if (e.key === 'hv-yt-played') tvSynced(); });
+  if (!IN_APP && location.pathname.startsWith('/local/')) {
+    tvSynced();
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) tvSynced(); });
+    addEventListener('storage', e => { if (e.key === 'hv-yt-played') tvSynced(); });
+  }
   const place = loadPlace();
   let resume; try { resume = JSON.parse(sessionStorage.getItem('feedme.resume') || 'null'); sessionStorage.removeItem('feedme.resume'); } catch {}
   if (resume?.sel && S.articles.has(resume.sel)) { S.selectedId = resume.sel; S.sticky.add(resume.sel); }
@@ -5035,11 +5123,13 @@ async function init() {
   }
   S.lastRefresh = Math.max(0, ...S.feeds.map(f => f.lastFetched || 0));
   scheduleAuto();
-  setInterval(homeTick, 60e3);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) homeTick(); });
+  if (!NAUTH && haHosted()) {
+    setInterval(homeTick, 60e3);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) homeTick(); });
+  }
   // refresh on every launch unless we just did; failed or never-fetched feeds always get another try
   if (S.feeds.some(f => !f.lastFetched || f.error) || Date.now() - S.lastRefresh > 60e3) refreshAll(S.feeds, { quiet: true });
-  else homeTick();
+  else if (homeOn()) homeTick();
   if (AC.auth) { sync(); renderList(); }
   else if (haHosted() && S.feeds.length && Date.now() - (+localStorage.getItem('feedme.nudged') || 0) > 3 * 864e5 && !localStorage.getItem('feedme.signedout') && !noSync()) {
     localStorage.setItem('feedme.nudged', Date.now());

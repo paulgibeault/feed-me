@@ -24,7 +24,9 @@ final class Downloads: NSObject {
         let c = URLSessionConfiguration.background(withIdentifier: Self.sessionID)
         c.sessionSendsLaunchEvents = true
         c.isDiscretionary = false
-        c.httpAdditionalHeaders = ["User-Agent": "Mozilla/5.0 (compatible; FeedMe/1.0; +RSS reader)"]
+        c.httpShouldSetCookies = false
+        c.httpCookieAcceptPolicy = .never
+        c.httpAdditionalHeaders = ["User-Agent": NativeFetch.userAgent]
         return URLSession(configuration: c, delegate: self, delegateQueue: .main)
     }()
     private var progress: [String: Double] = [:]  // key → 0…1 while downloading
@@ -144,7 +146,7 @@ final class Downloads: NSObject {
             if index[key] == nil { index[key] = [Date().timeIntervalSince1970 * 1000, Double((try? f.resourceValues(forKeys: [.fileSizeKey]).fileSize).flatMap { $0 } ?? 0)] }
             return send(key, "done", p: 1)
         }
-        guard localFile(for: key) == nil, progress[key] == nil, let original = URL(string: url), original.scheme?.hasPrefix("http") == true else { return }
+        guard localFile(for: key) == nil, progress[key] == nil, let original = URL(string: url), original.isWebURL else { return }
         cancelled.remove(key)
         let u = original.upgradedToHTTPS // no plain http to the internet (HTTPS.swift)
         if u != original { upgraded.insert(key) } else { upgraded.remove(key) }

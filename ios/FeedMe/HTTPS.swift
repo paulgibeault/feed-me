@@ -6,6 +6,12 @@ import Foundation
 /// Local-network names (unqualified, `*.local`, IP literals) are left alone: `NSAllowsLocalNetworking` lets them load
 /// over plain http, which is what development (`serve.py`, the self-test's servers) relies on.
 extension URL {
+    /// True only for http:// or https:// web addresses.
+    var isWebURL: Bool {
+        let s = scheme?.lowercased()
+        return s == "https" || s == "http"
+    }
+
     /// The same address over https, unless it's already https, not a web address, or on the local network.
     var upgradedToHTTPS: URL {
         guard scheme?.lowercased() == "http", !isLocalNetwork,
@@ -15,11 +21,21 @@ extension URL {
         return c.url ?? self
     }
 
-    /// Hosts `NSAllowsLocalNetworking` exempts from ATS: unqualified names, `.local` names and IP addresses.
+    /// Genuine local-network / loopback / private hosts (unqualified names, `.local`, RFC1918, loopback, link-local, ULA).
+    /// Public IPv4/IPv6 literals are NOT local network and still upgrade to https.
     var isLocalNetwork: Bool {
         guard let h = host?.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[]")), !h.isEmpty else { return false }
-        if !h.contains(".") || h.hasSuffix(".local") || h.contains(":") { return true } // unqualified, mDNS, IPv6
-        return h.split(separator: ".").count == 4 && h.split(separator: ".").allSatisfy { UInt8($0) != nil } // IPv4
+        if !h.contains(".") || h.hasSuffix(".local") { return true } // unqualified (localhost, mac), mDNS
+        if h.contains(":") { // IPv6: loopback (::1), ULA (fc00::/7), link-local (fe80::/10)
+            return h == "::1" || h.hasPrefix("fc") || h.hasPrefix("fd")
+                || h.hasPrefix("fe8") || h.hasPrefix("fe9") || h.hasPrefix("fea") || h.hasPrefix("feb")
+        }
+        let parts = h.split(separator: ".").compactMap { UInt8($0) }
+        guard parts.count == 4 else { return false }
+        return parts[0] == 127 || parts[0] == 10 || parts[0] == 0
+            || (parts[0] == 192 && parts[1] == 168)
+            || (parts[0] == 172 && (16...31).contains(parts[1]))
+            || (parts[0] == 169 && parts[1] == 254)
     }
 }
 
