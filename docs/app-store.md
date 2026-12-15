@@ -240,8 +240,8 @@ Tracking: **No** (no data linked with other companies' data, no advertising iden
 only Apple's HTTPS and Keychain, which are exempt. App Store Connect doesn't ask; no documents or annual report are
 needed.
 
-**Accessibility Nutrition Labels** (App Store Connect → the app → Accessibility). Phase C's draft follows. Before
-answering, do the on-device checks it lists: VoiceOver and Voice Control can't run in the simulator.
+**Accessibility Nutrition Labels** (App Store Connect → the app → Accessibility). Skip VoiceOver and Voice Control
+for 1.0 (not claiming them until verified on a real phone).
 
 Apple asks, per feature, whether people can complete the app's **common tasks** with it: here, picking topics on
 first launch, adding a feed, reading an article (and the full article), starring, playing a podcast (play, pause,
@@ -250,8 +250,8 @@ is in `ios/README.md` (Accessibility) and in the Phase C pull request.
 
 | Feature | Answer | Why |
 | --- | --- | --- |
-| VoiceOver | **Yes**, after the device check | Every control has a name and state (Star pressed, Play/Pause, the position slider's time), each article is one button that starts with its title, groups are headings, dialogs and the player are modal, toasts are spoken. Xcode's accessibility audit passes on every screen (`ios/scripts/uitest-sim.sh`). Swipe actions on cards are also buttons in the reader. **Check on a phone**: VoiceOver can't run in the simulator. |
-| Voice Control | **Yes**, after the device check | The same names: icon buttons are "Back", "Star", "Share", "Refresh", "Show feeds"… and buttons with text are named by their text, so "Tap Star" or "Show numbers" work. **Check on a phone.** |
+| VoiceOver | **No** (not claimed for 1.0) | Automated accessibility audits pass (`ios/scripts/uitest-sim.sh`), but VoiceOver isn't being claimed for 1.0. |
+| Voice Control | **No** (not claimed for 1.0) | Not being claimed for 1.0. |
 | Larger Text | **Yes** | The whole interface follows the iPhone's text size, up to the largest accessibility size, and the reader's own text size adds to it. Checked in screenshots at the default size, Extra Extra Extra Large and Accessibility XXXL, on iPhone SE and iPhone 16 Pro. |
 | Dark Interface | **Yes** | Theme Auto (the default) follows the system's Dark Mode; the launch screen and the web view's background are dark too. Light, Sepia and Dark can also be chosen in Settings. |
 | Differentiate Without Color | **Yes** | Nothing is told by colour alone: unread articles have a dot *and* a bolder title, starred ones a filled star, a chosen option a filled background *and* VoiceOver state, feed errors an "!" with the message. |
@@ -379,7 +379,7 @@ App Review Information: **Sign-in required: No** (no demo account). Contact: the
 only by Apple). **Notes**:
 
 > Feed Me is a feed and podcast reader. It works fully without any account or sign-in. On first launch a topic
-> picker offers public feeds (News, Technology, Science and Podcasts are ticked): tap Follow, open an article, then
+> picker offers public feeds (News, Technology, Science, Podcasts and Videos are ticked): tap Follow, open an article, then
 > open an episode from the Podcasts topic to see the native player, lock-screen and AirPods controls, the sleep
 > timer and downloads. Any site can be added with Add (for example, paste npr.org).
 >
