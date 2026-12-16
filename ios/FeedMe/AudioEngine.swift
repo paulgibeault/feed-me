@@ -41,7 +41,23 @@ final class AudioEngine: NSObject {
     private var stallObserver: NSObjectProtocol?
     private var failEndObserver: NSObjectProtocol?
     private var fadeTimer: Timer?
+    private var fadeToken = 0
     private var resumeAfterReady = false
+    private var pendingFadeIn: TimeInterval = 0
+
+    /// Separate standby slot for Pocket Handoff pre-warming so viewing/playing a paired YouTube video
+    /// never overwrites an unrelated podcast in the primary player, its `gen`, or the Listening widget.
+    private struct Standby {
+        let key: String
+        let url: URL
+        let upgraded: Bool
+        let item: AVPlayerItem
+        let rate: Float
+        let title: String
+        let artist: String
+        let art: String?
+    }
+    private var standby: Standby?
     /// An episode Siri, Shortcuts or the widget started (`start`) that the page hasn't taken up yet. Until it does, the
     /// player's events carry `nativeGen`, a number the page never uses, so the page ignores them (it still has its own
     /// episode loaded, and would otherwise save this one's place, or mark it played, under that one).
@@ -128,9 +144,17 @@ final class AudioEngine: NSObject {
     var isAtEnd: Bool { atEnd }
 
     private func setItem(_ source: URL) {
-        let item = source.isFileURL
+        let item = makeItem(source)
+        attachItem(item)
+    }
+
+    private func makeItem(_ source: URL) -> AVPlayerItem {
+        source.isFileURL
             ? AVPlayerItem(url: source)
             : AVPlayerItem(asset: AVURLAsset(url: source, options: [AVURLAssetHTTPCookiesKey: [] as [HTTPCookie]]))
+    }
+
+    private func attachItem(_ item: AVPlayerItem) {
         itemObservers = [item.observe(\.status, options: [.new]) { [weak self] item, _ in
             Task { @MainActor in self?.itemStatusChanged(item) }
         }]
@@ -184,44 +208,40 @@ final class AudioEngine: NSObject {
         }
     }
 
-    /// Quietly pre-loads a paired podcast episode while paused so Pocket Handoff can fade it in within ~100–300 ms
-    /// on screen lock without taking over Now Playing or remote commands while YouTube is active.
-    func prewarm(url original: URL, key: String, at: Double, title t: String, artist a: String, art: String?) {
+    /// Quietly prepares a paired podcast `AVPlayerItem` in a separate standby slot so Pocket Handoff can promote it
+    /// on screen lock without clobbering a previously loaded podcast, its `gen`, or the Listening widget.
+    func prewarmStandby(url original: URL, key: String, at: Double, rate r: Float, title t: String, artist a: String, art: String?) {
         let u = original.upgradedToHTTPS
         if key == currentKey, let item = player.currentItem, item.status != .failed {
-            if !ready { startAt = max(0, at) }
-            if title.isEmpty && !t.isEmpty { setMeta(title: t, artist: a, art: art) }
+            standby = nil
             return
         }
-        cancelFade(restoreVolume: true)
-        pinned = nil
-        gen = Self.nativeGen
-        own = true
-        isVideo = false
-        startAt = max(0, at)
-        url = u
-        upgraded = u != original
-        currentKey = key
-        atEnd = false
-        ready = false
-        resumeAfterReady = false
-        artwork = nil; artURL = nil; title = ""; artist = ""
-        setItem(Downloads.shared.localFile(for: key) ?? u)
-        Downloads.shared.playerReleased()
-        setMeta(title: t, artist: a, art: art)
-        syncRemoteCommands()
+        if let existing = standby, existing.key == key, existing.item.status != .failed { return }
+        let source = Downloads.shared.localFile(for: key) ?? u
+        let item = makeItem(source)
+        standby = Standby(key: key, url: u, upgraded: u != original, item: item, rate: r > 0 ? r : 1.0, title: t, artist: a, art: art)
     }
 
-    /// Synchronous Pocket Handoff entry point called from `didEnterBackground`: ensures the paired podcast is loaded,
-    /// seeks to `at`, claims remote commands + Now Playing, and smoothly fades audio in over `fadeIn` seconds.
-    func handoffPlay(url original: URL, key: String, at: Double, title t: String, artist a: String, art: String?, fadeIn: TimeInterval) {
+    func clearStandby() {
+        standby = nil
+    }
+
+    /// Synchronous Pocket Handoff entry point called from `didEnterBackground`: promotes the pre-warmed standby
+    /// item (or loads it cleanly), seeks to `at` before unmuting, claims remote commands + Now Playing, and ramps
+    /// volume smoothly from `0 → 1` over `fadeIn` seconds.
+    func handoffPlay(url original: URL, key: String, at: Double, rate r: Float, title t: String, artist a: String, art: String?, fadeIn: TimeInterval) {
         cancelFade(restoreVolume: false)
         let target = max(0, at)
         let u = original.upgradedToHTTPS
+        let useRate: Float = r > 0 ? r : rate
+        rate = useRate
         webVideoActive = false
         atEnd = false
         isVideo = false
+        pendingFadeIn = fadeIn
+
         if key != currentKey || player.currentItem == nil || player.currentItem?.status == .failed {
+            if currentKey != nil { save(force: true) }
             pinned = nil
             gen = Self.nativeGen
             own = true
@@ -232,13 +252,37 @@ final class AudioEngine: NSObject {
             ready = false
             resumeAfterReady = true
             artwork = nil; artURL = nil; title = ""; artist = ""
-            setItem(Downloads.shared.localFile(for: key) ?? u)
+            if let sb = standby, sb.key == key, sb.item.status != .failed {
+                standby = nil
+                attachItem(sb.item)
+                if sb.item.status == .readyToPlay { itemStatusChanged(sb.item) }
+            } else {
+                standby = nil
+                setItem(Downloads.shared.localFile(for: key) ?? u)
+            }
             Downloads.shared.playerReleased()
             setMeta(title: t, artist: a, art: art)
         } else {
+            standby = nil
             if !t.isEmpty && title.isEmpty { setMeta(title: t, artist: a, art: art) }
             if ready {
-                player.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+                resumeAfterReady = false
+                syncRemoteCommands()
+                activateSession()
+                player.defaultRate = useRate
+                player.volume = fadeIn > 0 ? 0.0 : 1.0
+                let token = fadeToken
+                player.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
+                    Task { @MainActor in
+                        guard let self, !self.webVideoActive, self.fadeToken == token else { return }
+                        self.player.playImmediately(atRate: self.rate)
+                        if fadeIn > 0 { self.rampVolume(from: 0.0, to: 1.0, duration: fadeIn) }
+                        self.updateNowPlaying()
+                    }
+                }
+                updateNowPlaying()
+                publish()
+                return
             } else {
                 startAt = target
                 resumeAfterReady = true
@@ -246,10 +290,9 @@ final class AudioEngine: NSObject {
         }
         syncRemoteCommands()
         activateSession()
-        player.defaultRate = rate
+        player.defaultRate = useRate
         player.volume = fadeIn > 0 ? 0.0 : 1.0
-        player.playImmediately(atRate: rate)
-        if fadeIn > 0 { rampVolume(from: 0.0, to: 1.0, duration: fadeIn) }
+        player.playImmediately(atRate: useRate)
         updateNowPlaying()
         publish()
     }
@@ -414,7 +457,8 @@ final class AudioEngine: NSObject {
         if let stallObserver { nc.removeObserver(stallObserver); self.stallObserver = nil }
         if let failEndObserver { nc.removeObserver(failEndObserver); self.failEndObserver = nil }
         player.replaceCurrentItem(with: nil)
-        url = nil; currentKey = nil; ready = false; pinned = nil; isVideo = false; resumeAfterReady = false
+        standby = nil
+        url = nil; currentKey = nil; ready = false; pinned = nil; isVideo = false; resumeAfterReady = false; pendingFadeIn = 0
         Downloads.shared.playerReleased()
         syncRemoteCommands()
         StreamDoctor.shared.nativeUnloaded()
@@ -442,17 +486,26 @@ final class AudioEngine: NSObject {
         case .readyToPlay where !ready:
             ready = true
             let shouldResume = resumeAfterReady
+            let fade = pendingFadeIn
             resumeAfterReady = false
+            pendingFadeIn = 0
             if startAt > 1 {
+                let token = fadeToken
                 player.seek(to: CMTime(seconds: startAt, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
                     Task { @MainActor in
                         guard let self else { return }
-                        if shouldResume && !self.webVideoActive { self.player.playImmediately(atRate: self.rate) }
+                        if shouldResume && !self.webVideoActive && self.fadeToken == token {
+                            self.player.playImmediately(atRate: self.rate)
+                            if fade > 0 { self.rampVolume(from: 0.0, to: 1.0, duration: fade) } else { self.player.volume = 1.0 }
+                        }
                         self.emit("loadedmetadata"); self.updateNowPlaying()
                     }
                 }
             } else {
-                if shouldResume && !webVideoActive { player.playImmediately(atRate: rate) }
+                if shouldResume && !webVideoActive {
+                    player.playImmediately(atRate: rate)
+                    if fade > 0 { rampVolume(from: 0.0, to: 1.0, duration: fade) } else { player.volume = 1.0 }
+                }
                 emit("loadedmetadata"); updateNowPlaying()
             }
         case .failed:
@@ -592,19 +645,25 @@ final class AudioEngine: NSObject {
     }
 
     private func cancelFade(restoreVolume: Bool) {
+        fadeToken += 1
         fadeTimer?.invalidate()
         fadeTimer = nil
+        pendingFadeIn = 0
         if restoreVolume { player.volume = 1.0 }
     }
 
     private func rampVolume(from start: Float, to end: Float, duration: TimeInterval, done: (() -> Void)? = nil) {
         cancelFade(restoreVolume: false)
+        let myToken = fadeToken
         let steps = max(1, Int((duration / 0.025).rounded()))
         var step = 0
         player.volume = start
         let t = Timer.scheduledTimer(withTimeInterval: duration / Double(steps), repeats: true) { [weak self] timer in
-            Task { @MainActor in
-                guard let self else { timer.invalidate(); return }
+            MainActor.assumeIsolated {
+                guard let self, self.fadeToken == myToken, self.fadeTimer === timer else {
+                    timer.invalidate()
+                    return
+                }
                 step += 1
                 let frac = min(1.0, Float(step) / Float(steps))
                 self.player.volume = start + (end - start) * frac

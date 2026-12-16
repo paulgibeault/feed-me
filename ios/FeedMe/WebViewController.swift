@@ -102,7 +102,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
     @objc private func appDidBecomeActive() {
         guard wasBackgrounded || StreamDoctor.shared.checkpoint.handoffActive else { return }
         wasBackgrounded = false
-        let payload = StreamDoctor.shared.handleAppForeground()
+        let payload = StreamDoctor.shared.handleAppForeground(canResumeWeb: hasPage)
         if hasPage { emit("app", payload) }
     }
 
@@ -256,6 +256,9 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
             replyHandler(StreamDoctor.shared.snapshot(), nil)
         case "doctor.clear":
             StreamDoctor.shared.clearLog()
+            replyHandler(true, nil)
+        case "doctor.reset":
+            StreamDoctor.shared.resetAll()
             replyHandler(true, nil)
         case "doctor.note":
             StreamDoctor.shared.record(args["tag"] as? String ?? "web", args["detail"] as? String ?? "")

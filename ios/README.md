@@ -146,7 +146,7 @@ stored addresses; one added in the app by an `http://` address is stored as http
 | `audio.state` | Current state |
 | `audio.sleep {secs}` | Sleep timer (0 cancels); runs while the page is frozen |
 | `doctor.sync {…}` | Keep the native Local Playback Checkpoint refreshed (YouTube state, paired podcast episode, alignment offset, handoff flags; cap `doctor`) |
-| `doctor.log` / `doctor.clear` / `doctor.note {tag, detail}` | Local-only Flight Recorder ring buffer for audio route, interruption, network handoff, recovery, and Pocket Handoff diagnostics |
+| `doctor.log` / `doctor.clear` / `doctor.reset` / `doctor.note {tag, detail}` | Local-only Flight Recorder ring buffer and checkpoint reset for audio route, interruption, network handoff, recovery, and Pocket Handoff diagnostics |
 | `openApp {url}` | Open a link via iOS Universal Links (e.g. YouTube at the current timestamp), falling back to a Safari sheet if no app handles it (cap `openApp`) |
 | `icon.save {url}` | Fetch a site's icon, keep it as a PNG of at most 128 px → its `feedme-img://` address (cap `icons`) |
 | `share {url, title}` | The system share sheet for a link (cap `share`) |
