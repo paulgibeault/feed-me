@@ -16,6 +16,8 @@ final class StreamDoctor: NSObject {
 
     /// Emits lightweight status updates (`recover`, `handoff`, `route`, `net`) to the page when active.
     var onEvent: (([String: Any]) -> Void)?
+    /// Emits a deferred `app` event (e.g. resuming YouTube after confirming a `willResignActive` blip wasn't a lock).
+    var onDeferredAppEvent: (([String: Any]) -> Void)?
 
     struct Checkpoint: Codable {
         var engine: String = "none"          // "none" | "native" | "yt"
@@ -60,6 +62,8 @@ final class StreamDoctor: NSObject {
     private var watchdogTimer: Timer?
     private var interrupted = false
     private(set) var handoffPrepared = false
+    private var prepResumeWork: DispatchWorkItem?
+    private var handoffInterruptRecovered = false
     private var handoffSeq = 0
     private var bgTask: UIBackgroundTaskIdentifier = .invalid
     private var bgTaskWork: DispatchWorkItem?
@@ -135,8 +139,11 @@ final class StreamDoctor: NSObject {
     func resetAll() {
         stopWatchdog()
         endBgTask()
+        prepResumeWork?.cancel()
+        prepResumeWork = nil
         interrupted = false
         handoffPrepared = false
+        handoffInterruptRecovered = false
         checkpoint = Checkpoint()
         checkpoint.lastNetKind = NetState.shared.interfaceKind
         checkpoint.lastRoute = currentRouteSummary()
@@ -327,6 +334,8 @@ final class StreamDoctor: NSObject {
     /// if another process like `WebKit.GPU` held audio). Does not start audible podcast playback yet so pulling down
     /// Notification Center / Control Center doesn't blast audio; `didEnterBackground` starts playback in ~15 ms.
     func handleAppWillResignActive(webInFullscreenOrPiP: Bool) -> [String: Any]? {
+        prepResumeWork?.cancel()
+        prepResumeWork = nil
         guard !webInFullscreenOrPiP, !checkpoint.handoffActive, !handoffPrepared else { return nil }
         let ytActiveOrResuming = checkpoint.ytPlaying || (checkpoint.engine == "yt" && checkpoint.intent == "playing")
         guard checkpoint.handoffEnabled,
@@ -358,6 +367,8 @@ final class StreamDoctor: NSObject {
     /// When a paired YouTube video is playing (or armed in `willResignActive`) and not in fullscreen/PiP,
     /// starts the matching podcast immediately in native AVPlayer so iOS keeps background audio alive.
     func handleAppBackground(webInFullscreenOrPiP: Bool) -> [String: Any] {
+        prepResumeWork?.cancel()
+        prepResumeWork = nil
         handoffSeq += 1
         let seq = handoffSeq
         let ytActiveOrResuming = handoffPrepared || checkpoint.ytPlaying || (checkpoint.engine == "yt" && checkpoint.intent == "playing")
@@ -381,6 +392,7 @@ final class StreamDoctor: NSObject {
         let targetAudioT = max(0, checkpoint.ytTime + checkpoint.syncOffset - rewind)
         interrupted = false
         handoffPrepared = false
+        handoffInterruptRecovered = false
         checkpoint.handoffActive = true
         checkpoint.handoffAudioStart = targetAudioT
         checkpoint.handoffStartedAt = Date().timeIntervalSince1970
@@ -416,6 +428,8 @@ final class StreamDoctor: NSObject {
 
     /// Called from `UIApplication.didBecomeActiveNotification` when the user unlocks / returns to Feed Me.
     func handleAppForeground(canResumeWeb: Bool) -> [String: Any] {
+        prepResumeWork?.cancel()
+        prepResumeWork = nil
         handoffSeq += 1
         let seq = handoffSeq
         endBgTask()
@@ -423,21 +437,40 @@ final class StreamDoctor: NSObject {
         handoffPrepared = false
         record("app", "fg seq=\(seq) handoffActive=\(checkpoint.handoffActive) prepOnly=\(wasPreparedOnly) intent=\(checkpoint.intent) nativePaused=\(AudioEngine.shared.isPaused) webReady=\(canResumeWeb)")
         if wasPreparedOnly {
-            // User only pulled down Notification/Control Center and came right back without locking: resume YouTube.
-            AudioEngine.shared.setWebVideoActive(true)
+            // Debounce by 350 ms: on iPhones with Side-Button Apple Pay, pressing Lock briefly blinks
+            // willResignActive → didBecomeActive (~25 ms) → willResignActive → didEnterBackground.
+            // Resuming YouTube immediately during that 25 ms blink wakes WebKit.GPU after lock and kills the podcast!
+            let resume = canResumeWeb && checkpoint.autoResumeVideo && checkpoint.readerOnPaired
             let ytArticleId = checkpoint.ytArticleId ?? ""
             let videoId = checkpoint.ytVideoId ?? ""
-            return [
-                "state": "foreground",
-                "seq": seq,
-                "handoff": "to-video",
-                "resume": canResumeWeb && checkpoint.autoResumeVideo && checkpoint.readerOnPaired,
-                "ytArticleId": ytArticleId,
-                "videoId": videoId,
-                "audioId": checkpoint.pairedAudioId ?? "",
-                "videoT": checkpoint.ytTime,
-                "audioT": checkpoint.ytTime + checkpoint.syncOffset,
-            ]
+            let audioId = checkpoint.pairedAudioId ?? ""
+            let ytT = checkpoint.ytTime
+            let audioT = checkpoint.ytTime + checkpoint.syncOffset
+            let work = DispatchWorkItem { [weak self] in
+                guard let self else { return }
+                self.prepResumeWork = nil
+                guard UIApplication.shared.applicationState == .active,
+                      !self.checkpoint.handoffActive,
+                      !self.handoffPrepared else { return }
+                AudioEngine.shared.setWebVideoActive(true)
+                self.handoffSeq += 1
+                let dSeq = self.handoffSeq
+                self.record("handoff", "prep-cancel-resume seq=\(dSeq) ytT=\(Int(ytT))s")
+                self.onDeferredAppEvent?([
+                    "state": "foreground",
+                    "seq": dSeq,
+                    "handoff": "to-video",
+                    "resume": resume,
+                    "ytArticleId": ytArticleId,
+                    "videoId": videoId,
+                    "audioId": audioId,
+                    "videoT": ytT,
+                    "audioT": audioT,
+                ])
+            }
+            prepResumeWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: work)
+            return ["state": "foreground", "seq": seq, "prepPending": true]
         }
         guard checkpoint.handoffActive else {
             return ["state": "foreground", "seq": seq]
@@ -513,13 +546,38 @@ final class StreamDoctor: NSObject {
               let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }
         switch type {
         case .began:
+            var reasonDesc = ""
+            if let rRaw = info[AVAudioSessionInterruptionReasonKey] as? UInt,
+               let r = AVAudioSession.InterruptionReason(rawValue: rRaw) {
+                switch r {
+                case .default: reasonDesc = " reason=default"
+                case .appWasSuspended: reasonDesc = " reason=appWasSuspended"
+                case .builtInMicMuted: reasonDesc = " reason=micMuted"
+                case .routeDisconnected: reasonDesc = " reason=routeDisconnected"
+                @unknown default: reasonDesc = " reason=\(rRaw)"
+                }
+            }
             // Only mark interrupted when native AVPlayer owns audio (WKWebView's GPU process has its own AVAudioSession
             // and fires .began in the app process when YouTube starts playing).
             if checkpoint.engine == "native" {
                 interrupted = true
                 stopWatchdog()
             }
-            record("interrupt", "began engine=\(checkpoint.engine) intent=\(checkpoint.intent)")
+            record("interrupt", "began engine=\(checkpoint.engine) intent=\(checkpoint.intent)\(reasonDesc)")
+            // If WebKit.GPU fires a stray dying-gasp interruption within the first 4 s of Pocket Handoff while locked,
+            // attempt one clean reclaim 0.9 s later (a real phone call will simply decline setActive cleanly).
+            let sinceHandoff = Date().timeIntervalSince1970 - checkpoint.handoffStartedAt
+            if checkpoint.engine == "native", checkpoint.handoffActive, checkpoint.intent == "playing",
+               !handoffInterruptRecovered, sinceHandoff >= 0, sinceHandoff < 4.0 {
+                handoffInterruptRecovered = true
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { [weak self] in
+                    guard let self, self.checkpoint.engine == "native", self.checkpoint.handoffActive,
+                          self.checkpoint.intent == "playing", AudioEngine.shared.isPaused else { return }
+                    self.interrupted = false
+                    self.record("recover", "post-handoff-interrupt-reclaim")
+                    AudioEngine.shared.resumeFromDoctor()
+                }
+            }
         case .ended:
             interrupted = false
             let optsRaw = info[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0

@@ -11,6 +11,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
     private var pipController: AVPlayerViewController? // retained only while Picture in Picture is active
     private var pipActive = false
     private var wasBackgrounded = false
+    private var webMediaSuspended = false
     private let home: URL = {
         #if DEBUG
         // a launch argument (-FeedMeURL http://mac.local:8080/index.html) points a development build at a served copy
@@ -62,6 +63,11 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
 
         AudioEngine.shared.onEvent = { [weak self] type, state in self?.emit("audio", ["type": type].merging(state) { a, _ in a }) }
         StreamDoctor.shared.onEvent = { [weak self] state in self?.emit("doctor", state) }
+        StreamDoctor.shared.onDeferredAppEvent = { [weak self] payload in
+            guard let self, self.hasPage else { return }
+            self.suspendWebMedia(false)
+            self.emit("app", payload)
+        }
         Downloads.shared.onEvent = { [weak self] state in self?.emit("download", state) }
         IntentInbox.shared.deliver = { [weak self] x in self?.emit("intent", x) } // Siri, Shortcuts, links (Shortcuts.swift)
         _ = NetState.shared // start watching the network now, so the first answer isn't a guess
@@ -84,11 +90,21 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         return pipActive
     }
 
-    /// Beginning lock/app-switch transition while STILL foreground-eligible: claim `.playback` AVAudioSession and
-    /// prepare the paired podcast item so `didEnterBackground` never hits `AVAudioSessionErrorCodeCannotStartPlaying`.
+    private func suspendWebMedia(_ suspend: Bool) {
+        guard webMediaSuspended != suspend else { return }
+        webMediaSuspended = suspend
+        if #available(iOS 15.0, *) {
+            webView.setAllMediaPlaybackSuspended(suspend)
+        }
+    }
+
+    /// Beginning lock/app-switch transition while STILL foreground-eligible: silence WebKit media natively,
+    /// claim `.playback` AVAudioSession, and prepare the paired podcast item so `didEnterBackground` never hits
+    /// `AVAudioSessionErrorCodeCannotStartPlaying` or a late `WebKit.GPU` audio collision.
     @objc private func appWillResignActive() {
-        if let payload = StreamDoctor.shared.handleAppWillResignActive(webInFullscreenOrPiP: webViewInFullscreenOrPiP), hasPage {
-            emit("app", payload)
+        if let payload = StreamDoctor.shared.handleAppWillResignActive(webInFullscreenOrPiP: webViewInFullscreenOrPiP) {
+            suspendWebMedia(true)
+            if hasPage { emit("app", payload) }
         }
     }
 
@@ -99,6 +115,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         wasBackgrounded = true
         if let vc = videoController, !pipActive { vc.player = nil }
         let payload = StreamDoctor.shared.handleAppBackground(webInFullscreenOrPiP: webViewInFullscreenOrPiP)
+        if payload["handoff"] as? String == "to-audio" { suspendWebMedia(true) }
         if hasPage { emit("app", payload) }
     }
 
@@ -110,9 +127,12 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
     /// Fully active again (WebKit unsuspended): complete any Pocket Handoff back to YouTube if the user returned
     /// to the paired video screen and didn't pause from AirPods while locked.
     @objc private func appDidBecomeActive() {
-        guard wasBackgrounded || StreamDoctor.shared.checkpoint.handoffActive || StreamDoctor.shared.handoffPrepared else { return }
+        guard wasBackgrounded || StreamDoctor.shared.checkpoint.handoffActive || StreamDoctor.shared.handoffPrepared || webMediaSuspended else { return }
         wasBackgrounded = false
         let payload = StreamDoctor.shared.handleAppForeground(canResumeWeb: hasPage)
+        // If this is a debounced `prepPending` blink (e.g. iOS Side-Button lock transition), keep WebKit media suspended
+        // until the 350 ms timer confirms the user genuinely stayed in the foreground.
+        if payload["prepPending"] as? Bool != true { suspendWebMedia(false) }
         if hasPage { emit("app", payload) }
     }
 
@@ -517,6 +537,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         StreamDoctor.shared.record("web", "content-process-terminated")
         hasPage = false // nothing on screen now
+        webMediaSuspended = false
         IntentInbox.shared.pageGone() // hold intents until the new page is ready
         load()
     }
