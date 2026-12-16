@@ -101,7 +101,12 @@ final class AccessibilityAuditTests: XCTestCase {
         XCTAssertTrue(web.buttons["Open in YouTube"].waitForExistence(timeout: 5), "Undo restores the timestamp")
         tap(ytAd)
         try audit("video")
-        tap(web.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Next:'")).firstMatch)
+        let ytNext = web.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Next:'")).firstMatch
+        for _ in 0..<6 where !ytNext.isHittable || ytNext.frame.maxY > barTop - 8 {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.10)))
+        }
+        tap(ytNext)
         XCTAssertTrue(web.staticTexts["Second fixture video"].waitForExistence(timeout: 10), "Next advances to the second video")
 
         // settings

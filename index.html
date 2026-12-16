@@ -286,10 +286,42 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .vctl .btn[hidden],.vplat .btn[hidden]{display:none}
 .vctl .vtime{font-size:calc(13px + var(--fc));color:var(--muted);font-variant-numeric:tabular-nums;margin-left:auto}
 .vctl .vtime:empty{display:none}
+.vpair{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.vpair .btn{min-height:36px;padding:6px 12px;border-radius:99px;font-size:calc(13px + var(--fc));font-variant-numeric:tabular-nums}
+.vpair .btn.on{background:var(--accent-soft);border-color:transparent;color:var(--accent);font-weight:600}
+.vpair .btn[hidden],.vpair[hidden]{display:none}
+.vsync{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:6px 10px;border-radius:12px;background:var(--bg2);font-size:calc(12.5px + var(--fc));color:var(--muted)}
+.vsync[hidden]{display:none}
+.vsync .btn{min-height:30px;padding:3px 9px;border-radius:99px;font-size:calc(12.5px + var(--fc))}
+.vsync b{color:var(--text);font-variant-numeric:tabular-nums;min-width:54px;text-align:center}
 .vplat .btn{background:transparent;border-color:var(--border);color:var(--muted);font-size:calc(13px + var(--fc));min-height:36px;padding:6px 12px;border-radius:99px}
 .vplat .hint{font-size:calc(13px + var(--fa));color:var(--muted)}
 @media (hover:hover){.vplat .btn:hover{color:var(--text);background:var(--bg2)}}
-@media (prefers-reduced-motion:no-preference){.vctl .btn:active,.vplat .btn:active{transform:scale(.97)}}
+@media (prefers-reduced-motion:no-preference){.vctl .btn:active,.vpair .btn:active,.vplat .btn:active{transform:scale(.97)}}
+.item .kind.paired{color:var(--accent);gap:4px}
+.pair-banner{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:14px 0 0;padding:10px 12px;border-radius:12px;background:var(--accent-soft);font-size:calc(13.5px + var(--fa));line-height:1.4}
+.pair-banner>span{flex:1 1 160px;min-width:0}
+.pair-banner .row2{margin-left:auto;flex-wrap:wrap}
+.pair-btn{margin-top:6px;padding:4px 10px;font-size:calc(12.5px + var(--fa));border-radius:99px;max-width:100%}
+.pair-btn.on{background:var(--accent-soft);border-color:transparent;color:var(--accent);font-weight:600}
+.pair-list{list-style:none;margin:8px 0 0;padding:0;max-height:52vh;overflow-y:auto}
+.pair-list li{border-bottom:1px solid var(--border)}
+.pair-list li:last-child{border-bottom:0}
+.pair-item{display:flex;align-items:center;gap:10px;width:100%;padding:10px 8px;border-radius:8px;text-align:left}
+.pair-item:hover{background:var(--bg2)}
+.pair-item.on{background:var(--accent-soft);color:var(--accent)}
+.pair-item .pt{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.pair-item b{font-size:calc(14.5px + var(--fa));overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pair-item small{font-size:calc(12.5px + var(--fa));color:var(--muted)}
+.doc-summary{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}
+.doc-pill{padding:4px 10px;border-radius:99px;background:var(--bg2);border:1px solid var(--border);font-size:calc(12.5px + var(--fc));color:var(--muted);font-variant-numeric:tabular-nums}
+.doc-pill b{color:var(--text)}
+.doc-log{list-style:none;margin:10px 0 0;padding:0;max-height:46vh;overflow-y:auto;border:1px solid var(--border);border-radius:10px;background:var(--bg2);font:calc(12px + var(--fc))/1.45 ui-monospace,SFMono-Regular,Menlo,monospace}
+.doc-log li{display:flex;gap:8px;padding:5px 9px;border-bottom:1px solid var(--border);word-break:break-word}
+.doc-log li:last-child{border-bottom:0}
+.doc-log .dt{color:var(--faint);flex:none}
+.doc-log .dg{color:var(--accent);font-weight:600;flex:none;min-width:62px}
+.doc-log .dd{color:var(--text);flex:1;min-width:0}
 /* podcast episode header */
 .episode{display:flex;gap:18px;align-items:center;margin:0 0 1.8em;font-family:var(--ui)}
 .episode .ep-art{width:132px;height:132px;border-radius:12px;object-fit:cover;flex:none;background:var(--bg3);box-shadow:var(--cshadow)}
@@ -616,7 +648,7 @@ body.dragging #drop{display:grid}
 .app input[type=range]{height:44px}
 .app input[type=checkbox]:focus-visible::before{outline:2px solid var(--accent);outline-offset:2px}
 .app .np-row button{min-height:44px}
-.app .vctl .btn,.app .vplat .btn{min-height:44px;min-width:44px}
+.app .vctl .btn,.app .vpair .btn,.app .vplat .btn,.app .vsync .btn,.app .pair-item{min-height:44px;min-width:44px}
 .app .setrow{flex-wrap:wrap}
 .dt-xl .setrow .seg{flex-wrap:wrap}
 .dt-xl .bar{flex-wrap:wrap}
@@ -629,9 +661,9 @@ body.dragging #drop{display:grid}
 .dt-ax .item .meta,.dt-ax .ghead,.dt-ax .np-times{flex-wrap:wrap}
 .dt-ax .item .meta .src{max-width:100%}
 .dt-ax .item .thumb{width:calc(72px*var(--sc));height:calc(72px*var(--sc))}
-.dt-ax .gname,.dt-ax .whead .wt small,.dt-ax .pick small,.dt-ax .np-meta span,.dt-ax .btn{white-space:normal}
+.dt-ax .gname,.dt-ax .whead .wt small,.dt-ax .pick small,.dt-ax .np-meta span,.dt-ax .btn,.dt-ax .pair-item b{white-space:normal}
 .dt-ax .np-meta b{-webkit-line-clamp:3}
-.dt-ax .row2>.btn,.dt-ax .notice .btn,.dt-ax .vctl .btn,.dt-ax .vplat .btn{max-width:100%}
+.dt-ax .row2>.btn,.dt-ax .notice .btn,.dt-ax .vctl .btn,.dt-ax .vpair .btn,.dt-ax .vplat .btn{max-width:100%}
 .dt-ax .vctl .vtime{margin-left:0;flex-basis:100%}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
@@ -784,6 +816,7 @@ body.dragging #drop{display:grid}
     </div>
     <p class="hint" style="margin-top:0">Edit names and folders inline — changes save automatically. Typing a new folder name creates it.</p>
     <table class="mtable"><tbody id="manage-rows"></tbody></table>
+    <div id="m-pairs" hidden></div>
     <div class="row2" style="margin-top:16px">
       <button class="btn" id="m-import" data-ic="upload">Import…</button>
       <button class="btn" id="m-export" data-ic="download">Export OPML</button>
@@ -843,6 +876,12 @@ body.dragging #drop{display:grid}
     <div class="setrow"><span>Sort</span><div class="seg" data-set="sort"><button data-v="newest">Newest first</button><button data-v="oldest">Oldest first</button></div></div>
     <div class="setrow"><span>Refresh automatically</span><select class="input" data-set="refreshMins"><option value="0">Never</option><option value="15">Every 15 min</option><option value="30">Every 30 min</option><option value="60">Hourly</option><option value="180">Every 3 hours</option></select></div>
     <div class="setrow"><span>Keep old articles for</span><select class="input" data-set="keepDays"><option value="7">1 week</option><option value="14">2 weeks</option><option value="30">1 month</option><option value="90">3 months</option><option value="365">1 year</option></select></div>
+    <div class="sect">Playback</div>
+    <div class="setrow"><span>YouTube player</span><div class="seg" data-set="ytPlaysInline"><button data-v="1">Inline</button><button data-v="0">Fullscreen (PiP)</button></div></div>
+    <div class="setrow"><label for="s-handoff">Pocket handoff for paired shows</label><input type="checkbox" id="s-handoff" data-set="pocketHandoff"></div>
+    <div class="setrow"><label for="s-autoresume">Resume paired video when returning</label><input type="checkbox" id="s-autoresume" data-set="autoResumeVideo"></div>
+    <div class="setrow" id="s-doctor-row" hidden><span>Stream Doctor</span><button type="button" class="btn" id="s-doctor" data-ic="pulse">Flight recorder…</button></div>
+    <p class="hint">Pair a YouTube channel with its podcast in <b>Manage feeds</b> to hand off to native audio when you lock your phone and fast-resume video when you return.</p>
     <div id="s-offline" hidden>
       <div class="sect">Offline</div>
       <div class="setrow"><span>Download new episodes</span><select class="input" data-set="dlAuto"><option value="0">Off</option><option value="1">Newest 1 per podcast</option><option value="2">Newest 2 per podcast</option><option value="3">Newest 3 per podcast</option><option value="5">Newest 5 per podcast</option></select></div>
@@ -890,6 +929,32 @@ body.dragging #drop{display:grid}
     <div class="row2 wtools"><button type="button" class="btn" id="w-all">Tick all</button><button type="button" class="btn" id="w-none">Untick all</button></div>
     <div class="wpick" id="w-list"></div>
     <div class="row2" style="justify-content:flex-end;margin-top:12px"><button type="button" class="btn" id="w-add" data-ic="plus" hidden>Add your own</button><button type="button" class="btn primary" id="w-go">Follow</button></div>
+  </div>
+</dialog>
+
+<dialog id="dlg-pair" class="sheet">
+  <div class="dh"><h2 id="pair-title">Pair show</h2><button class="iconbtn" data-close data-ic="x" aria-label="Close"></button></div>
+  <div class="db">
+    <p class="hint" id="pair-intro" style="margin-top:0"></p>
+    <ul class="pair-list" id="pair-list"></ul>
+    <div class="row2" style="justify-content:space-between;margin-top:14px">
+      <button type="button" class="btn" id="pair-add" data-ic="plus" hidden>Add feed…</button>
+      <button type="button" class="btn danger" id="pair-clear" hidden>Unpair</button>
+    </div>
+  </div>
+</dialog>
+
+<dialog id="dlg-doctor" class="sheet">
+  <div class="dh"><h2>Stream Doctor</h2><button class="iconbtn" data-close data-ic="x" aria-label="Close"></button></div>
+  <div class="db">
+    <p class="hint" style="margin-top:0">Local-only flight recorder for audio routes, network handoffs, recoveries, and Pocket Handoff transitions. Nothing leaves your phone.</p>
+    <div class="doc-summary" id="doc-summary"></div>
+    <div class="row2">
+      <button type="button" class="btn" id="doc-refresh" data-ic="refresh">Refresh</button>
+      <button type="button" class="btn" id="doc-copy">Copy log</button>
+      <button type="button" class="btn" id="doc-clear">Clear</button>
+    </div>
+    <ul class="doc-log" id="doc-log"></ul>
   </div>
 </dialog>
 
@@ -991,6 +1056,9 @@ const DEFAULTS = {
   collapsed: {}, view: { type: 'all' },
   // the iPhone app only: auto-downloads and articles saved for offline reading
   dlAuto: 2, dlWifi: true, dlKeepDays: 14, dlMaxGB: 5, offlineDays: 3,
+  // YouTube playback & Pocket Handoff for paired video/podcast shows
+  ytPlaysInline: 1, pocketHandoff: true, autoResumeVideo: true,
+  epPairs: {}, epOffsets: {}, feedOffsets: {}, pairDismissed: [],
 };
 
 /* ---------- utilities ---------- */
@@ -1081,6 +1149,8 @@ const ICONS = {
   fwd: '<path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/>',
   moon: '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>',
   skipad: '<path d="M4 5v14l9-7z"/><path d="M13 5v14l9-7z"/>',
+  link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
+  pulse: '<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>',
   trash: '<path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>',
 };
 const ic = (n, c = '') => `<svg class="ic ${c}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n] || ''}</svg>`;
@@ -1248,7 +1318,7 @@ function saveFeeds() {
   // (not while the topics are on screen: a feed added meanwhile, from Siri or the share sheet, joins what they pick)
   if (S.feeds.length) { localStorage.setItem('feedme.picked', '1'); if (AC.welcome?.topics && !$('#dlg-welcome').open) AC.welcome = null; }
   localStorage.setItem('feedme.feeds', JSON.stringify(S.feeds));
-  buildFeedMap();
+  buildFeedMap(); invalidatePairs();
 }
 // The built-in Home feed is in the map (so it shows, counts and filters like any feed) but never in S.feeds, so it
 // isn't synced, exported, offered as a starter feed, or removable.
@@ -1321,7 +1391,7 @@ function dlInit() {
   window.native.on('download', x => {
     if (x.state === 'progress' || x.state === 'done') DL.set(x.key, x); else DL.delete(x.key);
     if (x.state === 'error') { dlSkipAdd(x.key); if (x.key === S.selectedId) toast(/only works over http/.test(x.error) ? x.error : "Couldn't download this episode"); } // no retry loop; Download still works
-    updateEpisodeUI();
+    updateEpisodeUI(); updateVideoUI();
   });
   const keys = [...S.articles.values()].filter(a => a.audio).map(a => a.id);
   window.native.call('download.list', { keys }).then(list => {
@@ -1548,8 +1618,9 @@ const YT_WRAPPER = 'https://paulgibeault.github.io/feed-me/yt.html';
 const YT_WRAP = !WEB_PAGE && APP_HTTPS ? (/^https?:\/\//.test(window.native.ytWrapper || '') ? window.native.ytWrapper : YT_WRAPPER) : '';
 const YT_WRAP_ORIGIN = YT_WRAP && new URL(YT_WRAP).origin;
 const YT_ORIGINS = new Set(['https://www.youtube-nocookie.com', 'https://www.youtube.com']);
-const ytWrapUrl = (id, start, autoplay) => YT_WRAP + '?v=' + encodeURIComponent(id) + (start > 0 ? '&start=' + Math.floor(start) : '') + (autoplay ? '&autoplay=1' : '');
-const ytDirectUrl = (id, start, autoplay) => 'https://www.youtube-nocookie.com/embed/' + encodeURIComponent(id) + '?rel=0&playsinline=1&enablejsapi=1&origin=' + encodeURIComponent(location.origin) + (start > 0 ? '&start=' + Math.floor(start) : '') + (autoplay ? '&autoplay=1' : '');
+const ytPlaysInline = () => (S.settings.ytPlaysInline === 0 || S.settings.ytPlaysInline === '0') ? '0' : '1';
+const ytWrapUrl = (id, start, autoplay) => YT_WRAP + '?v=' + encodeURIComponent(id) + (start > 0 ? '&start=' + Math.floor(start) : '') + (autoplay ? '&autoplay=1' : '') + (ytPlaysInline() === '0' ? '&playsinline=0' : '');
+const ytDirectUrl = (id, start, autoplay) => 'https://www.youtube-nocookie.com/embed/' + encodeURIComponent(id) + '?rel=0&playsinline=' + ytPlaysInline() + '&enablejsapi=1&origin=' + encodeURIComponent(location.origin) + (start > 0 ? '&start=' + Math.floor(start) : '') + (autoplay ? '&autoplay=1' : '');
 const ytWatchUrl = (id, t) => 'https://www.youtube.com/watch?v=' + encodeURIComponent(id) + (t >= 5 ? '&t=' + Math.floor(t) + 's' : '');
 // the picture that opens the video in a browser sheet: where there's no player page (offline, or YouTube said no)
 const ytLink = id => `<a class="player ext" href="https://www.youtube.com/watch?v=${encodeURIComponent(id)}" target="_blank" rel="noopener" data-act="ytopen" aria-label="Play on YouTube"><img src="https://i.ytimg.com/vi/${encodeURIComponent(id)}/hqdefault.jpg" alt="" referrerpolicy="no-referrer"><span>&#9654;&#xFE0E;</span></a>`;
@@ -1573,10 +1644,405 @@ function ytWrapHtml(h) {
   }
   return changed ? doc.body.innerHTML : h;
 }
-const YTW = { frames: new Map(), run: null, runTimer: 0, autoplayNext: '', yielded: false }; // player frame window → { el, state, t, d, error, lastSave, endedNotified }
+const YTW = {
+  frames: new Map(), run: null, runTimer: 0, autoplayNext: '', yielded: false,
+  lastDocSync: 0, doctorTimer: 0, lastProgT: -1, lastProgAt: 0, stallTries: 0,
+  sessionHandoffOff: new Set(), showSyncBar: false, handoffReturnAt: 0, handoffVerifyTimer: 0,
+}; // player frame window → { el, state, t, d, error, lastSave, endedNotified }
+
+/* ---------- feed & episode pairing (YouTube ↔ Podcast) ---------- */
+const PAIR = { byId: new Map(), dirty: true, syncing: false, modal: null };
+const invalidatePairs = () => { PAIR.dirty = true; };
+const isYtFeed = f => {
+  if (!f || f.home) return false;
+  if (/^https:\/\/www\.youtube\.com\/feeds\//.test(f.url || '')) return true;
+  for (const a of S.articles.values()) if (a.feedId === f.id && a.video) return true;
+  return false;
+};
+const isPodFeed = f => {
+  if (!f || f.home || isYtFeed(f)) return false;
+  for (const a of S.articles.values()) if (a.feedId === f.id && a.audio && !a.mediaVideo) return true;
+  return false;
+};
+const pairedFeed = f => (f?.pair ? S.feedMap.get(f.pair) || null : null);
+const pairStopWords = new Set(['the', 'and', 'for', 'with', 'from', 'that', 'this', 'your', 'about', 'into', 'episode', 'podcast', 'podcasts', 'show', 'full', 'video', 'videos', 'official', 'clip', 'clips', 'channel', 'audio', 'feed']);
+function normTitleTokens(title, strip = '') {
+  let s = String(title || '').toLowerCase();
+  if (strip) {
+    const st = String(strip).toLowerCase().replace(/[^\p{L}\p{N}\s]+/gu, ' ').trim();
+    if (st.length >= 3) s = s.split(st).join(' ');
+  }
+  s = s.replace(/\b(ep\.?|episode)\s*#?\d+\b/gi, ' ').replace(/[^\p{L}\p{N}\s]+/gu, ' ');
+  return new Set(s.split(/\s+/).filter(w => w.length >= 2 && !pairStopWords.has(w)));
+}
+function extractEpNum(title) {
+  const m = /(?:^|[\s([|#\-–—])(?:ep\.?|episode|#)\s*0*(\d{1,5})\b/i.exec(String(title || ''));
+  return m ? m[1] : '';
+}
+function tokenSim(a, b) {
+  if (!a.size || !b.size) return 0;
+  let inter = 0;
+  for (const w of a) if (b.has(w)) inter++;
+  if (!inter) return 0;
+  return (2 * inter) / (a.size + b.size); // Dice similarity
+}
+function matchPairEpisodes(ytItems, podItems, ytFeed, podFeed) {
+  const matched = new Map(); // ytId -> podId
+  const usedYt = new Set(), usedPod = new Set();
+  const manual = S.settings.epPairs || {};
+  const podById = new Map(podItems.map(p => [p.id, p]));
+  const ytByVid = new Map(ytItems.map(y => [y.video, y]));
+
+  // Tier 0: explicit manual links ('' means explicitly unlinked)
+  for (const y of ytItems) {
+    if (!Object.prototype.hasOwnProperty.call(manual, y.id)) continue;
+    const pid = manual[y.id];
+    usedYt.add(y.id);
+    if (pid && podById.has(pid) && !usedPod.has(pid)) {
+      matched.set(y.id, pid); usedPod.add(pid);
+    }
+  }
+  // Tier 1: direct YouTube video URL/ID inside podcast show notes or link
+  const ytRe = /(?:youtube(?:-nocookie)?\.com\/(?:watch\?[^\s"'<>]*v=|embed\/|shorts\/|live\/)|youtu\.be\/)([\w-]{11})/gi;
+  for (const p of podItems) {
+    if (usedPod.has(p.id)) continue;
+    const hay = `${p.link || ''} ${p.html || ''} ${p.text || ''}`;
+    let m; ytRe.lastIndex = 0;
+    while ((m = ytRe.exec(hay))) {
+      const y = ytByVid.get(m[1]);
+      if (y && !usedYt.has(y.id)) { matched.set(y.id, p.id); usedYt.add(y.id); usedPod.add(p.id); break; }
+    }
+  }
+  // Tier 2 & 3: episode number + date proximity, or normalized title similarity + date/duration proximity
+  const yMeta = ytItems.filter(y => !usedYt.has(y.id)).map(y => ({ a: y, ep: extractEpNum(y.title), tok: normTitleTokens(y.title, ytFeed.title) }));
+  const pMeta = podItems.filter(p => !usedPod.has(p.id)).map(p => ({ a: p, ep: extractEpNum(p.title), tok: normTitleTokens(p.title, podFeed.title) }));
+  const cands = [];
+  for (const y of yMeta) {
+    for (const p of pMeta) {
+      const days = Math.abs((y.a.date || 0) - (p.a.date || 0)) / 864e5;
+      if (days > 10) continue;
+      let score = 0;
+      if (y.ep && p.ep && y.ep === p.ep) score = 0.92 - days * 0.01;
+      else if (days <= 7) {
+        const sim = tokenSim(y.tok, p.tok);
+        if (sim >= 0.45) {
+          score = sim * 0.78 + (days <= 2 ? 0.14 : (7 - days) / 7 * 0.08);
+          if (y.a.dur > 60 && p.a.dur > 60) {
+            const diff = Math.abs(y.a.dur - p.a.dur) / Math.max(y.a.dur, p.a.dur);
+            if (diff <= 0.15) score += 0.08;
+            else if (diff >= 0.5) score -= 0.18;
+          }
+        }
+      }
+      if (score >= 0.52) cands.push({ y: y.a.id, p: p.a.id, score });
+    }
+  }
+  cands.sort((a, b) => b.score - a.score);
+  for (const c of cands) {
+    if (usedYt.has(c.y) || usedPod.has(c.p)) continue;
+    matched.set(c.y, c.p); usedYt.add(c.y); usedPod.add(c.p);
+  }
+  return matched;
+}
+function ensurePairs() {
+  if (!PAIR.dirty) return;
+  PAIR.dirty = false;
+  PAIR.byId.clear();
+  const seen = new Set();
+  const byFeed = new Map();
+  for (const a of S.articles.values()) {
+    const l = byFeed.get(a.feedId); l ? l.push(a) : byFeed.set(a.feedId, [a]);
+  }
+  for (const f of S.feeds) {
+    if (!f.pair || seen.has(f.id)) continue;
+    const o = S.feedMap.get(f.pair);
+    if (!o || o.pair !== f.id) continue;
+    seen.add(f.id); seen.add(o.id);
+    const ytFeed = isYtFeed(f) ? f : isYtFeed(o) ? o : null;
+    const podFeed = ytFeed === f ? o : ytFeed === o ? f : null;
+    if (!ytFeed || !podFeed) continue;
+    const ytItems = (byFeed.get(ytFeed.id) || []).filter(a => a.video);
+    const podItems = (byFeed.get(podFeed.id) || []).filter(a => a.audio && !a.mediaVideo);
+    if (!ytItems.length || !podItems.length) continue;
+    for (const [yid, pid] of matchPairEpisodes(ytItems, podItems, ytFeed, podFeed)) {
+      PAIR.byId.set(yid, pid);
+      PAIR.byId.set(pid, yid);
+    }
+  }
+}
+function pairedArticle(a) {
+  if (!a) return null;
+  ensurePairs();
+  const pid = PAIR.byId.get(a.id);
+  return pid ? S.articles.get(pid) || null : null;
+}
+function pairRole(a) {
+  if (!a) return { vid: null, pod: null };
+  const partner = pairedArticle(a);
+  if (a.video) return { vid: a, pod: partner?.audio ? partner : null };
+  if (a.audio && !a.mediaVideo) return { vid: partner?.video ? partner : null, pod: a };
+  return { vid: null, pod: null };
+}
+function epOffset(vidId, feedId) {
+  if (vidId && S.settings.epOffsets && Number.isFinite(S.settings.epOffsets[vidId])) return S.settings.epOffsets[vidId];
+  if (feedId && S.settings.feedOffsets && Number.isFinite(S.settings.feedOffsets[feedId])) return S.settings.feedOffsets[feedId];
+  return 0;
+}
+function setEpOffset(vidId, feedId, secs) {
+  const v = Math.max(-600, Math.min(600, Math.round(secs)));
+  S.settings.epOffsets ||= {}; S.settings.feedOffsets ||= {};
+  if (vidId) {
+    if (v === 0) delete S.settings.epOffsets[vidId]; else S.settings.epOffsets[vidId] = v;
+    const keys = Object.keys(S.settings.epOffsets);
+    if (keys.length > 200) keys.slice(0, keys.length - 160).forEach(k => delete S.settings.epOffsets[k]);
+  }
+  if (feedId) { if (v === 0) delete S.settings.feedOffsets[feedId]; else S.settings.feedOffsets[feedId] = v; }
+  saveSettings();
+  doctorSync(true);
+  updateVideoUI();
+}
+function syncPairedState(a, { pos, done, read } = {}) {
+  if (!a || PAIR.syncing) return;
+  const partner = pairedArticle(a); if (!partner) return;
+  PAIR.syncing = true;
+  try {
+    let dirty = false;
+    if (read !== undefined && !!partner.read !== !!read) { partner.read = !!read; dirty = true; }
+    if (done !== undefined && !!partner.done !== !!done) {
+      partner.done = !!done;
+      if (done) partner.pos = 0;
+      dirty = true;
+    }
+    if (pos !== undefined && !partner.done) {
+      const { vid } = pairRole(a);
+      const off = epOffset(vid?.id, vid?.feedId);
+      const mapped = Math.max(0, Math.floor(a.video ? pos + off : pos - off));
+      if (mapped > 0 && mapped !== partner.pos) { partner.pos = mapped; dirty = true; }
+    }
+    if (dirty) { markDirty(partner); updateItem(partner); }
+  } finally { PAIR.syncing = false; }
+}
+function pairFeeds(idA, idB) {
+  const a = S.feedMap.get(idA), b = S.feedMap.get(idB);
+  if (!a || !b || a.id === b.id) return;
+  const now = Date.now();
+  if (a.pair && a.pair !== b.id) { const old = S.feedMap.get(a.pair); if (old) { old.pair = ''; old.pat = old.at = now; } }
+  if (b.pair && b.pair !== a.id) { const old = S.feedMap.get(b.pair); if (old) { old.pair = ''; old.pat = old.at = now; } }
+  a.pair = b.id; b.pair = a.id; a.pat = b.pat = a.at = b.at = now;
+  invalidatePairs(); saveFeeds(); syncSoon(); render(); doctorSync(true);
+  haptic('success');
+  toast(`Paired ${a.title} with ${b.title}`);
+}
+function unpairFeed(id) {
+  const a = S.feedMap.get(id); if (!a || !a.pair) return;
+  const now = Date.now(), b = S.feedMap.get(a.pair);
+  a.pair = ''; a.pat = a.at = now;
+  if (b && b.pair === a.id) { b.pair = ''; b.pat = b.at = now; }
+  invalidatePairs(); saveFeeds(); syncSoon(); render(); doctorSync(true);
+  toast(`Unpaired ${a.title}`);
+}
+function setManualEpPair(vidId, podId) {
+  S.settings.epPairs ||= {};
+  if (podId === undefined) delete S.settings.epPairs[vidId];
+  else S.settings.epPairs[vidId] = podId;
+  const keys = Object.keys(S.settings.epPairs);
+  if (keys.length > 200) keys.slice(0, keys.length - 160).forEach(k => delete S.settings.epPairs[k]);
+  saveSettings(); invalidatePairs(); render(); doctorSync(true);
+}
+function suggestedPairs() {
+  const dismissed = new Set(S.settings.pairDismissed || []);
+  const yts = S.feeds.filter(f => !f.pair && isYtFeed(f));
+  const pods = S.feeds.filter(f => !f.pair && isPodFeed(f));
+  if (!yts.length || !pods.length) return [];
+  const ytChIds = new Map(yts.map(f => [f.id, (/channel_id=([\w-]+)/.exec(f.url) || [])[1] || '']));
+  const ytToks = new Map(yts.map(f => [f.id, normTitleTokens(f.title)]));
+  const ytVidsByFeed = new Map();
+  for (const a of S.articles.values()) if (a.video) {
+    let s = ytVidsByFeed.get(a.feedId); if (!s) ytVidsByFeed.set(a.feedId, s = new Set()); s.add(a.video);
+  }
+  const out = [];
+  for (const p of pods) {
+    const pTok = normTitleTokens(p.title);
+    const pArts = [...S.articles.values()].filter(a => a.feedId === p.id).slice(0, 10);
+    const pHay = pArts.map(a => `${a.link || ''} ${a.html || ''}`).join(' ');
+    let best = null;
+    for (const y of yts) {
+      const key = [y.id, p.id].sort().join('|');
+      if (dismissed.has(key)) continue;
+      const yTok = ytToks.get(y.id);
+      let score = tokenSim(pTok, yTok);
+      // For single-token overlap by title alone, require both stripped titles to be that exact token (avoids "Tech News" vs "Tech Podcast")
+      if (score > 0 && score < 0.95) {
+        let inter = 0; for (const w of pTok) if (yTok.has(w)) inter++;
+        if (inter < 2 && !(pTok.size === 1 && yTok.size === 1)) score = 0;
+      }
+      const cid = ytChIds.get(y.id);
+      if (cid && pHay.includes(cid)) score = Math.max(score, 0.98);
+      const vids = ytVidsByFeed.get(y.id);
+      if (vids && [...vids].some(v => pHay.includes(v))) score = Math.max(score, 0.99);
+      if (score >= 0.65 && (!best || score > best.score)) best = { yt: y, pod: p, score, key };
+    }
+    if (best) out.push(best);
+  }
+  return out.sort((a, b) => b.score - a.score);
+}
+function dismissPairSuggestion(key) {
+  S.settings.pairDismissed = [...new Set([...(S.settings.pairDismissed || []), key])].slice(-100);
+  saveSettings();
+}
+function handoffEnabledFor(vid) {
+  return !!S.settings.pocketHandoff && !!vid && !YTW.sessionHandoffOff.has(vid.id);
+}
+function toggleSessionHandoff(vid) {
+  if (!vid) return;
+  if (!S.settings.pocketHandoff) {
+    S.settings.pocketHandoff = true; saveSettings(); YTW.sessionHandoffOff.delete(vid.id);
+  } else if (YTW.sessionHandoffOff.has(vid.id)) {
+    YTW.sessionHandoffOff.delete(vid.id);
+  } else {
+    YTW.sessionHandoffOff.add(vid.id);
+  }
+  haptic('selection');
+  doctorSync(true);
+  updateVideoUI();
+}
+function doctorNote(tag, detail) {
+  if (nativeHas('doctor')) window.native.call('doctor.note', { tag, detail }).catch(() => {});
+}
+function doctorSync(force = false) {
+  if (!nativeHas('doctor')) return;
+  const now = Date.now();
+  if (!force && now - YTW.lastDocSync < 900) return;
+  YTW.lastDocSync = now;
+  const sel = S.articles.get(S.selectedId);
+  const { vid, pod } = pairRole(sel);
+  const el = vid ? $('#rbody .post > .player iframe[data-ytw], #rbody .post > .player iframe[data-ytd]') : null;
+  const f = el ? [...YTW.frames.values()].find(x => x.el === el) || null : null;
+  const ytPlaying = !!(vid && f && (f.state === 1 || f.state === 3));
+  const ytTime = vid ? ytPos(vid, f) : 0;
+  const ytDurVal = vid ? ytDur(vid, f) : 0;
+  const podFeed = pod ? S.feedMap.get(pod.feedId) : null;
+  const readerOnPaired = !!(vid && pod && (!isPhone() || document.body.classList.contains('reading')));
+  window.native.call('doctor.sync', {
+    ytArticleId: vid?.id || '',
+    ytVideoId: vid?.video || '',
+    ytPlaying,
+    ytTime,
+    ytDur: ytDurVal,
+    pairedAudioId: pod?.id || '',
+    pairedAudioUrl: pod?.audio ? epUrl(pod.audio) : '',
+    pairedTitle: pod?.title || vid?.title || '',
+    pairedShow: podFeed?.title || '',
+    pairedArt: pod?.image || podFeed?.image || '',
+    syncOffset: vid ? epOffset(vid.id, vid.feedId) : 0,
+    handoffEnabled: handoffEnabledFor(vid),
+    autoResumeVideo: !!S.settings.autoResumeVideo,
+    readerOnPaired,
+  }).catch(() => {});
+}
+function ytDoctorStart() {
+  if (YTW.doctorTimer) return;
+  YTW.doctorTimer = setInterval(ytDoctorTick, 2000);
+}
+function ytDoctorStop() {
+  if (YTW.doctorTimer) { clearInterval(YTW.doctorTimer); YTW.doctorTimer = 0; }
+}
+function ytDoctorTick() {
+  if (document.hidden || navigator.onLine === false) return;
+  const { a, el, f } = ytCurrent();
+  if (!a || !el || !f || (f.state !== 1 && f.state !== 3)) { ytDoctorStop(); return; }
+  const now = Date.now(), t = ytPos(a, f);
+  if (f.state === 1 && (YTW.lastProgT < 0 || Math.abs(t - YTW.lastProgT) >= 0.4)) {
+    YTW.lastProgT = t; YTW.lastProgAt = now; YTW.stallTries = 0;
+    return;
+  }
+  if (!YTW.lastProgAt) { YTW.lastProgAt = now; YTW.lastProgT = t; return; }
+  if (now - YTW.lastProgAt < 8500) return;
+  if (YTW.stallTries >= 2) { ytDoctorStop(); doctorNote('yt-stall', `gave-up at ${Math.floor(t)}s`); return; }
+  YTW.stallTries++;
+  YTW.lastProgAt = now;
+  if (YTW.stallTries === 1) {
+    doctorNote('yt-recover', `attempt 1 seek+play at ${Math.floor(t)}s`);
+    ytPost(el, 'seek', { t });
+    ytPost(el, 'play');
+  } else {
+    doctorNote('yt-recover', `attempt 2 reload iframe at ${Math.floor(t)}s`);
+    const nextUrl = YT_WRAP ? ytWrapUrl(a.video, t, true) : ytDirectUrl(a.video, t, true);
+    el.dataset.ready = '';
+    el.src = nextUrl;
+  }
+}
+function openPairDialog(feedId) {
+  const f = S.feedMap.get(feedId); if (!f) return;
+  const yt = isYtFeed(f);
+  const cands = S.feeds.filter(x => x.id !== f.id && (yt ? isPodFeed(x) : isYtFeed(x)));
+  PAIR.modal = { mode: 'feed', feedId: f.id };
+  $('#pair-title').textContent = yt ? `Pair podcast with ${f.title}` : `Pair YouTube with ${f.title}`;
+  $('#pair-intro').textContent = yt
+    ? 'Choose the matching podcast RSS feed for Pocket Handoff when you lock your phone.'
+    : 'Choose the matching YouTube channel to watch on screen and hand off to audio when locked.';
+  const list = $('#pair-list');
+  list.innerHTML = cands.length ? cands.map(c => {
+    const on = f.pair === c.id;
+    const other = c.pair && c.pair !== f.id ? S.feedMap.get(c.pair) : null;
+    return `<li><button type="button" class="pair-item${on ? ' on' : ''}" data-pick="${esc(c.id)}">${favicon(c)}<span class="pt"><b>${esc(c.title)}</b><small>${on ? 'Currently paired' : other ? 'Paired with ' + esc(other.title) : esc(host(c.url))}</small></span>${on ? ic('check') : ''}</button></li>`;
+  }).join('') : `<li class="hint" style="padding:12px 4px">No ${yt ? 'podcast' : 'YouTube'} feeds subscribed yet. Add one first, then pair it here.</li>`;
+  $('#pair-add').hidden = false;
+  $('#pair-clear').hidden = !f.pair;
+  $('#pair-clear').textContent = 'Unpair show';
+  $('#dlg-pair').showModal();
+}
+function openEpLinkDialog(articleId) {
+  const a = S.articles.get(articleId); if (!a) return;
+  const f = S.feedMap.get(a.feedId), pf = pairedFeed(f); if (!pf) return;
+  const isVid = !!a.video;
+  const curPartner = pairedArticle(a);
+  const cands = [...S.articles.values()]
+    .filter(x => x.feedId === pf.id && (isVid ? (x.audio && !x.mediaVideo) : !!x.video))
+    .sort((x, y) => Math.abs((x.date || 0) - (a.date || 0)) - Math.abs((y.date || 0) - (a.date || 0)))
+    .slice(0, 12);
+  PAIR.modal = { mode: 'ep', articleId: a.id, isVid };
+  $('#pair-title').textContent = isVid ? 'Link podcast episode' : 'Link YouTube video';
+  $('#pair-intro').textContent = `Pick the matching episode from ${pf.title} for “${a.title}”.`;
+  $('#pair-list').innerHTML = cands.length ? cands.map(c => {
+    const on = curPartner?.id === c.id;
+    return `<li><button type="button" class="pair-item${on ? ' on' : ''}" data-pick="${esc(c.id)}"><span class="pt"><b>${esc(c.title)}</b><small>${esc(shortDate(c.date))}${c.dur ? ' · ' + fmtDur(c.dur) : ''}</small></span>${on ? ic('check') : ''}</button></li>`;
+  }).join('') : `<li class="hint" style="padding:12px 4px">No episodes found in ${esc(pf.title)} yet. Try refreshing.</li>`;
+  $('#pair-add').hidden = true;
+  $('#pair-clear').hidden = !curPartner;
+  $('#pair-clear').textContent = 'Unlink episode';
+  $('#dlg-pair').showModal();
+}
+let lastDoctorSnap = null;
+async function refreshDoctorDialog() {
+  if (!nativeHas('doctor')) return;
+  const snap = await window.native.call('doctor.log').catch(() => null);
+  if (!snap) return;
+  lastDoctorSnap = snap;
+  const c = snap.checkpoint || {};
+  $('#doc-summary').innerHTML = [
+    ['Engine', c.engine || 'none'],
+    ['Intent', c.intent || 'paused'],
+    ['Net', c.net || 'unknown'],
+    ['Route', c.route || 'none'],
+    ['Handoff', c.handoffActive ? 'active' : c.handoffEnabled ? 'armed' : 'off'],
+    ['Recoveries', String(c.recoveries || 0)],
+  ].map(([k, v]) => `<span class="doc-pill">${esc(k)}: <b>${esc(v)}</b></span>`).join('');
+  const evs = Array.isArray(snap.events) ? snap.events : [];
+  $('#doc-log').innerHTML = evs.length
+    ? evs.map(e => `<li><span class="dt">${esc(e.time || '')}</span><span class="dg">${esc(e.tag || '')}</span><span class="dd">${esc(e.detail || '')}</span></li>`).join('')
+    : '<li><span class="dd">No events recorded yet.</span></li>';
+}
+async function openDoctorDialog() {
+  await refreshDoctorDialog();
+  $('#dlg-doctor').showModal();
+}
+
 // a player page that never says it's there (offline, blocked) or a video YouTube won't play: the picture link instead
 function ytFallback(el) {
   if (!el?.isConnected) return;
+  const { pod } = pairRole(S.articles.get(S.selectedId));
+  if (pod && !navigator.onLine) { renderReader(); return; } // offline with paired podcast → show audio player
   const tmp = document.createElement('div'); tmp.innerHTML = ytLink(el.dataset.ytw || el.dataset.ytd);
   (el.closest('.player') || el).replaceWith(tmp.firstChild);
   updateVideoUI();
@@ -1629,34 +2095,36 @@ function ytSend(cmd, extra = {}) {
   }
 }
 function ytCurrent() {
-  const a = S.articles.get(S.selectedId);
-  if (!a?.video) return { a: null, el: null, f: null };
+  const { vid, pod } = pairRole(S.articles.get(S.selectedId));
+  if (!vid) return { a: null, pod: null, el: null, f: null };
   const el = $('#rbody .post > .player iframe[data-ytw], #rbody .post > .player iframe[data-ytd]');
   const f = el ? [...YTW.frames.values()].find(x => x.el === el) || null : null;
-  return { a, el, f };
+  return { a: vid, pod, el, f };
 }
 const ytPos = (a, f) => (f && Number.isFinite(f.t) && (f.t > 0 || f.state === 1 || f.state === 2) ? f.t : (a?.pos || 0));
 const ytDur = (a, f) => (f && f.d > 0 ? f.d : (a?.dur || 0));
 function ytSavePos(a = S.articles.get(S.selectedId), force = false) {
-  if (!a?.video) return;
+  const { vid } = pairRole(a);
+  if (!vid) return;
   const el = $('#rbody .post > .player iframe[data-ytw], #rbody .post > .player iframe[data-ytd]');
-  const f = el && a.id === S.selectedId ? [...YTW.frames.values()].find(x => x.el === el) : null;
+  const selVid = pairRole(S.articles.get(S.selectedId)).vid;
+  const f = el && vid.id === selVid?.id ? [...YTW.frames.values()].find(x => x.el === el) : null;
   if (!f) return;
   const now = Date.now();
   if (!force && now - (f.lastSave || 0) < 5000) return;
   f.lastSave = now;
   let dirty = false;
-  if (f.d > 0 && Math.abs((a.dur || 0) - f.d) > 3) { a.dur = Math.round(f.d); dirty = true; }
+  if (f.d > 0 && Math.abs((vid.dur || 0) - f.d) > 3) { vid.dur = Math.round(f.d); dirty = true; }
   const t = Math.floor(f.t || 0);
-  if (t > 0 && t !== a.pos && !a.done) { a.pos = t; dirty = true; }
-  if (dirty) { markDirty(a); if (force) flush(); }
+  if (t > 0 && t !== vid.pos && !vid.done) { vid.pos = t; dirty = true; }
+  if (dirty) { markDirty(vid); syncPairedState(vid, { pos: t }); if (force) flush(); }
 }
 function ytNextItem(id = S.selectedId) {
   const q = tvQueueFrom(id);
   if (q.length > 1) return S.articles.get(q[1]);
   const i = S.list.indexOf(id);
   if (i >= 0) {
-    for (let j = i + 1; j < S.list.length; j++) { const x = S.articles.get(S.list[j]); if (x?.video) return x; }
+    for (let j = i + 1; j < S.list.length; j++) { const x = S.articles.get(S.list[j]); if (x?.video || pairRole(x).vid) return x; }
   }
   return nextIn(1, id, true) || nextIn(1, id);
 }
@@ -1666,15 +2134,20 @@ function ytToggle() {
   if (f && (f.state === 1 || f.state === 3)) {
     ytPost(el, 'pause');
     f.state = 2;
+    ytDoctorStop();
     ytSavePos(a, true);
+    doctorSync(true);
     updateVideoUI();
     return;
   }
   if (P.el && !P.el.paused) P.el.pause();
   ytYield(true);
-  if (a.done || (f && f.state === 0)) { a.done = false; a.pos = 0; markDirty(a); ytSeek(0, true); return; }
+  if (a.done || (f && f.state === 0)) { a.done = false; a.pos = 0; markDirty(a); syncPairedState(a, { done: false, pos: 0 }); ytSeek(0, true); return; }
   if ((!f || f.state == null || f.state === -1 || f.state === 5) && (a.pos || 0) >= 5) { ytSeek(a.pos, true); return; }
   ytPost(el, 'play');
+  YTW.lastProgAt = Date.now(); YTW.lastProgT = ytPos(a, f); YTW.stallTries = 0;
+  ytDoctorStart();
+  doctorSync(true);
   updateVideoUI();
 }
 function ytSeek(t, play = false) {
@@ -1683,26 +2156,37 @@ function ytSeek(t, play = false) {
   t = Math.max(0, d ? Math.min(Math.max(0, d - 2), t) : t);
   if (f) { f.t = t; f.endedNotified = false; }
   a.pos = Math.floor(t); a.done = false; markDirty(a);
+  syncPairedState(a, { pos: a.pos, done: false });
   if (play) { if (P.el && !P.el.paused) P.el.pause(); ytYield(true); }
   ytPost(el, 'seek', { t });
-  if (play) ytPost(el, 'play');
+  if (play) { ytPost(el, 'play'); YTW.lastProgAt = Date.now(); YTW.lastProgT = t; YTW.stallTries = 0; ytDoctorStart(); }
+  doctorSync(true);
   updateVideoUI();
 }
 function ytSkip(dt) {
-  const { a, el, f } = ytCurrent(); if (!a || !el) return;
+  const { a, pod, el, f } = ytCurrent(); if (!a || !el) return;
   const d = ytDur(a, f), cur = ytPos(a, f);
   const target = Math.max(0, d ? Math.min(Math.max(0, d - 3), cur + dt) : cur + dt);
   haptic('light');
   ytSeek(target);
+  if (pod && Date.now() - YTW.handoffReturnAt < 15000) offerLearnedOffset(a, -dt);
+}
+function offerLearnedOffset(vid, deltaAudioMinusVideo) {
+  const nextOff = epOffset(vid.id, vid.feedId) + Math.round(deltaAudioMinusVideo);
+  const sign = nextOff >= 0 ? '+' : '−';
+  toast(`Audio alignment ${sign}${Math.abs(nextOff)}s?`, 'Save', () => {
+    setEpOffset(vid.id, vid.feedId, nextOff);
+    toast(`Saved audio offset (${sign}${Math.abs(nextOff)}s)`);
+  });
 }
 function ytAdSkip() {
-  const { a, el, f } = ytCurrent(); if (!a || !el) return;
+  const { a, pod, el, f } = ytCurrent(); if (!a || !el) return;
   if (YTW.run && YTW.run.aid !== a.id) YTW.run = null;
   const cur = ytPos(a, f), d = ytDur(a, f);
   const r = YTW.run || (YTW.run = { aid: a.id, from: cur, n: 0 });
   const target = d ? Math.min(Math.max(0, d - 5), cur + AD_STEP) : cur + AD_STEP;
   const moved = Math.max(0, Math.round(target - cur));
-  if (moved > 0) { r.n += moved; ytSeek(target); }
+  if (moved > 0) { r.n += moved; ytSeek(target); if (pod && Date.now() - YTW.handoffReturnAt < 15000) offerLearnedOffset(a, -moved); }
   clearTimeout(YTW.runTimer);
   YTW.runTimer = setTimeout(() => { YTW.run = null; updateVideoUI(); }, 30e3);
   haptic('light');
@@ -1720,29 +2204,34 @@ function ytAdvance(autoplay = false) {
   if (a) {
     ytSavePos(a, true);
     ytSend('pause');
-    if (!a.read) { a.read = true; markDirty(a); updateItem(a); scheduleNavOnly(); }
+    ytDoctorStop();
+    if (!a.read) { a.read = true; markDirty(a); syncPairedState(a, { read: true }); updateItem(a); scheduleNavOnly(); }
   }
   YTW.run = null; clearTimeout(YTW.runTimer);
   const nx = ytNextItem(S.selectedId);
   if (!nx) { toast('No more videos in this list'); return; }
-  if (nx.video && wasPlaying) YTW.autoplayNext = nx.id;
+  const nxVid = pairRole(nx).vid;
+  if (nxVid && wasPlaying) YTW.autoplayNext = nxVid.id;
   haptic('selection');
   selectArticle(nx.id);
 }
 function ytOpenApp(a = S.articles.get(S.selectedId), { queue = false } = {}) {
-  if (!a?.video) return;
-  const { f } = ytCurrent();
-  const t = a.id === S.selectedId ? ytPos(a, f) : (a.pos || 0);
-  ytSavePos(a, true);
+  const { vid } = pairRole(a);
+  if (!vid) return;
+  const { a: curVid, f } = ytCurrent();
+  const t = vid.id === curVid?.id ? ytPos(vid, f) : (vid.pos || 0);
+  ytSavePos(vid, true);
   ytSend('pause');
+  ytDoctorStop();
   ytYield(false);
+  doctorSync(true);
   haptic('light');
   let url;
   if (queue) {
-    const ids = tvQueueFrom(a.id).map(id => S.articles.get(id)?.video).filter(Boolean).slice(0, 50);
-    url = ids.length > 1 ? 'https://www.youtube.com/watch_videos?video_ids=' + ids.map(encodeURIComponent).join(',') : ytWatchUrl(a.video, t);
+    const ids = tvQueueFrom(a.id).map(id => pairRole(S.articles.get(id)).vid?.video).filter(Boolean).slice(0, 50);
+    url = ids.length > 1 ? 'https://www.youtube.com/watch_videos?video_ids=' + ids.map(encodeURIComponent).join(',') : ytWatchUrl(vid.video, t);
   } else {
-    url = ytWatchUrl(a.video, t);
+    url = ytWatchUrl(vid.video, t);
   }
   if (nativeHas('openApp')) {
     window.native.call('openApp', { url }).catch(() => window.open(url, '_blank', 'noopener'));
@@ -1758,19 +2247,25 @@ function ytHandleState(f, state, t, d) {
     if (P.el && !P.el.paused) P.el.pause(); // one thing playing at a time
     ytYield(true);
     f.endedNotified = false;
+    YTW.lastProgAt = Date.now(); YTW.lastProgT = f.t; YTW.stallTries = 0;
+    clearTimeout(YTW.handoffVerifyTimer); YTW.handoffVerifyTimer = 0;
+    ytDoctorStart();
+  } else if (state === 2 || state === 0) {
+    ytDoctorStop();
   }
   f.state = state;
-  const a = S.articles.get(S.selectedId);
-  if (!a?.video || !f.el.closest('.post > .player')) return;
-  if (state === 1) ytSavePos(a, false);
-  else if (state === 2) ytSavePos(a, true);
+  const { vid: a } = pairRole(S.articles.get(S.selectedId));
+  if (!a || !f.el.closest('.post > .player')) return;
+  if (state === 1) { ytSavePos(a, false); doctorSync(prev !== 1); }
+  else if (state === 2) { ytSavePos(a, true); doctorSync(true); }
+  else if (state === 3) { doctorSync(prev !== 3); }
   else if (state === 0) {
     a.done = true; a.pos = 0;
     if (!a.read) { a.read = true; scheduleNavOnly(); }
-    markDirty(a); flush(); updateItem(a); ytYield(false);
+    markDirty(a); syncPairedState(a, { done: true, read: true }); flush(); updateItem(a); ytYield(false); doctorSync(true);
     if (!f.endedNotified) {
       f.endedNotified = true;
-      const nx = ytNextItem(a.id);
+      const nx = ytNextItem(S.selectedId);
       if (nx) toast('Video finished', 'Play next', () => ytAdvance(true));
     }
   }
@@ -1778,10 +2273,10 @@ function ytHandleState(f, state, t, d) {
 }
 function updateVideoUI() {
   const bar = $('#rbody .vbar'); if (!bar) return;
-  const { a, el, f } = ytCurrent(); if (!a) return;
+  const { a, pod, el, f } = ytCurrent(); if (!a) return;
   const live = !!el;
   const ctl = $('.vctl', bar); if (ctl) ctl.hidden = !live;
-  const t = ytPos(a, f), d = ytDur(a, f);
+  const t = ytPos(a, f), d = ytDur(a, f) || (pod?.dur || 0);
   const on = !!(f && (f.state === 1 || f.state === 3));
   const pb = $('[data-act=ytplay]', bar);
   if (pb) {
@@ -1798,6 +2293,32 @@ function updateVideoUI() {
   if (un) un.hidden = !run;
   const tm = $('.vtime', bar);
   if (tm) tm.textContent = t >= 1 || d ? `${fmtTime(t)}${d ? ' / ' + fmtTime(d) : ''}` : '';
+  const ho = $('[data-act=ythandoff]', bar);
+  if (ho && pod) {
+    const enabled = handoffEnabledFor(a);
+    ho.classList.toggle('on', enabled);
+    ho.setAttribute('aria-pressed', String(enabled));
+    ho.innerHTML = ic('headphones') + (enabled ? 'Pocket audio: On' : 'Pocket audio: Off');
+  }
+  const pdl = $('[data-act=pairdl]', bar);
+  if (pdl && pod) {
+    const x = DL.get(pod.id), waiting = x?.state === 'progress' && !x.p && S.settings.dlWifi && NET.unmetered === false;
+    pdl.innerHTML = !x ? ic('download') + 'Download audio' : x.state === 'done' ? ic('check') + 'Audio saved' : ic('download') + (waiting ? 'Waiting for Wi-Fi' : Math.round((x.p || 0) * 100) + '%');
+    pdl.title = !x ? 'Download paired podcast audio for offline & instant pocket handoff' : x.state === 'done' ? 'Remove downloaded audio' : 'Cancel download';
+  }
+  const off = epOffset(a.id, a.feedId);
+  const sb = $('[data-act=ytsync]', bar);
+  if (sb && pod) {
+    const sign = off > 0 ? '+' : off < 0 ? '−' : '';
+    sb.classList.toggle('on', YTW.showSyncBar || off !== 0);
+    sb.innerHTML = ic('sliders') + (off ? `Align ${sign}${Math.abs(off)}s` : 'Align');
+  }
+  const syncRow = $('.vsync', bar);
+  if (syncRow && pod) {
+    syncRow.hidden = !YTW.showSyncBar;
+    const val = $('.vsync b', bar);
+    if (val) val.textContent = off === 0 ? '0s' : `${off > 0 ? '+' : '−'}${Math.abs(off)}s`;
+  }
   const op = $('[data-act=ytopen]', bar);
   if (op) {
     const cont = t >= 5 && !a.done;
@@ -2088,20 +2609,72 @@ function playerInit() {
     tick();
   });
   au.addEventListener('timeupdate', () => { tick(); if (Date.now() - P.lastSave > 5000) savePos(); });
-  for (const ev of ['play', 'pause']) au.addEventListener(ev, () => { P.lastPlayed = Date.now(); if (ev === 'play') { ytSend('pause'); ytYield(false); } if (ev === 'pause') { savePos(); flush(); } updateMini(); updateEpisodeUI(); });
+  for (const ev of ['play', 'pause']) au.addEventListener(ev, () => { P.lastPlayed = Date.now(); if (ev === 'play') { ytSend('pause'); ytDoctorStop(); ytYield(false); } if (ev === 'pause') { savePos(); flush(); } updateMini(); updateEpisodeUI(); });
   if (NATIVE) NATIVE.on('app', s => {
     if (s.state === 'background') {
-      const a = S.articles.get(S.selectedId);
-      if (a?.video) {
+      const { vid } = pairRole(S.articles.get(S.selectedId));
+      if (vid) {
         const { f } = ytCurrent();
-        if (f && (f.state === 1 || f.state === 3 || f.t > 0)) {
-          ytSavePos(a, true);
-          if (f.state === 1 || f.state === 3) ytSend('pause');
+        if (s.handoff === 'to-audio') {
+          ytSavePos(vid, true);
+          ytSend('pause');
+          ytDoctorStop();
+          if (f) f.state = 2;
+          // Align the page's mini-player state with the podcast StreamDoctor just started natively (no reload).
+          const pod = s.audioId && S.articles.get(s.audioId);
+          if (pod && pod.audio) {
+            P.id = pod.id; S.settings.playing = pod.id; saveSettings();
+            if (P.el instanceof NativeAudio) {
+              P.el._src = pod.audio; P.el._t = s.audioT || pod.pos || 0; P.el.paused = false; P.el.readyState = 1;
+              NATIVE.call('audio.load', { url: epUrl(pod.audio), dl: pod.id, gen: ++P.el._gen, at: P.el._t, rate: P.el._rate, restore: true, video: false }).catch(() => {});
+            }
+            updateMini();
+          }
           updateVideoUI();
+        } else if (s.pip) {
+          // Entering fullscreen/PiP: save position only—never force-pause or steal remote commands from PiP!
+          if (f && f.t > 0) ytSavePos(vid, false);
+        } else {
+          // Unpaired inline video: save position cleanly; don't clobber audio session / remote commands.
+          if (f && (f.state === 1 || f.state === 3 || f.t > 0)) ytSavePos(vid, true);
         }
       }
-      ytYield(false);
+    } else if (s.state === 'foreground') {
+      const pod = s.audioId ? S.articles.get(s.audioId) : null;
+      const vid = s.ytArticleId ? S.articles.get(s.ytArticleId) : pairRole(S.articles.get(S.selectedId)).vid;
+      if (pod && Number.isFinite(s.audioT) && s.audioT > 0 && !pod.done) {
+        pod.pos = Math.floor(s.audioT); markDirty(pod);
+      }
+      if (vid && Number.isFinite(s.videoT) && s.videoT >= 0 && !vid.done) {
+        vid.pos = Math.floor(s.videoT); markDirty(vid);
+      }
+      if (s.handoff === 'to-video' && s.resume && vid) {
+        const { a: curVid, el } = ytCurrent();
+        if (curVid && curVid.id === vid.id && el) {
+          YTW.handoffReturnAt = Date.now();
+          ytSeek(s.videoT || 0, true);
+          clearTimeout(YTW.handoffVerifyTimer);
+          YTW.handoffVerifyTimer = setTimeout(() => {
+            const { f } = ytCurrent();
+            if (!f || (f.state !== 1 && f.state !== 3)) {
+              toast(`Video ready at ${fmtTime(s.videoT || 0)}`, 'Play', () => ytSeek(s.videoT || 0, true));
+            }
+          }, 2600);
+        }
+        updateMini(); updateVideoUI();
+      } else if (s.handoff === 'sync-paused' && vid) {
+        const { a: curVid, el } = ytCurrent();
+        if (curVid && curVid.id === vid.id && el) ytSeek(s.videoT || 0, false);
+        updateMini(); updateVideoUI();
+      } else if (s.handoff === 'kept-audio') {
+        updateMini(); updateVideoUI();
+      }
+      doctorSync(true);
     }
+  });
+  if (nativeHas('doctor')) window.native.on('doctor', s => {
+    if (s.status === 'stall-failed') toast('Stream stalled — tap Play to retry');
+    if ($('#dlg-doctor')?.open) refreshDoctorDialog();
   });
   au.addEventListener('ended', finishEpisode);
   au.addEventListener('error', () => { if (au.src && P.id) toast(au.why || "Couldn't play this episode"); updateMini(); });
@@ -2192,10 +2765,27 @@ function savePos() {
   const a = S.articles.get(P.id); if (!a || !P.el || P.pending) return;
   P.lastSave = Date.now();
   const t = Math.floor(P.el.currentTime || 0);
-  if (t && t !== a.pos) { a.pos = t; markDirty(a); }
+  if (t && t !== a.pos) { a.pos = t; markDirty(a); syncPairedState(a, { pos: t }); }
 }
 function watchVideo(id) {
-  const a = S.articles.get(id); if (!a?.audio || !a.mediaVideo) return;
+  const a = S.articles.get(id); if (!a) return;
+  const { vid, pod } = pairRole(a);
+  if (vid && pod && !a.mediaVideo) {
+    savePos();
+    const curT = P.id === pod.id && P.el ? P.el.currentTime : (pod.pos || 0);
+    if (P.el && !P.el.paused) P.el.pause();
+    const off = epOffset(vid.id, vid.feedId);
+    vid.pos = Math.max(0, Math.floor(curT - off));
+    vid.done = false; markDirty(vid);
+    YTW.autoplayNext = vid.id;
+    const open = () => {
+      if (!S.list.includes(vid.id) && !S.list.includes(pod.id)) setView({ type: 'video' });
+      selectArticle(S.list.includes(vid.id) ? vid.id : pod.id);
+    };
+    if (NP.open) npHide(open); else open();
+    return;
+  }
+  if (!a.audio || !a.mediaVideo) return;
   playEpisode(id, { autoplay: true });
   if (nativeHas('video')) NATIVE.call('audio.video', { play: true }).catch(() => {});
 }
@@ -2225,7 +2815,7 @@ function finishEpisode() {
   a.done = true; a.pos = 0;
   if (DL.get(a.id)?.state === 'done') dlRemove(a.id); // played: free the space
   if (!a.read) { a.read = true; scheduleNavOnly(); }
-  markDirty(a); updateItem(a); updateMini(); updateEpisodeUI(); widgetSnapshot();
+  markDirty(a); syncPairedState(a, { done: true, read: true }); updateItem(a); updateMini(); updateEpisodeUI(); widgetSnapshot();
   const nx = nextEpisode(a.id);
   if (nx) toast('Episode finished', 'Play next', () => playEpisode(nx.id, { autoplay: true }));
 }
@@ -2238,7 +2828,7 @@ function tick() {
   seek.style.setProperty('--p', known ? (t / d * 100) + '%' : '0%');
   const f = S.feedMap.get(S.articles.get(P.id)?.feedId);
   $('#mini-sub').textContent = `${fmtTime(t)}${known ? ' / ' + fmtTime(d) : ''}${f ? ' · ' + f.title : ''}`;
-  if (S.selectedId === P.id) updateEpisodeUI();
+  if (S.selectedId === P.id || pairRole(S.articles.get(S.selectedId)).pod?.id === P.id) updateEpisodeUI();
   npTick();
   if (known && MS && navigator.mediaSession.setPositionState) {
     try { navigator.mediaSession.setPositionState({ duration: d, position: Math.min(t, d), playbackRate: au.playbackRate }); } catch {}
@@ -2260,7 +2850,8 @@ function updateMini() {
   tick(); npSync();
 }
 function updateEpisodeUI() {
-  const a = S.articles.get(S.selectedId), b = $('#rbody .episode [data-act=play]');
+  const epEl = $('#rbody .episode'), b = epEl && $('[data-act=play]', epEl);
+  const a = S.articles.get(epEl?.dataset.aid || S.selectedId);
   if (!a?.audio || !b) return;
   const cur = a.id === P.id, on = cur && playing();
   const t = cur && !P.pending ? P.el.currentTime : (a.pos || 0);
@@ -2381,7 +2972,8 @@ function npSync() {
   const cb = $('#np-chapbtn'), list = $('#np-stage').classList.contains('chaps');
   cb.hidden = !NP.chapters.length; cb.innerHTML = ic('list') + 'Chapters'; cb.classList.toggle('on', list); cb.setAttribute('aria-pressed', list);
   const vb = $('#np-video');
-  if (vb) { vb.hidden = !(a.mediaVideo && nativeHas('video')); vb.innerHTML = ic('tv') + 'Video'; vb.setAttribute('aria-label', 'Watch video'); }
+  const hasPairedVid = !!pairRole(a).vid;
+  if (vb) { vb.hidden = !((a.mediaVideo && nativeHas('video')) || hasPairedVid); vb.innerHTML = ic('tv') + 'Video'; vb.setAttribute('aria-label', 'Watch video'); }
   const nb = $('#np-next'), nx = nextEpisode(a.id);
   if (nb) { nb.hidden = !nx; nb.innerHTML = ic('next') + 'Next'; nb.setAttribute('aria-label', nx ? `Next: ${nx.title}` : 'Next'); }
   $('#np-ad').innerHTML = ic('skipad') + 'Skip ad' + `<small>${NP.run ? fmtTime(NP.run.n) + ' skipped' : '+1 min'}</small>`;
@@ -2580,6 +3172,7 @@ function mergeItems(feed, items) {
     if (a.audio) applyMark(a);
     S.articles.set(id, a); markDirty(a); added++;
   }
+  if (added) invalidatePairs();
   return added;
 }
 
@@ -2754,6 +3347,8 @@ async function discoverAndAdd(input, folder) {
 
 function removeFeed(id) {
   const f = S.feedMap.get(id); if (!f || f.home) return;
+  const now = Date.now();
+  for (const x of S.feeds) if (x.pair === id) { x.pair = ''; x.pat = x.at = now; }
   S.feeds = S.feeds.filter(x => x.id !== id); saveFeeds();
   const dels = [];
   for (const a of S.articles.values()) if (a.feedId === id && !a.starred) dels.push(a.id);
@@ -2912,6 +3507,20 @@ function visibleArticles() {
     if (q && !(a.title + ' ' + a.text + ' ' + a.author + ' ' + (S.feedMap.get(a.feedId)?.title || '')).toLowerCase().includes(q)) continue;
     arr.push(a);
   }
+  // In combined views (All, Today, Folder, Starred), deduplicate matched video+podcast episodes when both appear.
+  if (['all', 'today', 'folder', 'starred'].includes(S.view.type)) {
+    ensurePairs();
+    const present = new Set(arr.map(a => a.id));
+    for (let i = arr.length - 1; i >= 0; i--) {
+      const a = arr[i];
+      if (!a.audio || a.mediaVideo) continue;
+      const pid = PAIR.byId.get(a.id);
+      if (!pid || !present.has(pid)) continue;
+      const partner = S.articles.get(pid);
+      if (S.view.type === 'starred' && a.starred && !partner?.starred) continue;
+      arr.splice(i, 1);
+    }
+  }
   const dir = S.settings.sort === 'oldest' ? 1 : -1;
   arr.sort((a, b) => dir * (a.date - b.date) || (a.id < b.id ? -1 : 1));
   return arr;
@@ -3024,6 +3633,7 @@ function scheduleRender() { if (renderQueued) return; renderQueued = true; reque
 function render() { renderNav(); renderList(); renderReader(); }
 
 function counts() {
+  ensurePairs();
   const byFeed = new Map(); let total = 0, today = 0, starred = 0, video = 0, audio = 0, hasVideo = false, hasAudio = false;
   const dayAgo = Date.now() - 864e5;
   for (const a of S.articles.values()) {
@@ -3031,7 +3641,14 @@ function counts() {
     if (!S.feedMap.has(a.feedId)) continue;
     hasVideo ||= !!a.video || !!a.mediaVideo; hasAudio ||= !!a.audio && !a.mediaVideo;
     if (a.read) continue;
-    total++; if (a.date >= dayAgo) today++;
+    const dupOfVideo = a.audio && !a.mediaVideo && (() => {
+      const pid = PAIR.byId.get(a.id), v = pid && S.articles.get(pid);
+      return !!(v && !v.read && S.feedMap.has(v.feedId));
+    })();
+    if (!dupOfVideo) {
+      total++;
+      if (a.date >= dayAgo) today++;
+    }
     if (a.video || a.mediaVideo) video++; if (a.audio && !a.mediaVideo) audio++;
     byFeed.set(a.feedId, (byFeed.get(a.feedId) || 0) + 1);
   }
@@ -3087,23 +3704,31 @@ function renderNav() {
 // v: 'row' (compact list), 'card', 'hero' (first card of a group), 'tile' (shelf card)
 function itemHtml(a, v = 'row') {
   const f = S.feedMap.get(a.feedId);
+  const { vid, pod } = pairRole(a);
+  const paired = !!(vid && pod);
   const showSrc = S.view.type !== 'feed';
   const cls = `item ${v === 'hero' ? 'card hero' : v} ${a.read ? 'read' : 'unread'}${a.image ? '' : ' noimg'}${a.id === S.selectedId ? ' sel' : ''}`;
-  const left = a.audio || (a.video && (a.pos || a.done)) ? epLeft(a) : '';
+  const left = paired ? (epLeft(pod) || epLeft(vid)) : (a.audio || (a.video && (a.pos || a.done)) ? epLeft(a) : '');
   const metaLeft = left && (v === 'row' || !a.image) ? '&nbsp;' + left : ''; // cards show it on the artwork badge
-  const kind = a.video ? `<span class="kind" title="Video">${ic('play', 'fill')}</span>`
+  const kind = paired ? `<span class="kind paired" title="Video & podcast episode">${ic('play', 'fill')}${ic('headphones')}${metaLeft}</span>`
+    : a.video ? `<span class="kind" title="Video">${ic('play', 'fill')}</span>`
     : a.audio ? `<span class="kind" title="Podcast episode">${ic('headphones')}${metaLeft}</span>` : '';
   const meta = `<div class="meta">${showSrc ? favicon(f) : ''}<span class="src">${esc(showSrc ? f?.title || '' : a.author || f?.title || '')}</span>${kind}${a.starred ? `<span class="star">${ic('star', 'fill')}</span>` : ''}<time datetime="${new Date(a.date).toISOString()}">${ago(a.date)}</time></div>`;
   const title = `<h3>${esc(a.title)}</h3>`;
   const snip = a.text ? `<p>${esc(a.text.slice(0, 260))}</p>` : '';
   const img = c => a.image ? `<img class="${c}" src="${esc(a.image)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">` : '';
   // VoiceOver: each article is one button whose name leads with its title (swipe actions have buttons in the reader)
-  const said = [a.title, f?.title, a.video ? 'Video' : a.audio ? ['Podcast episode', left.replace(/(\d+)h/, '$1 hours').replace(/(\d+)m\b/, '$1 minutes')].filter(Boolean).join(', ') : '',
-    agoSpoken(a.date), a.read ? '' : 'Unread', a.starred ? 'Starred' : ''].filter(Boolean).join(', ');
+  const spokenKind = paired
+    ? ['Video and podcast episode', left.replace(/(\d+)h/, '$1 hours').replace(/(\d+)m\b/, '$1 minutes')].filter(Boolean).join(', ')
+    : a.video ? 'Video' : a.audio ? ['Podcast episode', left.replace(/(\d+)h/, '$1 hours').replace(/(\d+)m\b/, '$1 minutes')].filter(Boolean).join(', ') : '';
+  const said = [a.title, f?.title, spokenKind, agoSpoken(a.date), a.read ? '' : 'Unread', a.starred ? 'Starred' : ''].filter(Boolean).join(', ');
   const inner = `<div class="inner" role="button" tabindex="0" aria-label="${esc(said)}">`;
   if (v === 'row') return `<li class="${cls}" data-id="${esc(a.id)}" data-v="row">${inner}${meta}<div class="row"><div class="txt">${title}${snip}</div>${img('thumb')}</div></div></li>`;
   const tag = v === 'tile' ? 'div' : 'li';
-  return `<${tag} class="${cls}" data-id="${esc(a.id)}" data-v="${v}">${inner}${a.image ? `<div class="media">${img('cimg')}${a.video ? `<span class="badge">${ic('play', 'fill')}Video</span>` : a.audio ? `<span class="badge">${ic('headphones')}${left || 'Episode'}</span>` : ''}</div>` : ''}<div class="body">${meta}${title}${snip}</div></div></${tag}>`;
+  const badge = paired ? `<span class="badge">${ic('play', 'fill')}${ic('headphones')}${left || 'Paired'}</span>`
+    : a.video ? `<span class="badge">${ic('play', 'fill')}Video</span>`
+    : a.audio ? `<span class="badge">${ic('headphones')}${left || 'Episode'}</span>` : '';
+  return `<${tag} class="${cls}" data-id="${esc(a.id)}" data-v="${v}">${inner}${a.image ? `<div class="media">${img('cimg')}${badge}</div>` : ''}<div class="body">${meta}${title}${snip}</div></div></${tag}>`;
 }
 
 function groupHead(g, collapsed) {
@@ -3218,20 +3843,27 @@ function renderReader() {
     return;
   }
   const f = S.feedMap.get(a.feedId);
+  const { vid: pVid, pod: pPod } = pairRole(a);
+  const paired = !!(pVid && pPod);
+  const offlinePaired = paired && navigator.onLine === false;
   const showFull = fullShown(a);
-  const content = ytWrapHtml(httpsHtml(showFull ? a.full : a.html));
-  const words = showFull ? a.fullWords : a.words;
+  // For paired episodes, prefer whichever side carries richer show notes (often the podcast RSS has chapters & links).
+  const notesArt = paired && ((pPod.words || 0) > (pVid.words || 0) * 1.15 || (/\d:\d\d/.test(pPod.text || '') && !/\d:\d\d/.test(pVid.text || ''))) ? pPod : a;
+  const content = ytWrapHtml(httpsHtml(showFull ? a.full : notesArt.html));
+  const words = showFull ? a.fullWords : notesArt.words;
   const mins = Math.max(1, Math.round((words || 0) / 230));
-  const vid = a.video;
+  const vidArt = offlinePaired ? null : pVid;
+  const vid = vidArt?.video || '';
   const directVid = !vid && !!a.mediaVideo && !!a.audio;
-  const heroNeeded = !vid && !a.audio && a.image && !content.includes(a.image.split('?')[0].split('/').pop());
-  const aud = !vid && a.audio && (!directVid || !!NATIVE);
+  const heroNeeded = !vid && !a.audio && !pPod && a.image && !content.includes(a.image.split('?')[0].split('/').pop());
+  const audArt = offlinePaired ? pPod : (!vid && a.audio && (!directVid || !!NATIVE) ? a : null);
+  const aud = !!audArt;
   const hm = a.home;
-  const thin = !hm && !vid && !a.audio && !showFull && a.link && (a.words || 0) < 150;
+  const thin = !hm && !vid && !aud && !showFull && a.link && (a.words || 0) < 150;
   // YouTube refuses to embed in a page with no web address (the app's bundled page: error 153): there it plays in our
   // player page (YT_WRAP), or else the picture opens the video in a browser sheet
-  const ytStart = vid && !a.done && (a.pos || 0) >= 5 ? Math.floor(a.pos) : 0;
-  const ytAuto = vid && YTW.autoplayNext === a.id;
+  const ytStart = vidArt && !vidArt.done && (vidArt.pos || 0) >= 5 ? Math.floor(vidArt.pos) : 0;
+  const ytAuto = !!(vidArt && YTW.autoplayNext === vidArt.id);
   if (ytAuto) YTW.autoplayNext = '';
   const player = directVid && !NATIVE
     ? `<div class="player"><video src="${esc(a.audio)}" controls playsinline preload="metadata"${a.image ? ` poster="${esc(a.image)}"` : ''}></video></div>`
@@ -3240,27 +3872,34 @@ function renderReader() {
     : !WEB_PAGE ? ytLink(vid)
     : `<div class="player"><iframe src="${esc(ytDirectUrl(vid, ytStart, ytAuto))}" data-ytd="${esc(vid)}" title="${esc(a.title)}" allow="${YT_ALLOW}" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>`;
   const nx = nextIn(1, a.id, true) || nextIn(1, a.id);
+  const podPairAction = audArt && !offlinePaired && !paired && !directVid
+    ? (pairedFeed(S.feedMap.get(audArt.feedId))
+      ? `<button class="btn" data-act="linkep" data-aid="${esc(audArt.id)}">${ic('link')}Link video…</button>`
+      : S.feeds.some(isYtFeed) ? `<button class="btn" data-act="pairfeed" data-fid="${esc(audArt.feedId)}">${ic('link')}Pair YouTube…</button>` : '')
+    : '';
   const epBtns = aud ? (directVid && nativeHas('video')
-    ? `<div class="ep-btns"><button class="btn primary" data-act="play"></button><button class="btn" data-act="watch">${ic('tv')}Watch</button>${APP_DL ? `<button class="btn" data-act="dl"></button>` : ''}</div>`
-    : APP_DL ? `<div class="ep-btns"><button class="btn primary" data-act="play"></button><button class="btn" data-act="dl"></button></div>`
-    : `<button class="btn primary" data-act="play"></button>`) : '';
+    ? `<div class="ep-btns"><button class="btn primary" data-act="play" data-aid="${esc(audArt.id)}"></button><button class="btn" data-act="watch">${ic('tv')}Watch</button>${APP_DL ? `<button class="btn" data-act="dl" data-aid="${esc(audArt.id)}"></button>` : ''}</div>`
+    : `<div class="ep-btns"><button class="btn primary" data-act="play" data-aid="${esc(audArt.id)}"></button>${APP_DL ? `<button class="btn" data-act="dl" data-aid="${esc(audArt.id)}"></button>` : ''}${podPairAction}</div>`) : '';
   const artLink = safeUrl(a.link), kickerLink = safeUrl(f?.siteUrl) || artLink;
+  const durVal = (audArt?.dur || pPod?.dur || vidArt?.dur || 0);
   body.innerHTML = `<article class="post">
     ${hm || !kickerLink ? `<span class="kicker">${favicon(f)} ${esc(f?.title || '')}</span>` : `<a class="kicker" href="${esc(kickerLink)}" target="_blank" rel="noopener noreferrer">${favicon(f)} ${esc(f?.title || '')}</a>`}
     <h1 tabindex="-1">${hm || !artLink ? esc(a.title) : `<a href="${esc(artLink)}" target="_blank" rel="noopener noreferrer">${esc(a.title)}</a>`}</h1>
-    <div class="byline">${a.author ? `<span>${esc(a.author)}</span>` : ''}<span title="${esc(fullDate(a.date))}">${esc(shortDate(a.date))}</span>${a.audio ? (a.dur ? `<span>${fmtDur(a.dur)}</span>` : '') : words && !vid ? `<span>${mins} min read</span>` : ''}</div>
-    ${player}${vid ? videoBar(a) : ''}${aud ? `<div class="episode">${a.image ? `<img class="ep-art" src="${esc(a.image)}" alt="" referrerpolicy="no-referrer">` : ''}<div class="ep-ctl">${epBtns}<span class="ep-time"></span><div class="ep-bar"><i></i></div></div></div>` : ''}${heroNeeded ? `<figure class="hero"><img src="${esc(a.image)}" alt="" referrerpolicy="no-referrer"></figure>` : ''}
+    <div class="byline">${a.author ? `<span>${esc(a.author)}</span>` : ''}<span title="${esc(fullDate(a.date))}">${esc(shortDate(a.date))}</span>${durVal ? `<span>${fmtDur(durVal)}</span>` : words && !vid ? `<span>${mins} min read</span>` : ''}</div>
+    ${offlinePaired ? `<div class="notice">${ic('headphones')}<span>Offline — playing the paired podcast audio.</span></div>` : ''}
+    ${player}${vid ? videoBar(vidArt, pPod) : ''}${aud ? `<div class="episode" data-aid="${esc(audArt.id)}">${audArt.image ? `<img class="ep-art" src="${esc(audArt.image)}" alt="" referrerpolicy="no-referrer">` : ''}<div class="ep-ctl">${epBtns}<span class="ep-time"></span><div class="ep-bar"><i></i></div></div></div>` : ''}${heroNeeded ? `<figure class="hero"><img src="${esc(a.image)}" alt="" referrerpolicy="no-referrer"></figure>` : ''}
     ${thin ? `<div class="notice">${ic('doc')}<span>This feed only includes a preview.</span><button class="btn" data-act="full">Load full article</button></div>` : ''}
     ${showFull ? `<div class="notice">${ic('doc')}<span>Showing text extracted from the original page.</span><button class="btn" data-act="full">Show feed version</button></div>` : ''}
-    <div class="content">${content || `<p>${esc(a.text)}</p>`}</div>
+    <div class="content">${content || `<p>${esc(notesArt.text || a.text)}</p>`}</div>
     <div class="post-foot">
       ${hm ? `<div class="homeacts">${(hm.actions || []).map((x, i) => `<button class="btn${i ? '' : ' primary'}" data-act="haction" data-i="${i}">${esc(x.label)}</button>`).join('')}${artLink ? `<button class="btn" data-act="hopen">${ic('external')} Open ${esc(hm.srcName || 'app')}</button>` : ''}</div>` : `<div class="row2">${vid ? `<button type="button" class="btn" data-act="ytopen">${ic('external')} Watch on YouTube</button>` : artLink ? `<a class="btn" href="${esc(artLink)}" target="_blank" rel="noopener noreferrer">${ic('external')} ${a.audio ? 'Episode page on' : 'Read on'} ${esc(host(artLink) || 'site')}</a>` : ''}</div>`}
       ${nx ? `<button class="next" data-act="next" data-id="${esc(nx.id)}"><small>Up next</small><b>${esc(nx.title)}</b><span>${esc(S.feedMap.get(nx.feedId)?.title || '')} · ${ago(nx.date)}</span></button>` : `<p class="hint">That's the end of this list. ✨</p>`}
     </div>
   </article>`;
-  if (aud || vid || directVid) linkTimestamps($('.content', body), a.dur);
+  if (aud || vid || directVid) linkTimestamps($('.content', body), durVal);
   if (aud) updateEpisodeUI();
   if (vid) { ytWatch(body); updateVideoUI(); wireToolbar($('.vctl', body)); }
+  doctorSync(true);
   updateReaderBar();
 }
 
@@ -3287,13 +3926,35 @@ function wireToolbar(bar) {
   });
 }
 
-function videoBar(a) {
-  const nx = ytNextItem(a.id);
-  const qn = tvQueueFrom(a.id).length;
+function videoBar(a, pod = null) {
+  const nx = ytNextItem(S.selectedId);
+  const qn = tvQueueFrom(S.selectedId).length;
   const tv = !IN_APP && location.pathname.startsWith('/local/');
   const hasApp = nativeHas('openApp');
-  const t = a.pos || 0, cont = t >= 5 && !a.done;
+  const t = a.pos || 0, d = a.dur || pod?.dur || 0, cont = t >= 5 && !a.done;
   const playLabel = a.done ? 'Play again' : cont ? 'Resume' : 'Play';
+  const f = S.feedMap.get(a.feedId), pf = pairedFeed(f);
+  const off = epOffset(a.id, a.feedId);
+  const hoOn = handoffEnabledFor(a);
+  const pairRow = pod ? `
+    <div class="vpair">
+      <button type="button" class="btn${hoOn ? ' on' : ''}" data-act="ythandoff" aria-pressed="${hoOn}">${ic('headphones')}${hoOn ? 'Pocket audio: On' : 'Pocket audio: Off'}</button>
+      ${APP_DL ? `<button type="button" class="btn" data-act="pairdl" data-aid="${esc(pod.id)}"></button>` : ''}
+      <button type="button" class="btn${YTW.showSyncBar || off ? ' on' : ''}" data-act="ytsync" title="Adjust audio offset for podcast ads/intros">${ic('sliders')}${off ? `Align ${off > 0 ? '+' : '−'}${Math.abs(off)}s` : 'Align'}</button>
+      <button type="button" class="btn" data-act="linkep" data-aid="${esc(a.id)}" title="Change linked podcast episode">${ic('link')}Episode</button>
+    </div>
+    <div class="vsync"${YTW.showSyncBar ? '' : ' hidden'}>
+      <span>Audio vs video</span>
+      <button type="button" class="btn" data-act="ytsyncadj" data-dt="-30">−30s</button>
+      <button type="button" class="btn" data-act="ytsyncadj" data-dt="-15">−15s</button>
+      <b>${off === 0 ? '0s' : `${off > 0 ? '+' : '−'}${Math.abs(off)}s`}</b>
+      <button type="button" class="btn" data-act="ytsyncadj" data-dt="15">+15s</button>
+      <button type="button" class="btn" data-act="ytsyncadj" data-dt="30">+30s</button>
+      <button type="button" class="btn" data-act="ytsyncreset">Reset</button>
+    </div>`
+    : pf ? `<div class="vpair"><button type="button" class="btn" data-act="linkep" data-aid="${esc(a.id)}">${ic('link')}Link podcast episode…</button></div>`
+    : '';
+  const pairFeedBtn = !pf && S.feeds.some(isPodFeed) ? `<button type="button" class="btn" data-act="pairfeed" data-fid="${esc(a.feedId)}">${ic('link')}Pair podcast…</button>` : '';
   return `<div class="vbar">
     <div class="vctl" role="toolbar" focusgroup="toolbar wrap" aria-label="Video controls">
       <button type="button" class="btn primary" data-act="ytplay" aria-label="${cont ? `Resume video at ${fmtTime(t)}` : a.done ? 'Play video again' : 'Play video'}">${ic('play', 'fill')}${playLabel}</button>
@@ -3301,11 +3962,13 @@ function videoBar(a) {
       <button type="button" class="btn" data-act="ytad" title="Skip ahead 1 minute" aria-label="Skip ad, ahead 1 minute">${ic('skipad')}Skip ad</button>
       <button type="button" class="btn vundo" data-act="ytundo" title="Go back to where you started skipping" aria-label="Undo skipping" hidden>Undo</button>
       ${nx ? `<button type="button" class="btn" data-act="ytnext" title="Next: ${esc(nx.title)}" aria-label="Next: ${esc(nx.title)}">${ic('next')}Next</button>` : ''}
-      <span class="vtime">${t >= 1 || a.dur ? `${fmtTime(t)}${a.dur ? ' / ' + fmtTime(a.dur) : ''}` : ''}</span>
+      <span class="vtime">${t >= 1 || d ? `${fmtTime(t)}${d ? ' / ' + fmtTime(d) : ''}` : ''}</span>
     </div>
+    ${pairRow}
     <div class="vplat">
       <button type="button" class="btn" data-act="ytopen" aria-label="${cont ? `Continue in YouTube at ${fmtTime(t)}` : 'Open in YouTube'}">${ic('external')}${cont ? `Continue in YouTube · ${fmtTime(t)}` : 'Open in YouTube'}</button>
       ${hasApp && qn > 1 ? `<button type="button" class="btn" data-act="ytqueue" aria-label="Queue ${qn} in YouTube, unread videos">${ic('list')}Queue ${qn} in YouTube</button>` : ''}
+      ${pairFeedBtn}
       ${tv ? `<button type="button" class="btn" data-act="tv">${ic('tv')}Play on TV</button>${qn > 1 ? `<span class="hint">then ${qn - 1} more unread video${qn - 1 === 1 ? '' : 's'}</span>` : ''}` : ''}
     </div>
   </div>`;
@@ -3324,10 +3987,10 @@ function updateReaderBar() {
 /* ---------- actions ---------- */
 function selectArticle(id, { fromList = false } = {}) {
   const prev = S.articles.get(S.selectedId);
-  if (prev?.video && prev.id !== id) { ytSavePos(prev, true); YTW.run = null; clearTimeout(YTW.runTimer); ytYield(false); }
+  if (prev && prev.id !== id && pairRole(prev).vid) { ytSavePos(prev, true); YTW.run = null; clearTimeout(YTW.runTimer); YTW.showSyncBar = false; ytDoctorStop(); ytYield(false); }
   const a = S.articles.get(id); if (!a) return;
   S.selectedId = id;
-  if (S.settings.markOnOpen && !a.read) { a.read = true; S.sticky.add(id); markDirty(a); scheduleNavOnly(); }
+  if (S.settings.markOnOpen && !a.read) { a.read = true; S.sticky.add(id); markDirty(a); syncPairedState(a, { read: true }); scheduleNavOnly(); }
   $$('#list .item.sel').forEach(el => el.classList.remove('sel'));
   const li = $(`#list .item[data-id="${CSS.escape(id)}"]`);
   if (li) { li.classList.add('sel'); li.classList.replace('unread', 'read'); if (!fromList) li.scrollIntoView({ block: 'nearest' }); }
@@ -3351,9 +4014,10 @@ function focusSoon(el) {
 }
 function closeReader() {
   const cur = S.articles.get(S.selectedId);
-  if (cur?.video) { ytSavePos(cur, true); ytSend('pause'); ytYield(false); }
+  if (cur && pairRole(cur).vid) { ytSavePos(cur, true); ytSend('pause'); ytDoctorStop(); ytYield(false); }
   const was = document.body.classList.contains('reading');
   document.body.classList.remove('reading'); a11yLayers(); // the list isn't inert now, so it can take the focus
+  doctorSync(true);
   // VoiceOver (and the keyboard) carry on from the article that was open
   if (was && isPhone() && S.selectedId) focusSoon($(`#list .item[data-id="${CSS.escape(S.selectedId)}"] > .inner`));
 }
@@ -3383,7 +4047,7 @@ function move(dir, unreadOnly = false) {
 }
 function toggleRead(a = S.articles.get(S.selectedId)) {
   if (!a) return;
-  a.read = !a.read; S.sticky.add(a.id); markDirty(a); updateItem(a); updateReaderBar(); renderNav();
+  a.read = !a.read; S.sticky.add(a.id); markDirty(a); syncPairedState(a, { read: a.read }); updateItem(a); updateReaderBar(); renderNav();
 }
 function toggleStar(a = S.articles.get(S.selectedId)) {
   if (!a) return;
@@ -3396,10 +4060,10 @@ const haptic = style => { if (nativeHas('haptics')) window.native.call('haptic',
 function markRead(items) {
   items = items.filter(a => !a.read);
   if (!items.length) return toast('Nothing unread here');
-  items.forEach(a => { a.read = true; markDirty(a); });
+  items.forEach(a => { a.read = true; markDirty(a); syncPairedState(a, { read: true }); });
   haptic('success');
   S.sticky.clear(); renderNav(); renderList(); updateReaderBar();
-  toast(`Marked ${items.length} as read`, 'Undo', () => { items.forEach(a => { a.read = false; markDirty(a); }); renderNav(); renderList(); updateReaderBar(); });
+  toast(`Marked ${items.length} as read`, 'Undo', () => { items.forEach(a => { a.read = false; markDirty(a); syncPairedState(a, { read: false }); }); renderNav(); renderList(); updateReaderBar(); });
 }
 const markAllRead = () => markRead(visibleArticles());
 function openOriginal(a = S.articles.get(S.selectedId)) { if (a?.home) homeOpen(a.link); else if (a?.video) ytOpenApp(a); else if (safeUrl(a?.link)) window.open(safeUrl(a.link), '_blank', 'noopener'); }
@@ -3712,6 +4376,35 @@ function renderManage() {
     <td style="width:80px;white-space:nowrap"><button class="iconbtn" data-act="mrefresh" title="Refresh this feed" aria-label="Refresh ${esc(f.title)}">${ic('refresh')}</button><button class="iconbtn" data-act="mdel" title="Unsubscribe" aria-label="Unsubscribe from ${esc(f.title)}">${ic('trash')}</button></td>
   </tr>`).join('');
   $('#manage-rows').innerHTML = rows || '<tr><td class="hint">No subscriptions yet.</td></tr>';
+  const yts = S.feeds.filter(isYtFeed), pods = S.feeds.filter(isPodFeed);
+  const seen = new Set(), activePairs = [];
+  for (const f of S.feeds) {
+    if (!f.pair || seen.has(f.id)) continue;
+    const o = S.feedMap.get(f.pair);
+    if (!o || o.pair !== f.id) continue;
+    seen.add(f.id); seen.add(o.id);
+    activePairs.push(isYtFeed(f) ? [f, o] : [o, f]);
+  }
+  const sug = suggestedPairs();
+  const canPairMore = yts.some(f => !f.pair) && pods.some(f => !f.pair);
+  const mp = $('#m-pairs');
+  mp.hidden = !activePairs.length && !sug.length && !canPairMore;
+  if (!mp.hidden) {
+    let ph = `<h3 class="mh">Paired shows</h3><p class="hint" style="margin:0 0 8px">Pair a YouTube channel with its podcast RSS feed for Pocket Handoff when you lock your phone.</p>`;
+    if (activePairs.length) {
+      ph += `<ul class="flist">` + activePairs.map(([yt, pod]) =>
+        `<li>${ic('link')}<span class="fn">${esc(yt.title)} ↔ ${esc(pod.title)}</span><div class="row2"><button type="button" class="btn" data-mpair="${esc(yt.id)}">Change…</button><button type="button" class="btn" data-munpair="${esc(yt.id)}">Unpair</button></div></li>`
+      ).join('') + `</ul>`;
+    }
+    ph += sug.slice(0, 3).map(x => `<div class="pair-banner"><span><b>${esc(x.yt.title)}</b> and <b>${esc(x.pod.title)}</b> look like the same show. Pair for Pocket Handoff?</span><div class="row2"><button type="button" class="btn primary" data-psug="${esc(x.yt.id)}" data-ppod="${esc(x.pod.id)}">Pair</button><button type="button" class="btn" data-pdismiss="${esc(x.key)}">Not now</button></div></div>`).join('');
+    if (canPairMore) {
+      const firstYt = yts.find(f => !f.pair);
+      ph += `<div class="row2" style="margin-top:10px">` + yts.filter(f => !f.pair).slice(0, 4).map(yt =>
+        `<button type="button" class="btn" data-mpair="${esc(yt.id)}">${ic('link')}Pair ${esc(yt.title)}…</button>`
+      ).join('') + (yts.filter(f => !f.pair).length > 4 && firstYt ? `<span class="hint">or pair from any video</span>` : '') + `</div>`;
+    }
+    mp.innerHTML = ph;
+  } else mp.innerHTML = '';
   renderFolders();
 }
 
@@ -3905,6 +4598,7 @@ function syncSettingsUI() {
     $('#s-about').before($('#s-account'));
   }
   $('#s-proxies').value = s.proxies.join('\n');
+  if ($('#s-doctor-row')) $('#s-doctor-row').hidden = !nativeHas('doctor');
 }
 function setSetting(k, v) {
   S.settings[k] = v; saveSettings(); applyTheme(); syncSettingsUI();
@@ -3913,6 +4607,8 @@ function setSetting(k, v) {
   if (k === 'keepDays') { prune(); render(); }
   if (k === 'refreshMins') scheduleAuto();
   if (/^dl|^offline/.test(k)) curate();
+  if (k === 'ytPlaysInline' && pairRole(S.articles.get(S.selectedId)).vid) renderReader();
+  if (k === 'pocketHandoff' || k === 'autoResumeVideo') { doctorSync(true); updateVideoUI(); }
 }
 
 /* ---------- auto refresh ---------- */
@@ -4018,22 +4714,30 @@ function bind() {
     const b = e.target.closest('[data-act]'); if (!b) return;
     if (b.dataset.act === 'full') toggleFull();
     if (b.dataset.act === 'next') selectArticle(b.dataset.id);
-    if (b.dataset.act === 'dl') dlToggle(S.selectedId);
-    if (b.dataset.act === 'play') { const start = !(S.selectedId === P.id && playing()); togglePlay(S.selectedId); if (start && isPhone()) npShow(); }
-    if (b.dataset.act === 'watch') watchVideo(S.selectedId);
+    if (b.dataset.act === 'dl') dlToggle(b.dataset.aid || S.selectedId);
+    if (b.dataset.act === 'pairdl') dlToggle(b.dataset.aid);
+    if (b.dataset.act === 'play') { const aid = b.dataset.aid || S.selectedId; const start = !(aid === P.id && playing()); togglePlay(aid); if (start && isPhone()) npShow(); }
+    if (b.dataset.act === 'watch') watchVideo(b.dataset.aid || S.selectedId);
     if (b.dataset.act === 'ytplay') ytToggle();
     if (b.dataset.act === 'ytback') ytSkip(-15);
     if (b.dataset.act === 'ytad') ytAdSkip();
     if (b.dataset.act === 'ytundo') ytAdUndo();
     if (b.dataset.act === 'ytnext') ytAdvance();
+    if (b.dataset.act === 'ythandoff') { const { a } = ytCurrent(); toggleSessionHandoff(a); }
+    if (b.dataset.act === 'ytsync') { YTW.showSyncBar = !YTW.showSyncBar; updateVideoUI(); }
+    if (b.dataset.act === 'ytsyncadj') { const { a } = ytCurrent(); if (a) { haptic('light'); setEpOffset(a.id, a.feedId, epOffset(a.id, a.feedId) + (+b.dataset.dt || 0)); } }
+    if (b.dataset.act === 'ytsyncreset') { const { a } = ytCurrent(); if (a) { haptic('light'); setEpOffset(a.id, a.feedId, 0); } }
+    if (b.dataset.act === 'pairfeed') openPairDialog(b.dataset.fid);
+    if (b.dataset.act === 'linkep') openEpLinkDialog(b.dataset.aid);
     if (b.dataset.act === 'ytopen') { e.preventDefault(); ytOpenApp(); }
     if (b.dataset.act === 'ytqueue') ytOpenApp(S.articles.get(S.selectedId), { queue: true });
     if (b.dataset.act === 'tv') playOnTv(tvQueueFrom(S.selectedId));
     if (b.dataset.act === 'seek') {
       const cur = S.articles.get(S.selectedId);
-      if (cur?.video) ytSeek(+b.dataset.t, true);
+      const { vid, pod } = pairRole(cur);
+      if (vid && $('#rbody .post > .player iframe[data-ytw], #rbody .post > .player iframe[data-ytd]')) ytSeek(+b.dataset.t, true);
       else if (cur?.mediaVideo && !NATIVE) { const v = $('#rbody .player video'); if (v) { v.currentTime = +b.dataset.t; v.play().catch(() => {}); } }
-      else playEpisode(S.selectedId, { at: +b.dataset.t });
+      else playEpisode((pod || cur)?.id, { at: +b.dataset.t });
     }
     if (b.dataset.act === 'hopen') openOriginal();
     if (b.dataset.act === 'haction') homeAction(S.articles.get(S.selectedId), +b.dataset.i);
@@ -4149,6 +4853,55 @@ function bind() {
     const v = i.value.trim() || (k === 'title' ? host(f.url) : '');
     if ((f[k] || '') === v) return;
     f[k] = v; saveFeeds(); renderNav(); renderList(); renderFolders();
+  };
+  $('#m-pairs').addEventListener('click', e => {
+    const p = e.target.closest('[data-psug]');
+    if (p) { pairFeeds(p.dataset.psug, p.dataset.ppod); renderManage(); return; }
+    const d = e.target.closest('[data-pdismiss]');
+    if (d) { dismissPairSuggestion(d.dataset.pdismiss); renderManage(); return; }
+    const mp = e.target.closest('[data-mpair]');
+    if (mp) { openPairDialog(mp.dataset.mpair); return; }
+    const mu = e.target.closest('[data-munpair]');
+    if (mu) { unpairFeed(mu.dataset.munpair); renderManage(); }
+  });
+  $('#pair-list').addEventListener('click', e => {
+    const b = e.target.closest('[data-pick]'); if (!b || !PAIR.modal) return;
+    const m = PAIR.modal;
+    $('#dlg-pair').close();
+    if (m.mode === 'feed') { pairFeeds(m.feedId, b.dataset.pick); if ($('#dlg-manage').open) renderManage(); }
+    else if (m.mode === 'ep') {
+      if (m.isVid) setManualEpPair(m.articleId, b.dataset.pick);
+      else setManualEpPair(b.dataset.pick, m.articleId);
+      toast('Episode linked');
+    }
+  });
+  $('#pair-clear').onclick = () => {
+    const m = PAIR.modal; if (!m) return;
+    $('#dlg-pair').close();
+    if (m.mode === 'feed') { unpairFeed(m.feedId); if ($('#dlg-manage').open) renderManage(); }
+    else if (m.mode === 'ep') {
+      const a = S.articles.get(m.articleId), partner = pairedArticle(a);
+      const vidId = m.isVid ? m.articleId : partner?.id;
+      if (vidId) setManualEpPair(vidId, '');
+      toast('Episode unlinked');
+    }
+  };
+  $('#pair-add').onclick = () => { $('#dlg-pair').close(); openAdd(); };
+  $('#s-doctor').onclick = () => openDoctorDialog();
+  $('#doc-refresh').onclick = () => refreshDoctorDialog();
+  $('#doc-clear').onclick = async () => {
+    if (!nativeHas('doctor')) return;
+    await window.native.call('doctor.clear').catch(() => {});
+    refreshDoctorDialog();
+  };
+  $('#doc-copy').onclick = async () => {
+    if (!lastDoctorSnap) await refreshDoctorDialog();
+    if (!lastDoctorSnap) return;
+    const c = lastDoctorSnap.checkpoint || {};
+    const head = `FeedMe Stream Doctor | engine=${c.engine} intent=${c.intent} net=${c.net} route=${c.route} handoff=${c.handoffActive ? 'active' : c.handoffEnabled ? 'armed' : 'off'} recoveries=${c.recoveries || 0}`;
+    const lines = [head, ...(lastDoctorSnap.events || []).map(e => `${e.time} [${e.tag}] ${e.detail}`)];
+    try { await navigator.clipboard.writeText(lines.join('\n')); toast('Flight log copied'); }
+    catch { toast('Could not copy log'); }
   };
   $('#manage-rows').addEventListener('change', e => manageEdit(e.target));
   // Return saves and keeps the place (the focus stays in the field; on touch the keyboard goes). After this key's
@@ -4392,7 +5145,7 @@ function onKey(e) {
     case 'm': return go(() => toggleRead());
     case 's': case 'f': return go(() => toggleStar());
     case 't': return go(() => toggleFull());
-    case 'p': return go(() => { const cur = S.articles.get(S.selectedId); if (cur?.video && !playing()) ytToggle(); else togglePlay(cur?.audio ? S.selectedId : P.id); });
+    case 'p': return go(() => { const cur = S.articles.get(S.selectedId), { vid } = pairRole(cur); if (vid && !playing() && $('#rbody .post > .player iframe[data-ytw], #rbody .post > .player iframe[data-ytd]')) ytToggle(); else togglePlay(cur?.audio ? S.selectedId : P.id); });
     case 'r': return go(() => refreshAll());
     case 'u': return go(() => setFilter(S.settings.filter === 'unread' ? 'all' : 'unread'));
     case 'g': return go(() => {
@@ -4737,21 +5490,24 @@ async function homeAction(a, i) {
 }
 
 // --- what follows the person ---
-const syncSig = f => JSON.stringify([f.url, f.title, f.folder || '', f.siteUrl || '']);
-const pubFeed = f => ({ id: f.id, url: f.url, title: f.title, folder: f.folder || '', siteUrl: f.siteUrl || '', at: f.at || 0, fat: folderAt(f) });
-// when a feed's folder last changed (a feed saved by an older version has only at)
+const syncSig = f => JSON.stringify([f.url, f.title, f.folder || '', f.siteUrl || '', f.pair || '']);
+const pubFeed = f => ({ id: f.id, url: f.url, title: f.title, folder: f.folder || '', siteUrl: f.siteUrl || '', ...(f.pair ? { pair: f.pair } : {}), at: f.at || 0, fat: folderAt(f), pat: pairAt(f) });
+// when a feed's folder or pair last changed (a feed saved by an older version has only at)
 const folderAt = f => f.fat ?? f.at ?? 0;
-// Called by saveFeeds: dates whatever changed in a feed's name, folder or address, and removals.
+const pairAt = f => f.pat ?? f.at ?? 0;
+// Called by saveFeeds: dates whatever changed in a feed's name, folder, pair or address, and removals.
 function trackFeeds() {
   const prev = AC.sig; AC.sig = new Map(S.feeds.map(f => [f.id, syncSig(f)]));
   if (!prev || AC.applying) return;
   const gone = lsGet('feedme.gone', {}), now = Date.now(); let changed = false;
   for (const f of S.feeds) {
     const was = prev.get(f.id);
-    if (was === AC.sig.get(f.id)) { f.fat ??= f.at || 0; continue; }
-    const old = f.at; // a feed saved before folder times: its folder dates from its last change
+    if (was === AC.sig.get(f.id)) { f.fat ??= f.at || 0; f.pat ??= f.at || 0; continue; }
+    const old = f.at; // a feed saved before folder/pair times: dates from its last change
+    const prevArr = was ? JSON.parse(was) : null;
     f.at = now; delete gone[f.id]; changed = true;
-    if (!was || JSON.parse(was)[2] !== (f.folder || '')) f.fat = now; else f.fat ??= old || 0;
+    if (!prevArr || prevArr[2] !== (f.folder || '')) f.fat = now; else f.fat ??= old || 0;
+    if (!prevArr || (prevArr[4] || '') !== (f.pair || '')) f.pat = now; else f.pat ??= old || 0;
   }
   for (const id of prev.keys()) if (!AC.sig.has(id)) { gone[id] = now; changed = true; }
   if (changed) { lsSet('feedme.gone', gone); syncSoon(); }
@@ -4779,8 +5535,12 @@ function mergeSync(r) {
   for (const id of new Set([...lf.keys(), ...rf.keys(), ...Object.keys(lg), ...Object.keys(rg)])) {
     const l = lf.get(id), r2 = rf.get(id), g = Math.max(lg[id] || 0, rg[id] || 0);
     let f = newer(l, r2);
-    // the folder from whichever side moved it last
-    if (l && r2) { const o = f === l ? r2 : l; if (folderAt(o) > folderAt(f)) f = { ...f, folder: o.folder || '', fat: folderAt(o) }; }
+    // the folder and pair from whichever side moved/changed them last
+    if (l && r2) {
+      const o = f === l ? r2 : l;
+      if (folderAt(o) > folderAt(f)) f = { ...f, folder: o.folder || '', fat: folderAt(o) };
+      if (pairAt(o) > pairAt(f)) f = { ...f, pair: o.pair || '', pat: pairAt(o) };
+    }
     if (f && (f.at || 0) >= g) feeds.push(f);
     else if (g && now - g < 180 * 864e5) gone[id] = g;
   }
@@ -4802,8 +5562,9 @@ function applySync(v) {
       const furl = safeUrl(w.url), fsite = safeUrl(w.siteUrl || '');
       if (!furl) continue;
       const f = S.feedMap.get(w.id);
-      if (f) Object.assign(f, { url: furl, title: w.title, folder: w.folder || '', siteUrl: fsite, at: w.at || 0, fat: folderAt(w) });
-      else { const nf = { id: w.id, url: furl, title: w.title, folder: w.folder || '', siteUrl: fsite, at: w.at || 0, fat: folderAt(w), error: '' }; S.feeds.push(nf); added.push(nf); }
+      const pair = typeof w.pair === 'string' && want.has(w.pair) ? w.pair : '';
+      if (f) Object.assign(f, { url: furl, title: w.title, folder: w.folder || '', siteUrl: fsite, pair, at: w.at || 0, fat: folderAt(w), pat: pairAt(w) });
+      else { const nf = { id: w.id, url: furl, title: w.title, folder: w.folder || '', siteUrl: fsite, pair, at: w.at || 0, fat: folderAt(w), pat: pairAt(w), error: '' }; S.feeds.push(nf); added.push(nf); }
     }
     saveFeeds();
   } finally { AC.applying = false; }

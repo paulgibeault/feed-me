@@ -36,7 +36,7 @@ p{position:fixed;inset:0;margin:auto;height:1.5em;text-align:center}
 
   // only these parameters reach YouTube, and only as small numbers
   const p = new URLSearchParams({ rel: '0', playsinline: '1', enablejsapi: '1', origin: location.origin });
-  for (const [k, max] of [['start', 1e6], ['end', 1e6], ['autoplay', 1], ['mute', 1]]) {
+  for (const [k, max] of [['start', 1e6], ['end', 1e6], ['autoplay', 1], ['mute', 1], ['playsinline', 1]]) {
     const n = q.get(k);
     if (n != null && /^\d{1,7}$/.test(n) && +n <= max) p.set(k, n);
   }

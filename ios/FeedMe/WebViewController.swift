@@ -10,6 +10,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
     private weak var videoController: AVPlayerViewController?
     private var pipController: AVPlayerViewController? // retained only while Picture in Picture is active
     private var pipActive = false
+    private var wasBackgrounded = false
     private let home: URL = {
         #if DEBUG
         // a launch argument (-FeedMeURL http://mac.local:8080/index.html) points a development build at a served copy
@@ -60,12 +61,15 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         setUpErrorView()
 
         AudioEngine.shared.onEvent = { [weak self] type, state in self?.emit("audio", ["type": type].merging(state) { a, _ in a }) }
+        StreamDoctor.shared.onEvent = { [weak self] state in self?.emit("doctor", state) }
         Downloads.shared.onEvent = { [weak self] state in self?.emit("download", state) }
         IntentInbox.shared.deliver = { [weak self] x in self?.emit("intent", x) } // Siri, Shortcuts, links (Shortcuts.swift)
         _ = NetState.shared // start watching the network now, so the first answer isn't a guess
+        _ = StreamDoctor.shared // start audio session / route / network guardians before any playback begins
         let nc = NotificationCenter.default
         nc.addObserver(self, selector: #selector(appBackground), name: UIApplication.didEnterBackgroundNotification, object: nil)
         nc.addObserver(self, selector: #selector(appForeground), name: UIApplication.willEnterForegroundNotification, object: nil)
+        nc.addObserver(self, selector: #selector(appDidBecomeActive), name: UIApplication.didBecomeActiveNotification, object: nil)
     }
 
     deinit {
@@ -73,16 +77,33 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
     }
 
     /// Locking or leaving the app: detach the video surface (unless PiP is active) so AVPlayer keeps playing audio
-    /// natively in the background, and let the page save any inline YouTube position before WebKit suspends.
+    /// natively in the background, and let StreamDoctor run synchronous Pocket Handoff when a paired YouTube video
+    /// is playing (unless the web video is entering fullscreen/PiP).
     @objc private func appBackground() {
+        wasBackgrounded = true
         if let vc = videoController, !pipActive { vc.player = nil }
-        if hasPage { emit("app", ["state": "background"]) }
+        let webPiP: Bool
+        if #available(iOS 16.0, *) {
+            webPiP = pipActive || webView.fullscreenState == .inFullscreen || webView.fullscreenState == .enteringFullscreen
+        } else {
+            webPiP = pipActive
+        }
+        let payload = StreamDoctor.shared.handleAppBackground(webInFullscreenOrPiP: webPiP)
+        if hasPage { emit("app", payload) }
     }
 
-    /// Returning from the lock screen: reattach the video surface at the exact current second with no reload.
+    /// Returning from the lock screen: reattach any native video surface at the exact current second with no reload.
     @objc private func appForeground() {
         if let vc = videoController, vc.player == nil { vc.player = AudioEngine.shared.avPlayer }
-        if hasPage { emit("app", ["state": "foreground"]) }
+    }
+
+    /// Fully active again (WebKit unsuspended): complete any Pocket Handoff back to YouTube if the user returned
+    /// to the paired video screen and didn't pause from AirPods while locked.
+    @objc private func appDidBecomeActive() {
+        guard wasBackgrounded || StreamDoctor.shared.checkpoint.handoffActive else { return }
+        wasBackgrounded = false
+        let payload = StreamDoctor.shared.handleAppForeground()
+        if hasPage { emit("app", payload) }
     }
 
     override func viewDidLoad() {
@@ -176,7 +197,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
     static func bridgeScript() -> String {
         let url = Bundle.main.url(forResource: "bridge", withExtension: "js")!
         var info: [String: Any] = [
-            "caps": ["audio", "video", "openApp", "fetch", "download", "net", "images", "auth", "icons", "share", "haptics", "announce", "theme"],
+            "caps": ["audio", "video", "doctor", "openApp", "fetch", "download", "net", "images", "auth", "icons", "share", "haptics", "announce", "theme"],
             "ha": HAAuth.shared.haURL ?? NSNull(), // Home Assistant's address, null until it's connected (Auth.swift)
             "bridge": 1,
             "app": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "",
@@ -228,6 +249,17 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
             if let vc = videoController { vc.player = nil; vc.dismiss(animated: true) }
             audio.unload(); replyHandler(true, nil)
         case "audio.state": replyHandler(audio.state(), nil)
+        case "doctor.sync":
+            StreamDoctor.shared.syncFromPage(args)
+            replyHandler(true, nil)
+        case "doctor.log":
+            replyHandler(StreamDoctor.shared.snapshot(), nil)
+        case "doctor.clear":
+            StreamDoctor.shared.clearLog()
+            replyHandler(true, nil)
+        case "doctor.note":
+            StreamDoctor.shared.record(args["tag"] as? String ?? "web", args["detail"] as? String ?? "")
+            replyHandler(true, nil)
         case "openApp": // Universal Link handoff to a native app (e.g. YouTube), falling back to a Safari sheet
             guard let s = args["url"] as? String, let u = URL(string: s), u.isWebURL else {
                 return replyHandler(nil, "Bad URL")
@@ -470,6 +502,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        StreamDoctor.shared.record("web", "content-process-terminated")
         hasPage = false // nothing on screen now
         IntentInbox.shared.pageGone() // hold intents until the new page is ready
         load()

@@ -18,7 +18,8 @@ else (Safari, the Home Screen web app, desktop) `NATIVE` is null and nothing cha
 | `FeedMe/WebViewController.swift` | The web view, the bridge, which links stay in the app (only Feed Me) and which open in a Safari sheet |
 | `FeedMe/AppScheme.swift` | Serves the bundled page from `FeedMe.app/web/` as `feedme-app://app/` |
 | `FeedMe/Migration.swift` | First launch: copies the data the HA-loaded app kept (below) |
-| `FeedMe/AudioEngine.swift` | AVPlayer, lock screen info, remote commands (AirPods toggle, ±15/30 s, scrubbing), saved positions |
+| `FeedMe/AudioEngine.swift` | AVPlayer, lock screen info, remote commands (AirPods toggle, ±15/30 s, scrubbing), saved positions, Pocket Handoff crossfades |
+| `FeedMe/StreamDoctor.swift` | Local playback checkpoint, audio session/route/network guardians, stall recovery watchdog, synchronous Pocket Handoff, on-device Flight Recorder |
 | `FeedMe/NativeFetch.swift` | Feeds and pages fetched by the app (no proxy, works away from home) |
 | `FeedMe/Downloads.swift` | Background episode downloads, played from the file |
 | `FeedMe/HTTPS.swift` | https only: upgrades `http://` addresses, explains sites that have no https |
@@ -144,6 +145,8 @@ stored addresses; one added in the app by an `http://` address is stored as http
 | `audio.meta {title, artist, art}` | Lock screen title, show, artwork |
 | `audio.state` | Current state |
 | `audio.sleep {secs}` | Sleep timer (0 cancels); runs while the page is frozen |
+| `doctor.sync {…}` | Keep the native Local Playback Checkpoint refreshed (YouTube state, paired podcast episode, alignment offset, handoff flags; cap `doctor`) |
+| `doctor.log` / `doctor.clear` / `doctor.note {tag, detail}` | Local-only Flight Recorder ring buffer for audio route, interruption, network handoff, recovery, and Pocket Handoff diagnostics |
 | `openApp {url}` | Open a link via iOS Universal Links (e.g. YouTube at the current timestamp), falling back to a Safari sheet if no app handles it (cap `openApp`) |
 | `icon.save {url}` | Fetch a site's icon, keep it as a PNG of at most 128 px → its `feedme-img://` address (cap `icons`) |
 | `share {url, title}` | The system share sheet for a link (cap `share`) |
@@ -172,8 +175,9 @@ today, all; unread and all set the Unread only switch as a tap would, and it sta
 has its title, show, url, art, position and duration, which the page uses if it no longer has the article).
 
 The app answers with `native.on('audio', s => …)` events (`s.type` is an `<audio>` event name:
-loadedmetadata, timeupdate, play, pause, ended, error; `s` carries `url, t, d, paused, rate, video`) and
-`native.on('app', s => …)` lifecycle events (`{state: 'background' | 'foreground'}`).
+loadedmetadata, timeupdate, play, pause, ended, error; `s` carries `url, t, d, paused, rate, video`),
+`native.on('doctor', s => …)` stream-health status events, and
+`native.on('app', s => …)` lifecycle events (`{state: 'background' | 'foreground', pip?, handoff?, …}`).
 Only the Feed Me page itself (`feedme-app://app`, or the `-FeedMeURL` copy in a development build; main frame) can
 use the bridge.
 
@@ -187,9 +191,14 @@ with a parent whose origin is `feedme-app://app` and only with YouTube's origins
 bar below the video (Play/Resume/Pause with saved position, Back 15 s, Skip ad +1 min with Undo, Next, clickable
 description timestamps) and a quiet platform handoff row (**Continue in YouTube** at the current timestamp, plus
 **Queue N in YouTube** for unread walk queues via iOS Universal Links, falling back to a Safari sheet if the YouTube
-app isn't installed). While an inline YouTube video plays, `audio.yield` pauses any podcast and yields
-`MPRemoteCommandCenter` so AirPods don't accidentally resume a paused podcast; on background/lock the page saves the
-timestamp and pauses cleanly. Direct RSS video enclosures (`video/mp4`, `.m4v`, `.mov`, HLS) play natively through
+app isn't installed). YouTube playback can be set to **Inline** (`playsinline=1`) or **Fullscreen (PiP)** (`playsinline=0`).
+While a YouTube video plays, `audio.yield` prepares `.playback` audio, pauses any podcast, and yields
+`MPRemoteCommandCenter` so AirPods don't accidentally resume a paused podcast (remote commands stay disabled whenever no
+native episode is loaded, and PiP transitions are never force-paused). When a YouTube channel is paired with its podcast
+RSS feed, **Pocket Handoff** (`StreamDoctor.swift`) pre-warms the matching episode and synchronously crossfades to native
+`AVPlayer` audio on screen lock or app switch (so AirPods pause/resume works reliably while locked), then fast-resumes
+YouTube on unlock when returning to the episode—respecting any AirPods pause while locked and supporting per-episode
+ad/intro offset alignment. Direct RSS video enclosures (`video/mp4`, `.m4v`, `.mov`, HLS) play natively through
 `AudioEngine`'s shared `AVPlayer` and Apple's `AVPlayerViewController` (`audio.video`), detaching the video surface on
 lock so audio continues seamlessly and reattaching immediately on unlock. If the YouTube player page doesn't answer
 (offline, not published) or YouTube reports an error, the picture link takes its place. A Debug build can use another
