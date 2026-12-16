@@ -191,16 +191,20 @@ final class AudioEngine: NSObject {
         updateNowPlaying()
     }
 
-    /// Yields remote commands and Now Playing while an inline web video (YouTube) is playing, so an AirPods tap
-    /// doesn't unexpectedly resume a paused podcast underneath it. Also prepares `.playback` audio session up front
-    /// so PiP/lock transitions don't force an audio session category switch.
+    /// Yields remote commands and Now Playing while a web video (YouTube) is playing, so an AirPods tap
+    /// doesn't unexpectedly resume a paused podcast underneath it. Does not activate the app process's own
+    /// AVAudioSession (WebKit's GPU process manages its own session; activating ours collides with it).
     func setWebVideoActive(_ active: Bool) {
         if active {
+            // Never let a late YouTube state message pause or yield while Pocket Handoff owns background audio.
+            if StreamDoctor.shared.checkpoint.handoffActive || UIApplication.shared.applicationState == .background {
+                StreamDoctor.shared.record("native", "ignored-web-yield (bg/handoffActive)")
+                return
+            }
             if !isPaused { pause(userInitiated: false) }
             webVideoActive = true
             syncRemoteCommands()
             MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
-            ensureSession(video: true)
         } else if webVideoActive {
             webVideoActive = false
             syncRemoteCommands()
@@ -220,6 +224,10 @@ final class AudioEngine: NSObject {
         let source = Downloads.shared.localFile(for: key) ?? u
         let item = makeItem(source)
         standby = Standby(key: key, url: u, upgraded: u != original, item: item, rate: r > 0 ? r : 1.0, title: t, artist: a, art: art)
+        // Warm remote HTTP connection + duration/tracks metadata ahead of lock without activating AVAudioSession.
+        if !source.isFileURL, let asset = item.asset as? AVURLAsset {
+            Task { _ = try? await asset.load(.isPlayable, .duration, .tracks) }
+        }
     }
 
     func clearStandby() {
@@ -272,9 +280,11 @@ final class AudioEngine: NSObject {
                 player.defaultRate = useRate
                 player.volume = fadeIn > 0 ? 0.0 : 1.0
                 let token = fadeToken
-                player.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
+                let tol = CMTime(seconds: 1, preferredTimescale: 600)
+                player.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: tol, toleranceAfter: tol) { [weak self] _ in
                     Task { @MainActor in
                         guard let self, !self.webVideoActive, self.fadeToken == token else { return }
+                        StreamDoctor.shared.record("native", "handoff-seek-done t=\(Int(self.position))s")
                         self.player.playImmediately(atRate: self.rate)
                         if fadeIn > 0 { self.rampVolume(from: 0.0, to: 1.0, duration: fadeIn) }
                         self.updateNowPlaying()
@@ -489,12 +499,15 @@ final class AudioEngine: NSObject {
             let fade = pendingFadeIn
             resumeAfterReady = false
             pendingFadeIn = 0
+            StreamDoctor.shared.record("native", "ready startAt=\(Int(startAt))s resume=\(shouldResume) local=\(isPlayingLocalFile)")
             if startAt > 1 {
                 let token = fadeToken
-                player.seek(to: CMTime(seconds: startAt, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
+                let tol = shouldResume ? CMTime(seconds: 1, preferredTimescale: 600) : .zero
+                player.seek(to: CMTime(seconds: startAt, preferredTimescale: 600), toleranceBefore: tol, toleranceAfter: tol) { [weak self] _ in
                     Task { @MainActor in
                         guard let self else { return }
                         if shouldResume && !self.webVideoActive && self.fadeToken == token {
+                            StreamDoctor.shared.record("native", "seek-done t=\(Int(self.position))s fade=\(fade > 0)")
                             self.player.playImmediately(atRate: self.rate)
                             if fade > 0 { self.rampVolume(from: 0.0, to: 1.0, duration: fade) } else { self.player.volume = 1.0 }
                         }

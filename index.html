@@ -1647,7 +1647,7 @@ function ytWrapHtml(h) {
 const YTW = {
   frames: new Map(), run: null, runTimer: 0, autoplayNext: '', yielded: false,
   lastDocSync: 0, doctorTimer: 0, lastProgT: -1, lastProgAt: 0, stallTries: 0,
-  sessionHandoffOff: new Set(), showSyncBar: false, handoffReturn: null, handoffVerifyTimer: 0, lastAppSeq: 0,
+  sessionHandoffOff: new Set(), showSyncBar: false, handoffReturn: null, handoffVerifyTimer: 0, lastAppSeq: 0, bgHandoff: false,
 }; // player frame window → { el, state, t, d, error, lastSave, endedNotified }
 
 /* ---------- feed & episode pairing (YouTube ↔ Podcast) ---------- */
@@ -2260,6 +2260,12 @@ function ytHandleState(f, state, t, d) {
   const prev = f.state;
   if (Number.isFinite(t)) f.t = t;
   if (Number.isFinite(d) && d > 0) f.d = d;
+  // While Pocket Handoff owns background audio, never let a late YouTube playing/buffering event reclaim audio.
+  if (YTW.bgHandoff && (state === 1 || state === 3)) {
+    f.state = 2;
+    ytSend('pause');
+    return;
+  }
   if (state === 1 && prev !== 1) {
     if (P.el && !P.el.paused) P.el.pause(); // one thing playing at a time
     ytYield(true);
@@ -2642,14 +2648,14 @@ function playerInit() {
       updateMini(); updateEpisodeUI();
     };
     if (s.state === 'background') {
-      // If WebKit froze before this ran and only delivered it after returning to foreground, never run stale background mutations.
-      if (!document.hidden) return;
       const { vid } = pairRole(S.articles.get(S.selectedId));
       if (vid) {
         const { f } = ytCurrent();
         if (s.handoff === 'to-audio') {
+          YTW.bgHandoff = true;
           ytSavePos(vid, true);
           ytSend('pause');
+          setTimeout(() => { if (YTW.bgHandoff) ytSend('pause'); }, 150);
           ytDoctorStop();
           if (f) f.state = 2;
           updateVideoUI();
@@ -2662,6 +2668,7 @@ function playerInit() {
         }
       }
     } else if (s.state === 'foreground') {
+      YTW.bgHandoff = false;
       const pod = s.audioId ? S.articles.get(s.audioId) : null;
       const vid = s.ytArticleId ? S.articles.get(s.ytArticleId) : pairRole(S.articles.get(S.selectedId)).vid;
       if (pod && Number.isFinite(s.audioT) && s.audioT > 0) {
@@ -3565,7 +3572,7 @@ function ytClearActive(save = true) {
   }
   YTW.run = null; clearTimeout(YTW.runTimer);
   clearTimeout(YTW.handoffVerifyTimer); YTW.handoffVerifyTimer = 0;
-  YTW.handoffReturn = null;
+  YTW.handoffReturn = null; YTW.bgHandoff = false;
   ytDoctorStop(); ytYield(false);
 }
 function setView(v) {

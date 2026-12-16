@@ -75,7 +75,9 @@ final class StreamDoctor: NSObject {
         if let d = UserDefaults.standard.data(forKey: Self.checkpointKey),
            let c = try? JSONDecoder().decode(Checkpoint.self, from: d) {
             var loaded = c
-            // Never carry stale in-flight handoff state across a fresh app launch.
+            // Never carry active playback or in-flight handoff state across a fresh app launch.
+            loaded.engine = "none"
+            loaded.intent = "paused"
             loaded.handoffActive = false
             loaded.ytPlaying = false
             checkpoint = loaded
@@ -199,6 +201,12 @@ final class StreamDoctor: NSObject {
         if let on = args["readerOnPaired"] as? Bool { checkpoint.readerOnPaired = on }
 
         if ytPlaying {
+            // Never let a late/rogue YouTube state=1 message while backgrounded or in Pocket Handoff kill the podcast!
+            if checkpoint.handoffActive || UIApplication.shared.applicationState == .background {
+                checkpoint.ytPlaying = false
+                record("yt", "ignored-bg-playing v=\(checkpoint.ytVideoId ?? "-") t=\(Int(checkpoint.ytTime))s handoffActive=\(checkpoint.handoffActive)")
+                return
+            }
             checkpoint.engine = "yt"
             checkpoint.intent = "playing"
             checkpoint.handoffActive = false
@@ -449,8 +457,12 @@ final class StreamDoctor: NSObject {
               let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }
         switch type {
         case .began:
-            interrupted = true
-            stopWatchdog()
+            // Only mark interrupted when native AVPlayer owns audio (WKWebView's GPU process has its own AVAudioSession
+            // and fires .began in the app process when YouTube starts playing).
+            if checkpoint.engine == "native" {
+                interrupted = true
+                stopWatchdog()
+            }
             record("interrupt", "began engine=\(checkpoint.engine) intent=\(checkpoint.intent)")
         case .ended:
             interrupted = false
@@ -522,6 +534,7 @@ final class StreamDoctor: NSObject {
         checkpoint.lastNetKind = kind
         record("net", "\(prev) -> \(kind) online=\(online)")
         guard online, !interrupted, checkpoint.engine == "native", checkpoint.intent == "playing",
+              AudioEngine.shared.currentKey != nil,
               !AudioEngine.shared.isPlayingLocalFile else { return }
         // A fresh network path (e.g. tunnel → 5G or Wi-Fi → 5G) resets prior stall exhaustion.
         stallAttempts = 0
@@ -564,7 +577,8 @@ final class StreamDoctor: NSObject {
     }
 
     private func watchdogTick() {
-        guard checkpoint.engine == "native", checkpoint.intent == "playing", !interrupted else {
+        guard checkpoint.engine == "native", checkpoint.intent == "playing", !interrupted,
+              AudioEngine.shared.currentKey != nil else {
             stopWatchdog()
             return
         }
