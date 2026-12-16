@@ -67,6 +67,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         _ = NetState.shared // start watching the network now, so the first answer isn't a guess
         _ = StreamDoctor.shared // start audio session / route / network guardians before any playback begins
         let nc = NotificationCenter.default
+        nc.addObserver(self, selector: #selector(appWillResignActive), name: UIApplication.willResignActiveNotification, object: nil)
         nc.addObserver(self, selector: #selector(appBackground), name: UIApplication.didEnterBackgroundNotification, object: nil)
         nc.addObserver(self, selector: #selector(appForeground), name: UIApplication.willEnterForegroundNotification, object: nil)
         nc.addObserver(self, selector: #selector(appDidBecomeActive), name: UIApplication.didBecomeActiveNotification, object: nil)
@@ -76,19 +77,28 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         NotificationCenter.default.removeObserver(self)
     }
 
+    private var webViewInFullscreenOrPiP: Bool {
+        if #available(iOS 16.0, *) {
+            return pipActive || webView.fullscreenState == .inFullscreen || webView.fullscreenState == .enteringFullscreen
+        }
+        return pipActive
+    }
+
+    /// Beginning lock/app-switch transition while STILL foreground-eligible: claim `.playback` AVAudioSession and
+    /// prepare the paired podcast item so `didEnterBackground` never hits `AVAudioSessionErrorCodeCannotStartPlaying`.
+    @objc private func appWillResignActive() {
+        if let payload = StreamDoctor.shared.handleAppWillResignActive(webInFullscreenOrPiP: webViewInFullscreenOrPiP), hasPage {
+            emit("app", payload)
+        }
+    }
+
     /// Locking or leaving the app: detach the video surface (unless PiP is active) so AVPlayer keeps playing audio
     /// natively in the background, and let StreamDoctor run synchronous Pocket Handoff when a paired YouTube video
     /// is playing (unless the web video is entering fullscreen/PiP).
     @objc private func appBackground() {
         wasBackgrounded = true
         if let vc = videoController, !pipActive { vc.player = nil }
-        let webPiP: Bool
-        if #available(iOS 16.0, *) {
-            webPiP = pipActive || webView.fullscreenState == .inFullscreen || webView.fullscreenState == .enteringFullscreen
-        } else {
-            webPiP = pipActive
-        }
-        let payload = StreamDoctor.shared.handleAppBackground(webInFullscreenOrPiP: webPiP)
+        let payload = StreamDoctor.shared.handleAppBackground(webInFullscreenOrPiP: webViewInFullscreenOrPiP)
         if hasPage { emit("app", payload) }
     }
 
@@ -100,7 +110,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
     /// Fully active again (WebKit unsuspended): complete any Pocket Handoff back to YouTube if the user returned
     /// to the paired video screen and didn't pause from AirPods while locked.
     @objc private func appDidBecomeActive() {
-        guard wasBackgrounded || StreamDoctor.shared.checkpoint.handoffActive else { return }
+        guard wasBackgrounded || StreamDoctor.shared.checkpoint.handoffActive || StreamDoctor.shared.handoffPrepared else { return }
         wasBackgrounded = false
         let payload = StreamDoctor.shared.handleAppForeground(canResumeWeb: hasPage)
         if hasPage { emit("app", payload) }

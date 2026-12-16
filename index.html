@@ -2647,7 +2647,18 @@ function playerInit() {
       }
       updateMini(); updateEpisodeUI();
     };
-    if (s.state === 'background') {
+    if (s.state === 'resign' && s.handoff === 'prepare') {
+      const { vid } = pairRole(S.articles.get(S.selectedId));
+      if (vid) {
+        const { f } = ytCurrent();
+        YTW.bgHandoff = true;
+        ytSavePos(vid, true);
+        ytSend('pause');
+        ytDoctorStop();
+        if (f) f.state = 2;
+        updateVideoUI();
+      }
+    } else if (s.state === 'background') {
       const { vid } = pairRole(S.articles.get(S.selectedId));
       if (vid) {
         const { f } = ytCurrent();
@@ -4967,7 +4978,7 @@ function bind() {
     refreshDoctorDialog();
   };
   $('#doc-copy').onclick = async () => {
-    if (!lastDoctorSnap) await refreshDoctorDialog();
+    await refreshDoctorDialog();
     if (!lastDoctorSnap) return;
     const c = lastDoctorSnap.checkpoint || {};
     const head = `FeedMe Stream Doctor | engine=${c.engine} intent=${c.intent} net=${c.net} route=${c.route} handoff=${c.handoffActive ? 'active' : c.handoffEnabled ? 'armed' : 'off'} recoveries=${c.recoveries || 0}`;

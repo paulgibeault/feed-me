@@ -234,9 +234,56 @@ final class AudioEngine: NSObject {
         standby = nil
     }
 
+    /// Called from `willResignActiveNotification` while still foreground-eligible: promotes the standby podcast item
+    /// into `AVPlayer` (paused at `volume = 0`, seeking to `at`) and claims `.playback` `AVAudioSession` before iOS
+    /// transitions the app to background (preventing `AVAudioSessionErrorCodeCannotStartPlaying`).
+    func prepareHandoff(url original: URL, key: String, at: Double, rate r: Float, title t: String, artist a: String, art: String?) {
+        cancelFade(restoreVolume: false)
+        let target = max(0, at)
+        let u = original.upgradedToHTTPS
+        let useRate: Float = r > 0 ? r : rate
+        rate = useRate
+        isVideo = false
+        atEnd = false
+        if key != currentKey || player.currentItem == nil || player.currentItem?.status == .failed {
+            if currentKey != nil { save(force: true) }
+            pinned = nil
+            gen = Self.nativeGen
+            own = true
+            startAt = target
+            url = u
+            upgraded = u != original
+            currentKey = key
+            ready = false
+            resumeAfterReady = false
+            artwork = nil; artURL = nil; title = ""; artist = ""
+            if let sb = standby, sb.key == key, sb.item.status != .failed {
+                standby = nil
+                attachItem(sb.item)
+                if sb.item.status == .readyToPlay { itemStatusChanged(sb.item) }
+            } else {
+                standby = nil
+                setItem(Downloads.shared.localFile(for: key) ?? u)
+            }
+            Downloads.shared.playerReleased()
+            setMeta(title: t, artist: a, art: art)
+        } else {
+            standby = nil
+            if !t.isEmpty && title.isEmpty { setMeta(title: t, artist: a, art: art) }
+            if ready {
+                let tol = CMTime(seconds: 1, preferredTimescale: 600)
+                player.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: tol, toleranceAfter: tol)
+            } else {
+                startAt = target
+            }
+        }
+        // Claim `.playback` audio session now while still foreground-eligible!
+        ensureSession(video: false)
+    }
+
     /// Synchronous Pocket Handoff entry point called from `didEnterBackground`: promotes the pre-warmed standby
-    /// item (or loads it cleanly), seeks to `at` before unmuting, claims remote commands + Now Playing, and ramps
-    /// volume smoothly from `0 → 1` over `fadeIn` seconds.
+    /// item (if not already prepared in `willResignActive`), starts `AVPlayer` IMMEDIATELY at `volume = 0` so iOS
+    /// sees active background audio before `didEnterBackground` returns, seeks to `at`, and ramps volume `0 → 1`.
     func handoffPlay(url original: URL, key: String, at: Double, rate r: Float, title t: String, artist a: String, art: String?, fadeIn: TimeInterval) {
         cancelFade(restoreVolume: false)
         let target = max(0, at)
@@ -279,15 +326,23 @@ final class AudioEngine: NSObject {
                 activateSession()
                 player.defaultRate = useRate
                 player.volume = fadeIn > 0 ? 0.0 : 1.0
-                let token = fadeToken
-                let tol = CMTime(seconds: 1, preferredTimescale: 600)
-                player.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: tol, toleranceAfter: tol) { [weak self] _ in
-                    Task { @MainActor in
-                        guard let self, !self.webVideoActive, self.fadeToken == token else { return }
-                        StreamDoctor.shared.record("native", "handoff-seek-done t=\(Int(self.position))s")
-                        self.player.playImmediately(atRate: self.rate)
-                        if fadeIn > 0 { self.rampVolume(from: 0.0, to: 1.0, duration: fadeIn) }
-                        self.updateNowPlaying()
+                // Start playing synchronously BEFORE seeking so iOS immediately sees active background audio!
+                player.playImmediately(atRate: useRate)
+                let curPos = player.currentTime().seconds
+                if curPos.isFinite && abs(curPos - target) <= 2.5 {
+                    StreamDoctor.shared.record("native", "handoff-immediate t=\(Int(curPos))s")
+                    if fadeIn > 0 { rampVolume(from: 0.0, to: 1.0, duration: fadeIn) } else { player.volume = 1.0 }
+                } else {
+                    let token = fadeToken
+                    let tol = CMTime(seconds: 1, preferredTimescale: 600)
+                    player.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: tol, toleranceAfter: tol) { [weak self] _ in
+                        Task { @MainActor in
+                            guard let self, !self.webVideoActive, self.fadeToken == token else { return }
+                            StreamDoctor.shared.record("native", "handoff-seek-done t=\(Int(self.position))s status=\(self.player.timeControlStatus.rawValue)")
+                            if self.player.timeControlStatus == .paused { self.player.playImmediately(atRate: self.rate) }
+                            if fadeIn > 0 { self.rampVolume(from: 0.0, to: 1.0, duration: fadeIn) } else { self.player.volume = 1.0 }
+                            self.updateNowPlaying()
+                        }
                     }
                 }
                 updateNowPlaying()
@@ -653,8 +708,16 @@ final class AudioEngine: NSObject {
 
     private func ensureSession(video: Bool) {
         let s = AVAudioSession.sharedInstance()
-        try? s.setCategory(.playback, mode: video ? .moviePlayback : .spokenAudio)
-        try? s.setActive(true)
+        do {
+            try s.setCategory(.playback, mode: video ? .moviePlayback : .spokenAudio)
+        } catch {
+            StreamDoctor.shared.record("session", "setCategory err=\((error as NSError).code) \(error.localizedDescription)")
+        }
+        do {
+            try s.setActive(true)
+        } catch {
+            StreamDoctor.shared.record("session", "setActive err=\((error as NSError).code) \(error.localizedDescription)")
+        }
     }
 
     private func cancelFade(restoreVolume: Bool) {

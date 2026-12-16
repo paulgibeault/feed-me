@@ -59,6 +59,7 @@ final class StreamDoctor: NSObject {
     private var nextRetryAt = Date.distantPast
     private var watchdogTimer: Timer?
     private var interrupted = false
+    private(set) var handoffPrepared = false
     private var handoffSeq = 0
     private var bgTask: UIBackgroundTaskIdentifier = .invalid
     private var bgTaskWork: DispatchWorkItem?
@@ -135,6 +136,7 @@ final class StreamDoctor: NSObject {
         stopWatchdog()
         endBgTask()
         interrupted = false
+        handoffPrepared = false
         checkpoint = Checkpoint()
         checkpoint.lastNetKind = NetState.shared.interfaceKind
         checkpoint.lastRoute = currentRouteSummary()
@@ -201,10 +203,10 @@ final class StreamDoctor: NSObject {
         if let on = args["readerOnPaired"] as? Bool { checkpoint.readerOnPaired = on }
 
         if ytPlaying {
-            // Never let a late/rogue YouTube state=1 message while backgrounded or in Pocket Handoff kill the podcast!
-            if checkpoint.handoffActive || UIApplication.shared.applicationState == .background {
+            // Never let a late/rogue YouTube state=1 message while backgrounded, resigning, or in Pocket Handoff kill the podcast!
+            if checkpoint.handoffActive || handoffPrepared || UIApplication.shared.applicationState == .background {
                 checkpoint.ytPlaying = false
-                record("yt", "ignored-bg-playing v=\(checkpoint.ytVideoId ?? "-") t=\(Int(checkpoint.ytTime))s handoffActive=\(checkpoint.handoffActive)")
+                record("yt", "ignored-bg-playing v=\(checkpoint.ytVideoId ?? "-") t=\(Int(checkpoint.ytTime))s handoffActive=\(checkpoint.handoffActive) prep=\(handoffPrepared)")
                 return
             }
             checkpoint.engine = "yt"
@@ -318,17 +320,50 @@ final class StreamDoctor: NSObject {
         attemptNativeRecovery(trigger: "itemFailed", forceRebuild: true)
     }
 
-    // MARK: Pocket Handoff (background / foreground)
+    // MARK: Pocket Handoff (resign / background / foreground)
+
+    /// Called synchronously from `UIApplication.willResignActiveNotification` while the app is STILL foreground-eligible
+    /// to reclaim `AVAudioSession` from `WebKit.GPU` (iOS rejects `setActive(true)` once `didEnterBackground` has started
+    /// if another process like `WebKit.GPU` held audio). Does not start audible podcast playback yet so pulling down
+    /// Notification Center / Control Center doesn't blast audio; `didEnterBackground` starts playback in ~15 ms.
+    func handleAppWillResignActive(webInFullscreenOrPiP: Bool) -> [String: Any]? {
+        guard !webInFullscreenOrPiP, !checkpoint.handoffActive, !handoffPrepared else { return nil }
+        let ytActiveOrResuming = checkpoint.ytPlaying || (checkpoint.engine == "yt" && checkpoint.intent == "playing")
+        guard checkpoint.handoffEnabled,
+              ytActiveOrResuming,
+              let pid = checkpoint.pairedAudioId,
+              let uStr = checkpoint.pairedAudioUrl,
+              let url = URL(string: uStr), url.isWebURL else {
+            return nil
+        }
+        handoffSeq += 1
+        let seq = handoffSeq
+        handoffPrepared = true
+        let targetAudioT = max(0, checkpoint.ytTime + checkpoint.syncOffset - 2.0)
+        // Promote the paired podcast item & claim `.playback` AVAudioSession right now while foreground-eligible.
+        AudioEngine.shared.prepareHandoff(
+            url: url,
+            key: pid,
+            at: targetAudioT,
+            rate: checkpoint.pairedRate,
+            title: checkpoint.pairedTitle,
+            artist: checkpoint.pairedShow,
+            art: checkpoint.pairedArt
+        )
+        record("handoff", "resign-prep seq=\(seq) key=\(short(pid)) ytT=\(Int(checkpoint.ytTime))s audioT=\(Int(targetAudioT))s")
+        return ["state": "resign", "seq": seq, "handoff": "prepare"]
+    }
 
     /// Called synchronously from `UIApplication.didEnterBackgroundNotification`.
-    /// When a paired YouTube video is playing (or mid-resume after a quick unlock/re-lock) and not in fullscreen/PiP,
+    /// When a paired YouTube video is playing (or armed in `willResignActive`) and not in fullscreen/PiP,
     /// starts the matching podcast immediately in native AVPlayer so iOS keeps background audio alive.
     func handleAppBackground(webInFullscreenOrPiP: Bool) -> [String: Any] {
         handoffSeq += 1
         let seq = handoffSeq
-        let ytActiveOrResuming = checkpoint.ytPlaying || (checkpoint.engine == "yt" && checkpoint.intent == "playing")
-        record("app", "bg seq=\(seq) pip=\(webInFullscreenOrPiP) ytPlaying=\(checkpoint.ytPlaying) ytIntent=\(ytActiveOrResuming) handoff=\(checkpoint.handoffEnabled) paired=\(checkpoint.pairedAudioId != nil)")
+        let ytActiveOrResuming = handoffPrepared || checkpoint.ytPlaying || (checkpoint.engine == "yt" && checkpoint.intent == "playing")
+        record("app", "bg seq=\(seq) pip=\(webInFullscreenOrPiP) prep=\(handoffPrepared) ytPlaying=\(checkpoint.ytPlaying) handoff=\(checkpoint.handoffEnabled) paired=\(checkpoint.pairedAudioId != nil)")
         if webInFullscreenOrPiP {
+            handoffPrepared = false
             return ["state": "background", "seq": seq, "pip": true]
         }
         guard checkpoint.handoffEnabled,
@@ -336,6 +371,7 @@ final class StreamDoctor: NSObject {
               let pid = checkpoint.pairedAudioId,
               let uStr = checkpoint.pairedAudioUrl,
               let url = URL(string: uStr), url.isWebURL else {
+            handoffPrepared = false
             return ["state": "background", "seq": seq, "pip": false]
         }
 
@@ -344,6 +380,7 @@ final class StreamDoctor: NSObject {
         let rewind = 2.0
         let targetAudioT = max(0, checkpoint.ytTime + checkpoint.syncOffset - rewind)
         interrupted = false
+        handoffPrepared = false
         checkpoint.handoffActive = true
         checkpoint.handoffAudioStart = targetAudioT
         checkpoint.handoffStartedAt = Date().timeIntervalSince1970
@@ -382,7 +419,26 @@ final class StreamDoctor: NSObject {
         handoffSeq += 1
         let seq = handoffSeq
         endBgTask()
-        record("app", "fg seq=\(seq) handoffActive=\(checkpoint.handoffActive) intent=\(checkpoint.intent) nativePaused=\(AudioEngine.shared.isPaused) webReady=\(canResumeWeb)")
+        let wasPreparedOnly = handoffPrepared && !checkpoint.handoffActive
+        handoffPrepared = false
+        record("app", "fg seq=\(seq) handoffActive=\(checkpoint.handoffActive) prepOnly=\(wasPreparedOnly) intent=\(checkpoint.intent) nativePaused=\(AudioEngine.shared.isPaused) webReady=\(canResumeWeb)")
+        if wasPreparedOnly {
+            // User only pulled down Notification/Control Center and came right back without locking: resume YouTube.
+            AudioEngine.shared.setWebVideoActive(true)
+            let ytArticleId = checkpoint.ytArticleId ?? ""
+            let videoId = checkpoint.ytVideoId ?? ""
+            return [
+                "state": "foreground",
+                "seq": seq,
+                "handoff": "to-video",
+                "resume": canResumeWeb && checkpoint.autoResumeVideo && checkpoint.readerOnPaired,
+                "ytArticleId": ytArticleId,
+                "videoId": videoId,
+                "audioId": checkpoint.pairedAudioId ?? "",
+                "videoT": checkpoint.ytTime,
+                "audioT": checkpoint.ytTime + checkpoint.syncOffset,
+            ]
+        }
         guard checkpoint.handoffActive else {
             return ["state": "foreground", "seq": seq]
         }
