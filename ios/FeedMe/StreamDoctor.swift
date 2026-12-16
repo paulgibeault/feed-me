@@ -1,0 +1,670 @@
+import AVFoundation
+import UIKit
+
+/// Local-first playback health monitor, Pocket Handoff coordinator, and on-device Flight Recorder.
+///
+/// Composed of five small tools sharing one continuously refreshed local checkpoint:
+/// 1. Local Playback Checkpoint: tracks user intent separately from actual player state across WebKit reloads.
+/// 2. Session & Route Guardian: handles AVAudioSession interruptions, AirPods route changes, and media-server resets.
+/// 3. Stall & Network-Handoff Watchdog: recovers stalled AVPlayer streams (e.g. Wi-Fi → 5G) with bounded backoff.
+/// 4. Pocket Handoff Engine: synchronously hands off a paired YouTube video to its matching podcast on lock/background
+///    and fast-resumes YouTube on return when the screen is available again.
+/// 5. Flight Recorder: a local-only ring buffer of timestamped media events for diagnosing real-device AirPods runs.
+@MainActor
+final class StreamDoctor: NSObject {
+    static let shared = StreamDoctor()
+
+    /// Emits lightweight status updates (`recover`, `handoff`, `route`, `net`) to the page when active.
+    var onEvent: (([String: Any]) -> Void)?
+
+    struct Checkpoint: Codable {
+        var engine: String = "none"          // "none" | "native" | "yt"
+        var intent: String = "paused"        // "paused" | "playing"
+        var ytArticleId: String?
+        var ytVideoId: String?
+        var ytTime: Double = 0
+        var ytDuration: Double = 0
+        var ytPlaying: Bool = false
+        var ytUpdatedAt: Double = 0
+        var pairedAudioId: String?
+        var pairedAudioUrl: String?
+        var pairedTitle: String = ""
+        var pairedShow: String = ""
+        var pairedArt: String?
+        var pairedRate: Float = 1.0
+        var syncOffset: Double = 0           // audioTime = videoTime + syncOffset
+        var handoffEnabled: Bool = true
+        var autoResumeVideo: Bool = true
+        var readerOnPaired: Bool = false
+        var handoffActive: Bool = false
+        var handoffAudioStart: Double = 0
+        var handoffStartedAt: Double = 0
+        var recoveryCount: Int = 0
+        var lastNetKind: String = "unknown"
+        var lastRoute: String = ""
+    }
+
+    struct FlightEvent: Codable {
+        let ts: Double                       // epoch ms
+        let tag: String
+        let detail: String
+    }
+
+    private(set) var checkpoint: Checkpoint
+    private var log: [FlightEvent]
+    private var lastProgressAt = Date.distantPast
+    private var lastProgressTime: Double = -1
+    private var stallSince: Date?
+    private var stallAttempts = 0
+    private var nextRetryAt = Date.distantPast
+    private var watchdogTimer: Timer?
+    private var interrupted = false
+    private var handoffSeq = 0
+    private var bgTask: UIBackgroundTaskIdentifier = .invalid
+    private var bgTaskWork: DispatchWorkItem?
+    private var lastPersist = Date.distantPast
+    private var sessionObservers: [NSObjectProtocol] = []
+
+    private static let checkpointKey = "feedme.doctor.checkpoint"
+    private static let logKey = "feedme.doctor.log"
+    private static let maxLog = 120
+    private static let persistLogCount = 40
+    private static let maxStallAttempts = 3
+
+    private override init() {
+        if let d = UserDefaults.standard.data(forKey: Self.checkpointKey),
+           let c = try? JSONDecoder().decode(Checkpoint.self, from: d) {
+            var loaded = c
+            // Never carry stale in-flight handoff state across a fresh app launch.
+            loaded.handoffActive = false
+            loaded.ytPlaying = false
+            checkpoint = loaded
+        } else {
+            checkpoint = Checkpoint()
+        }
+        if let d = UserDefaults.standard.data(forKey: Self.logKey),
+           let evs = try? JSONDecoder().decode([FlightEvent].self, from: d) {
+            log = Array(evs.suffix(Self.maxLog))
+        } else {
+            log = []
+        }
+        super.init()
+
+        checkpoint.lastNetKind = NetState.shared.interfaceKind
+        checkpoint.lastRoute = currentRouteSummary()
+
+        // Always deliver AVAudioSession notifications on the main queue so @MainActor state is never touched off-main.
+        let nc = NotificationCenter.default
+        sessionObservers = [
+            nc.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] n in
+                MainActor.assumeIsolated { self?.onInterruption(n) }
+            },
+            nc.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { [weak self] n in
+                MainActor.assumeIsolated { self?.onRouteChange(n) }
+            },
+            nc.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: .main) { [weak self] n in
+                MainActor.assumeIsolated { self?.onMediaServicesReset(n) }
+            },
+        ]
+
+        NetState.shared.onChange = { [weak self] state, kind in
+            Task { @MainActor in self?.onNetworkChanged(online: state["online"] ?? false, kind: kind) }
+        }
+        record("boot", "net=\(checkpoint.lastNetKind) route=\(checkpoint.lastRoute)")
+    }
+
+    // MARK: Flight Recorder
+
+    func record(_ tag: String, _ detail: String) {
+        let now = Date().timeIntervalSince1970 * 1000
+        log.append(FlightEvent(ts: now, tag: tag, detail: detail))
+        if log.count > Self.maxLog { log.removeFirst(log.count - Self.maxLog) }
+        persist(force: tag == "handoff" || tag == "recover" || tag == "interrupt" || tag == "route")
+    }
+
+    func clearLog() {
+        log.removeAll()
+        UserDefaults.standard.removeObject(forKey: Self.logKey)
+        record("log", "cleared")
+    }
+
+    /// Full local reset (called from Settings → "Reset everything"): clears persisted checkpoint and flight log.
+    func resetAll() {
+        stopWatchdog()
+        endBgTask()
+        interrupted = false
+        checkpoint = Checkpoint()
+        checkpoint.lastNetKind = NetState.shared.interfaceKind
+        checkpoint.lastRoute = currentRouteSummary()
+        log.removeAll()
+        UserDefaults.standard.removeObject(forKey: Self.checkpointKey)
+        UserDefaults.standard.removeObject(forKey: Self.logKey)
+    }
+
+    func snapshot() -> [String: Any] {
+        let fmt = DateFormatter()
+        fmt.dateFormat = "HH:mm:ss.SSS"
+        let events: [[String: Any]] = log.suffix(Self.maxLog).reversed().map { ev in
+            ["ts": ev.ts, "time": fmt.string(from: Date(timeIntervalSince1970: ev.ts / 1000)), "tag": ev.tag, "detail": ev.detail]
+        }
+        let cp: [String: Any] = [
+            "engine": checkpoint.engine,
+            "intent": checkpoint.intent,
+            "ytVideoId": checkpoint.ytVideoId ?? "",
+            "ytTime": Int(checkpoint.ytTime),
+            "ytPlaying": checkpoint.ytPlaying,
+            "pairedAudioId": checkpoint.pairedAudioId ?? "",
+            "syncOffset": Int(checkpoint.syncOffset),
+            "handoffEnabled": checkpoint.handoffEnabled,
+            "handoffActive": checkpoint.handoffActive,
+            "recoveries": checkpoint.recoveryCount,
+            "net": NetState.shared.interfaceKind,
+            "route": currentRouteSummary(),
+            "nativeKey": AudioEngine.shared.currentKey ?? "",
+            "nativePaused": AudioEngine.shared.isPaused,
+            "nativeTime": Int(AudioEngine.shared.currentPosition),
+        ]
+        return ["checkpoint": cp, "events": events]
+    }
+
+    // MARK: Page checkpoint sync
+
+    func syncFromPage(_ args: [String: Any]) {
+        func str(_ k: String) -> String? {
+            guard let s = args[k] as? String, !s.isEmpty else { return nil }
+            return s
+        }
+        func num(_ k: String) -> Double? { (args[k] as? NSNumber)?.doubleValue }
+
+        let wasYtPlaying = checkpoint.ytPlaying
+        checkpoint.ytArticleId = str("ytArticleId")
+        checkpoint.ytVideoId = str("ytVideoId")
+        if let t = num("ytTime"), t.isFinite, t >= 0 { checkpoint.ytTime = t }
+        if let d = num("ytDur"), d.isFinite, d >= 0 { checkpoint.ytDuration = d }
+        let ytPlaying = args["ytPlaying"] as? Bool ?? false
+        checkpoint.ytPlaying = ytPlaying
+        checkpoint.ytUpdatedAt = Date().timeIntervalSince1970
+
+        let pairedId = str("pairedAudioId")
+        let pairedUrl = str("pairedAudioUrl")
+        checkpoint.pairedAudioId = pairedId
+        checkpoint.pairedAudioUrl = pairedUrl
+        checkpoint.pairedTitle = str("pairedTitle") ?? ""
+        checkpoint.pairedShow = str("pairedShow") ?? ""
+        checkpoint.pairedArt = str("pairedArt")
+        if let r = num("rate"), r.isFinite, r > 0 { checkpoint.pairedRate = Float(r) }
+        if let off = num("syncOffset"), off.isFinite { checkpoint.syncOffset = off }
+        if let he = args["handoffEnabled"] as? Bool { checkpoint.handoffEnabled = he }
+        if let ar = args["autoResumeVideo"] as? Bool { checkpoint.autoResumeVideo = ar }
+        if let on = args["readerOnPaired"] as? Bool { checkpoint.readerOnPaired = on }
+
+        if ytPlaying {
+            checkpoint.engine = "yt"
+            checkpoint.intent = "playing"
+            checkpoint.handoffActive = false
+            stopWatchdog()
+            if !wasYtPlaying {
+                record("yt", "playing v=\(checkpoint.ytVideoId ?? "-") t=\(Int(checkpoint.ytTime))s paired=\(pairedId != nil)")
+            }
+            // Pre-warm the paired podcast into a separate standby slot so it never clobbers a previously loaded podcast.
+            if checkpoint.handoffEnabled, let pid = pairedId, let uStr = pairedUrl, let u = URL(string: uStr), u.isWebURL {
+                let target = max(0, checkpoint.ytTime + checkpoint.syncOffset)
+                AudioEngine.shared.prewarmStandby(
+                    url: u, key: pid, at: target, rate: checkpoint.pairedRate,
+                    title: checkpoint.pairedTitle, artist: checkpoint.pairedShow, art: checkpoint.pairedArt
+                )
+            }
+        } else {
+            if wasYtPlaying && !checkpoint.handoffActive {
+                if checkpoint.engine == "yt" { checkpoint.intent = "paused" }
+                record("yt", "paused v=\(checkpoint.ytVideoId ?? "-") t=\(Int(checkpoint.ytTime))s")
+            } else if checkpoint.ytVideoId == nil && checkpoint.engine == "yt" {
+                checkpoint.engine = "none"
+                checkpoint.intent = "paused"
+                AudioEngine.shared.clearStandby()
+            }
+        }
+        persist(force: ytPlaying != wasYtPlaying)
+    }
+
+    // MARK: Native AudioEngine hooks
+
+    func nativeWillPlay(key: String?) {
+        interrupted = false
+        checkpoint.engine = "native"
+        checkpoint.intent = "playing"
+        resetWatchdogState(at: AudioEngine.shared.currentPosition)
+        startWatchdog()
+        record("native", "play key=\(short(key)) t=\(Int(lastProgressTime))s")
+        persist(force: true)
+    }
+
+    func nativePaused(userInitiated: Bool, key: String?) {
+        if userInitiated {
+            // Only clear intent when native playback actually owns the stream (never let a stale pause clobber yt resume).
+            if checkpoint.engine == "native" {
+                checkpoint.intent = "paused"
+                stopWatchdog()
+                persist(force: true)
+            }
+            record("native", "pause-user key=\(short(key)) engine=\(checkpoint.engine) t=\(Int(AudioEngine.shared.currentPosition))s")
+        } else {
+            record("native", "pause-sys key=\(short(key)) t=\(Int(AudioEngine.shared.currentPosition))s")
+        }
+    }
+
+    func nativeUnloaded() {
+        if checkpoint.engine == "native" {
+            checkpoint.engine = "none"
+            checkpoint.intent = "paused"
+        }
+        checkpoint.handoffActive = false
+        interrupted = false
+        stopWatchdog()
+        endBgTask()
+        record("native", "unload")
+        persist(force: true)
+    }
+
+    func nativeEnded() {
+        checkpoint.intent = "paused"
+        checkpoint.handoffActive = false
+        interrupted = false
+        stopWatchdog()
+        endBgTask()
+        record("native", "ended")
+        persist(force: true)
+    }
+
+    func nativeProgress(time: Double, waitingReason: AVPlayer.WaitingReason?) {
+        guard checkpoint.engine == "native", checkpoint.intent == "playing", !interrupted else { return }
+        let now = Date()
+        if lastProgressTime < 0 || abs(time - lastProgressTime) >= 0.35 {
+            lastProgressTime = time
+            lastProgressAt = now
+            stallSince = nil
+            if stallAttempts > 0 {
+                record("recover", "resumed at \(Int(time))s after \(stallAttempts) attempt(s)")
+                stallAttempts = 0
+            }
+            endBgTask()
+            return
+        }
+        if waitingReason != nil, stallSince == nil {
+            stallSince = now
+            record("stall", "waiting reason=\(waitingReason?.rawValue ?? "?") t=\(Int(time))s")
+        }
+    }
+
+    func nativeStalled() {
+        guard checkpoint.engine == "native", checkpoint.intent == "playing", !interrupted else { return }
+        if stallSince == nil { stallSince = Date() }
+        record("stall", "playbackStalled t=\(Int(AudioEngine.shared.currentPosition))s net=\(NetState.shared.interfaceKind)")
+        attemptNativeRecovery(trigger: "playbackStalled", forceRebuild: false)
+    }
+
+    func nativeItemFailed(_ message: String) {
+        record("error", "itemFailed: \(message)")
+        guard checkpoint.engine == "native", checkpoint.intent == "playing", !interrupted else { return }
+        // A failed AVPlayerItem is permanently unusable: rebuild immediately instead of wasting attempt 1 on a nudge.
+        attemptNativeRecovery(trigger: "itemFailed", forceRebuild: true)
+    }
+
+    // MARK: Pocket Handoff (background / foreground)
+
+    /// Called synchronously from `UIApplication.didEnterBackgroundNotification`.
+    /// When a paired YouTube video is playing (or mid-resume after a quick unlock/re-lock) and not in fullscreen/PiP,
+    /// starts the matching podcast immediately in native AVPlayer so iOS keeps background audio alive.
+    func handleAppBackground(webInFullscreenOrPiP: Bool) -> [String: Any] {
+        handoffSeq += 1
+        let seq = handoffSeq
+        let ytActiveOrResuming = checkpoint.ytPlaying || (checkpoint.engine == "yt" && checkpoint.intent == "playing")
+        record("app", "bg seq=\(seq) pip=\(webInFullscreenOrPiP) ytPlaying=\(checkpoint.ytPlaying) ytIntent=\(ytActiveOrResuming) handoff=\(checkpoint.handoffEnabled) paired=\(checkpoint.pairedAudioId != nil)")
+        if webInFullscreenOrPiP {
+            return ["state": "background", "seq": seq, "pip": true]
+        }
+        guard checkpoint.handoffEnabled,
+              ytActiveOrResuming,
+              let pid = checkpoint.pairedAudioId,
+              let uStr = checkpoint.pairedAudioUrl,
+              let url = URL(string: uStr), url.isWebURL else {
+            return ["state": "background", "seq": seq, "pip": false]
+        }
+
+        // Guard streaming startup with a short background task until audio actually renders.
+        beginBgTask()
+        let rewind = 2.0
+        let targetAudioT = max(0, checkpoint.ytTime + checkpoint.syncOffset - rewind)
+        interrupted = false
+        checkpoint.handoffActive = true
+        checkpoint.handoffAudioStart = targetAudioT
+        checkpoint.handoffStartedAt = Date().timeIntervalSince1970
+        checkpoint.engine = "native"
+        checkpoint.intent = "playing"
+        checkpoint.ytPlaying = false
+
+        AudioEngine.shared.handoffPlay(
+            url: url,
+            key: pid,
+            at: targetAudioT,
+            rate: checkpoint.pairedRate,
+            title: checkpoint.pairedTitle,
+            artist: checkpoint.pairedShow,
+            art: checkpoint.pairedArt,
+            fadeIn: 0.28
+        )
+        resetWatchdogState(at: targetAudioT)
+        startWatchdog()
+        record("handoff", "yt->pod seq=\(seq) key=\(short(pid)) ytT=\(Int(checkpoint.ytTime))s audioT=\(Int(targetAudioT))s off=\(Int(checkpoint.syncOffset))s")
+        persist(force: true)
+
+        return [
+            "state": "background",
+            "seq": seq,
+            "pip": false,
+            "handoff": "to-audio",
+            "audioId": pid,
+            "audioT": targetAudioT,
+            "ytT": checkpoint.ytTime,
+        ]
+    }
+
+    /// Called from `UIApplication.didBecomeActiveNotification` when the user unlocks / returns to Feed Me.
+    func handleAppForeground(canResumeWeb: Bool) -> [String: Any] {
+        handoffSeq += 1
+        let seq = handoffSeq
+        endBgTask()
+        record("app", "fg seq=\(seq) handoffActive=\(checkpoint.handoffActive) intent=\(checkpoint.intent) nativePaused=\(AudioEngine.shared.isPaused) webReady=\(canResumeWeb)")
+        guard checkpoint.handoffActive else {
+            return ["state": "foreground", "seq": seq]
+        }
+
+        let audioPos = AudioEngine.shared.currentPosition
+        let wasPlaying = !AudioEngine.shared.isPaused && checkpoint.intent == "playing" && !interrupted
+        let ytArticleId = checkpoint.ytArticleId ?? ""
+        let videoId = checkpoint.ytVideoId ?? ""
+        let audioId = checkpoint.pairedAudioId ?? ""
+        let rewind = wasPlaying ? 1.5 : 0.0
+        let targetVideoT = max(0, audioPos - checkpoint.syncOffset - rewind)
+        checkpoint.handoffActive = false
+
+        if wasPlaying && canResumeWeb && checkpoint.autoResumeVideo && checkpoint.readerOnPaired {
+            checkpoint.engine = "yt"
+            checkpoint.intent = "playing"
+            checkpoint.ytTime = targetVideoT
+            stopWatchdog()
+            AudioEngine.shared.handoffFadeOutAndYield(duration: 0.22)
+            record("handoff", "pod->yt seq=\(seq) resume audioT=\(Int(audioPos))s ytT=\(Int(targetVideoT))s")
+            persist(force: true)
+            return [
+                "state": "foreground",
+                "seq": seq,
+                "handoff": "to-video",
+                "resume": true,
+                "ytArticleId": ytArticleId,
+                "videoId": videoId,
+                "audioId": audioId,
+                "videoT": targetVideoT,
+                "audioT": audioPos,
+            ]
+        } else if !wasPlaying {
+            // User paused from AirPods / Lock Screen while locked (or interrupted without resume): stay quiet, sync both timestamps.
+            checkpoint.ytTime = targetVideoT
+            record("handoff", "pod->yt seq=\(seq) sync-paused audioT=\(Int(audioPos))s ytT=\(Int(targetVideoT))s")
+            persist(force: true)
+            return [
+                "state": "foreground",
+                "seq": seq,
+                "handoff": "sync-paused",
+                "resume": false,
+                "ytArticleId": ytArticleId,
+                "videoId": videoId,
+                "audioId": audioId,
+                "videoT": targetVideoT,
+                "audioT": audioPos,
+            ]
+        } else {
+            // Podcast still playing and user returned to another screen (or WebContent reloaded / autoResumeVideo off): keep podcast playing.
+            record("handoff", "kept-audio seq=\(seq) audioT=\(Int(audioPos))s readerOnPaired=\(checkpoint.readerOnPaired) webReady=\(canResumeWeb)")
+            persist(force: true)
+            return [
+                "state": "foreground",
+                "seq": seq,
+                "handoff": "kept-audio",
+                "resume": false,
+                "ytArticleId": ytArticleId,
+                "videoId": videoId,
+                "audioId": audioId,
+                "videoT": targetVideoT,
+                "audioT": audioPos,
+            ]
+        }
+    }
+
+    // MARK: Session, Route & Network Guardians
+
+    private func onInterruption(_ n: Notification) {
+        guard let info = n.userInfo,
+              let raw = info[AVAudioSessionInterruptionTypeKey] as? UInt,
+              let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }
+        switch type {
+        case .began:
+            interrupted = true
+            stopWatchdog()
+            record("interrupt", "began engine=\(checkpoint.engine) intent=\(checkpoint.intent)")
+        case .ended:
+            interrupted = false
+            let optsRaw = info[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
+            let shouldResume = AVAudioSession.InterruptionOptions(rawValue: optsRaw).contains(.shouldResume)
+            record("interrupt", "ended shouldResume=\(shouldResume) engine=\(checkpoint.engine) intent=\(checkpoint.intent)")
+            if checkpoint.engine == "native", checkpoint.intent == "playing" {
+                if shouldResume {
+                    resetWatchdogState(at: AudioEngine.shared.currentPosition)
+                    AudioEngine.shared.resumeFromDoctor()
+                    emitStatus("resumed", detail: "Resumed after interruption")
+                } else {
+                    // Another app (e.g. Spotify/Music) took audio or iOS declined resume: do not hijack it back.
+                    checkpoint.intent = "paused"
+                    stopWatchdog()
+                    persist(force: true)
+                }
+            }
+        @unknown default:
+            break
+        }
+    }
+
+    private func onRouteChange(_ n: Notification) {
+        let raw = n.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt ?? 0
+        let reason = AVAudioSession.RouteChangeReason(rawValue: raw)
+        let route = currentRouteSummary()
+        let prev = checkpoint.lastRoute
+        checkpoint.lastRoute = route
+        record("route", "reason=\(routeReasonName(reason)) \(prev) -> \(route)")
+
+        switch reason {
+        case .oldDeviceUnavailable:
+            // AirPods removed or Bluetooth disconnected: respect iOS's pause so audio never blasts from the speaker.
+            if checkpoint.engine == "native" {
+                checkpoint.intent = "paused"
+                stopWatchdog()
+                persist(force: true)
+            }
+            emitStatus("route-unplugged", detail: route)
+        case .newDeviceAvailable, .override, .categoryChange:
+            // Transient Bluetooth / route re-negotiation while user intended playback (never during an active call/Siri).
+            if !interrupted, checkpoint.engine == "native", checkpoint.intent == "playing", AudioEngine.shared.isPaused {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+                    guard let self, !self.interrupted, self.checkpoint.engine == "native", self.checkpoint.intent == "playing", AudioEngine.shared.isPaused else { return }
+                    self.record("recover", "route-blip resume (\(route))")
+                    AudioEngine.shared.resumeFromDoctor()
+                }
+            }
+        default:
+            break
+        }
+    }
+
+    private func onMediaServicesReset(_ n: Notification) {
+        interrupted = false
+        record("session", "mediaServicesWereReset engine=\(checkpoint.engine) intent=\(checkpoint.intent)")
+        let resume = checkpoint.engine == "native" && checkpoint.intent == "playing"
+        if resume {
+            resetWatchdogState(at: AudioEngine.shared.currentPosition)
+            startWatchdog()
+        }
+        AudioEngine.shared.handleMediaServicesReset(shouldResume: resume)
+        emitStatus("media-reset", detail: "Audio service restarted")
+    }
+
+    private func onNetworkChanged(online: Bool, kind: String) {
+        let prev = checkpoint.lastNetKind
+        checkpoint.lastNetKind = kind
+        record("net", "\(prev) -> \(kind) online=\(online)")
+        guard online, !interrupted, checkpoint.engine == "native", checkpoint.intent == "playing",
+              !AudioEngine.shared.isPlayingLocalFile else { return }
+        // A fresh network path (e.g. tunnel → 5G or Wi-Fi → 5G) resets prior stall exhaustion.
+        stallAttempts = 0
+        nextRetryAt = .distantPast
+        startWatchdog()
+        let before = AudioEngine.shared.currentPosition
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) { [weak self] in
+            guard let self, !self.interrupted, self.checkpoint.engine == "native", self.checkpoint.intent == "playing" else { return }
+            let after = AudioEngine.shared.currentPosition
+            if abs(after - before) < 0.35 {
+                self.record("stall", "frozen after net switch \(prev)->\(kind) at \(Int(after))s")
+                self.attemptNativeRecovery(trigger: "net-\(prev)-to-\(kind)", forceRebuild: true)
+            }
+        }
+    }
+
+    // MARK: Stall Watchdog
+
+    private func resetWatchdogState(at pos: Double) {
+        stallSince = nil
+        stallAttempts = 0
+        nextRetryAt = .distantPast
+        lastProgressAt = Date()
+        lastProgressTime = pos
+    }
+
+    private func startWatchdog() {
+        guard watchdogTimer == nil else { return }
+        let t = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.watchdogTick() }
+        }
+        RunLoop.main.add(t, forMode: .common)
+        watchdogTimer = t
+    }
+
+    private func stopWatchdog() {
+        watchdogTimer?.invalidate()
+        watchdogTimer = nil
+        stallSince = nil
+    }
+
+    private func watchdogTick() {
+        guard checkpoint.engine == "native", checkpoint.intent == "playing", !interrupted else {
+            stopWatchdog()
+            return
+        }
+        guard NetState.shared.state["online"] == true || AudioEngine.shared.isPlayingLocalFile else { return }
+        let now = Date()
+        let stalledFor = now.timeIntervalSince(lastProgressAt)
+        if stalledFor >= 6.0 && now >= nextRetryAt {
+            attemptNativeRecovery(trigger: "watchdog-\(Int(stalledFor))s", forceRebuild: false)
+        }
+    }
+
+    private func attemptNativeRecovery(trigger: String, forceRebuild: Bool) {
+        let now = Date()
+        guard !interrupted, now >= nextRetryAt else { return }
+        guard stallAttempts < Self.maxStallAttempts else {
+            record("recover", "gave-up after \(stallAttempts) attempts (\(trigger))")
+            stopWatchdog()
+            emitStatus("stall-failed", detail: "Stream stalled")
+            return
+        }
+        stallAttempts += 1
+        checkpoint.recoveryCount += 1
+        let backoff: TimeInterval = stallAttempts == 1 ? 4.0 : stallAttempts == 2 ? 7.0 : 12.0
+        nextRetryAt = now.addingTimeInterval(backoff)
+        if stallAttempts == 1 && !forceRebuild {
+            record("recover", "attempt 1 nudge (\(trigger)) t=\(Int(AudioEngine.shared.currentPosition))s")
+            AudioEngine.shared.doctorNudge()
+        } else {
+            record("recover", "attempt \(stallAttempts) rebuild (\(trigger)) t=\(Int(AudioEngine.shared.currentPosition))s")
+            AudioEngine.shared.doctorRebuild()
+        }
+        persist(force: true)
+        emitStatus("recovering", detail: "Recovering stream (\(stallAttempts)/\(Self.maxStallAttempts))")
+    }
+
+    // MARK: helpers
+
+    private func beginBgTask() {
+        endBgTask()
+        var taskId: UIBackgroundTaskIdentifier = .invalid
+        taskId = UIApplication.shared.beginBackgroundTask(withName: "FeedMePocketHandoff") { [weak self] in
+            // UIKit invokes expiration handlers on the main thread and requires synchronous endBackgroundTask before return.
+            MainActor.assumeIsolated {
+                if let self, self.bgTask == taskId {
+                    self.endBgTask()
+                } else if taskId != .invalid {
+                    UIApplication.shared.endBackgroundTask(taskId)
+                }
+            }
+        }
+        bgTask = taskId
+        let w = DispatchWorkItem { [weak self] in self?.endBgTask() }
+        bgTaskWork = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + 15, execute: w)
+    }
+
+    private func endBgTask() {
+        bgTaskWork?.cancel()
+        bgTaskWork = nil
+        if bgTask != .invalid {
+            let id = bgTask
+            bgTask = .invalid
+            UIApplication.shared.endBackgroundTask(id)
+        }
+    }
+
+    private func emitStatus(_ status: String, detail: String) {
+        guard UIApplication.shared.applicationState == .active else { return }
+        onEvent?(["status": status, "detail": detail, "recoveries": checkpoint.recoveryCount])
+    }
+
+    private func persist(force: Bool = false) {
+        let now = Date()
+        guard force || now.timeIntervalSince(lastPersist) > 5 else { return }
+        lastPersist = now
+        if let d = try? JSONEncoder().encode(checkpoint) { UserDefaults.standard.set(d, forKey: Self.checkpointKey) }
+        if let d = try? JSONEncoder().encode(Array(log.suffix(Self.persistLogCount))) { UserDefaults.standard.set(d, forKey: Self.logKey) }
+    }
+
+    private func currentRouteSummary() -> String {
+        let outs = AVAudioSession.sharedInstance().currentRoute.outputs
+        if outs.isEmpty { return "none" }
+        return outs.map { "\($0.portType.rawValue)(\($0.portName))" }.joined(separator: ",")
+    }
+
+    private func routeReasonName(_ r: AVAudioSession.RouteChangeReason?) -> String {
+        switch r {
+        case .newDeviceAvailable: return "newDevice"
+        case .oldDeviceUnavailable: return "oldDeviceUnavailable"
+        case .categoryChange: return "categoryChange"
+        case .override: return "override"
+        case .wakeFromSleep: return "wakeFromSleep"
+        case .noSuitableRouteForCategory: return "noRoute"
+        case .routeConfigurationChange: return "configChange"
+        default: return "other"
+        }
+    }
+
+    private func short(_ s: String?) -> String {
+        guard let s, !s.isEmpty else { return "-" }
+        return s.count > 16 ? String(s.prefix(16)) : s
+    }
+}

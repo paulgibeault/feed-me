@@ -1,15 +1,32 @@
 import Foundation
 import Network
 
-/// Whether the phone is on Wi-Fi (or another unmetered connection), for "download only on Wi-Fi".
+/// Whether the phone is on Wi-Fi (or another unmetered connection), for "download only on Wi-Fi",
+/// and network path transitions for `StreamDoctor` (e.g. Wi-Fi → cellular handoff recovery).
 final class NetState: @unchecked Sendable {
     static let shared = NetState()
     private let monitor = NWPathMonitor()
     private var path: NWPath?
     private let lock = NSLock()
+    /// Notified on the main queue whenever the active network path or interface kind changes.
+    var onChange: (([String: Bool], String) -> Void)?
 
     private init() {
-        monitor.pathUpdateHandler = { [weak self] p in self?.lock.withLock { self?.path = p } }
+        monitor.pathUpdateHandler = { [weak self] p in
+            guard let self else { return }
+            let changed: Bool = self.lock.withLock {
+                let prev = self.path
+                self.path = p
+                return prev == nil || prev?.status != p.status
+                    || Self.kind(for: prev) != Self.kind(for: p)
+                    || prev?.isExpensive != p.isExpensive
+            }
+            if changed {
+                let st = self.state
+                let k = Self.kind(for: p)
+                DispatchQueue.main.async { self.onChange?(st, k) }
+            }
+        }
         monitor.start(queue: DispatchQueue(label: "feedme.network"))
     }
 
@@ -18,5 +35,17 @@ final class NetState: @unchecked Sendable {
         let p = lock.withLock { path }
         let online = p?.status == .satisfied
         return ["online": online, "unmetered": online && !(p?.isExpensive ?? true) && !(p?.isConstrained ?? false)]
+    }
+
+    var interfaceKind: String {
+        Self.kind(for: lock.withLock { path })
+    }
+
+    private static func kind(for p: NWPath?) -> String {
+        guard let p, p.status == .satisfied else { return "offline" }
+        if p.usesInterfaceType(.wifi) { return "wifi" }
+        if p.usesInterfaceType(.cellular) { return "cellular" }
+        if p.usesInterfaceType(.wiredEthernet) { return "wired" }
+        return "other"
     }
 }
