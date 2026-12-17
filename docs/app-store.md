@@ -230,12 +230,12 @@ item, with what the app really does:
 | Location | Not used. Publishers see the phone's IP address, as with any web request | The request goes straight to the site the person subscribed to; nothing reaches us |
 | User content (subscriptions, stars, read state) | On the device; optionally in the person's **own** Home Assistant | Their own server, which we can't reach, not a partner of ours |
 | Browsing history (what is read) | On the device only; the widgets' summary is in the App Group, also on the device | Never transmitted |
-| Search history | In-app list search is local-only; the app doesn't search YouTube. On-demand show pairing sends only the selected show's name/title to Apple iTunes Search (for podcasts) or Wikidata's public API (as a fallback for YouTube channel IDs) | Real-time public lookups only when the user opens Pair; never logged or linked to a user |
+| Search history | In-app list search is local-only; the app doesn't search YouTube. On-demand show pairing sends only the selected show's name/title/host (or a term the user types in the Pair sheet) to Apple iTunes Search (for podcasts) or Wikidata's public API (as a fallback for YouTube channel IDs) | Real-time public lookups only when the user opens Pair or searches there; never logged or linked to a user |
 | Identifiers (user ID, device ID, advertising ID) | None: no accounts with us, no advertising identifier | n/a |
 | Usage data, diagnostics | No analytics, crash-reporting or advertising code (every privacy manifest: no tracking, no collected types) | Apple's own opt-in crash reports are Apple's, not an SDK of ours |
 | Siri requests | Voice handled by Apple; the app gets the action (and an address, for Add Feed) | Apple's service |
-| Apple Podcasts links & pairing | The podcast's ID (or show/episode title when pairing) goes to Apple's public iTunes API to find its RSS feed | A real-time request to Apple; nothing kept by us |
-| YouTube | Videos play through `yt.html` on GitHub Pages, which embeds youtube-nocookie.com and stores nothing; pairing may query YouTube's public oEmbed endpoint for video links found in a podcast's own show notes | GitHub's ordinary server logs aren't something the app or we use; YouTube is the publisher being watched |
+| Apple Podcasts links & pairing | The podcast's ID (or show/episode title, podcast vanity domain, or user-entered query when pairing) goes to Apple's public iTunes API to find its RSS feed | A real-time request to Apple; nothing kept by us |
+| YouTube | Videos play through `yt.html` on GitHub Pages, which embeds youtube-nocookie.com and stores nothing; pairing may query YouTube's public oEmbed endpoint and read `<link rel="alternate">` on channel URLs linked from a podcast's show notes or homepage | GitHub's ordinary server logs aren't something the app or we use; YouTube is the publisher being watched |
 
 Tracking: **No** (no data linked with other companies' data, no advertising identifier, no tracking domains).
 

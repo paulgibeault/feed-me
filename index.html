@@ -304,20 +304,22 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .pair-banner .row2{margin-left:auto;flex-wrap:wrap}
 .pair-btn{margin-top:6px;padding:4px 10px;font-size:calc(12.5px + var(--fa));border-radius:99px;max-width:100%}
 .pair-btn.on{background:var(--accent-soft);border-color:transparent;color:var(--accent);font-weight:600}
-.pair-list{list-style:none;margin:6px 0 0;padding:0;max-height:42vh;overflow-y:auto}
+.pair-list{list-style:none;margin:6px 0 0;padding:0}
 .pair-list li{border-bottom:1px solid var(--border)}
 .pair-list li:last-child{border-bottom:0}
 .pair-item{display:flex;align-items:center;gap:10px;width:100%;padding:10px 8px;border-radius:8px;text-align:left}
-.pair-item:hover{background:var(--bg2)}
+.pair-item:hover:not(:disabled){background:var(--bg2)}
 .pair-item.on{background:var(--accent-soft);color:var(--accent)}
+.pair-item:disabled{cursor:default;opacity:.92}
 .pair-item .pt{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
 .pair-item b{font-size:calc(14.5px + var(--fa));overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pair-item small{font-size:calc(12.5px + var(--fa));color:var(--muted)}
-.pair-sec-row{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin:14px 0 4px}
+.pair-sec-row{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:14px 0 4px}
 .pair-sec{font-size:calc(11px + var(--fa));text-transform:uppercase;letter-spacing:.08em;color:var(--muted);font-weight:600;margin:12px 0 2px}
 .pair-sec-row .pair-sec{margin:0}
 .pair-sec-row .linkbtn{font-size:calc(12.5px + var(--fa))}
-.pair-status{margin:4px 0 6px;min-height:1.2em}
+.pair-status{margin:4px 0 6px}
+.pair-status:empty{display:none}
 .pair-cand{display:flex;align-items:center;gap:10px;padding:10px 4px}
 .pair-art,.pair-art-l{width:44px;height:44px;border-radius:10px;flex:none;object-fit:cover;background:var(--bg3)}
 .pair-art.yt,.pair-art-l.yt{border-radius:50%}
@@ -331,6 +333,7 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .pair-badge.lik{background:var(--bg2);border:1px solid var(--border);color:var(--text)}
 .pair-cand .btn{flex:none;padding:7px 12px;font-size:calc(13px + var(--fa))}
 .pair-cand .btn.done{color:var(--muted)}
+#dlg-pair [hidden]{display:none}
 .doc-summary{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}
 .doc-pill{padding:4px 10px;border-radius:99px;background:var(--bg2);border:1px solid var(--border);font-size:calc(12.5px + var(--fc));color:var(--muted);font-variant-numeric:tabular-nums}
 .doc-pill b{color:var(--text)}
@@ -667,6 +670,7 @@ body.dragging #drop{display:grid}
 .app input[type=checkbox]:focus-visible::before{outline:2px solid var(--accent);outline-offset:2px}
 .app .np-row button{min-height:44px}
 .app .vctl .btn,.app .vpair .btn,.app .vplat .btn,.app .vsync .btn,.app .pair-item,.app .pair-cand .btn{min-height:44px;min-width:44px}
+.app #dlg-pair .linkbtn{min-height:44px;min-width:44px;display:inline-flex;align-items:center}
 .app .setrow{flex-wrap:wrap}
 .dt-xl .setrow .seg{flex-wrap:wrap}
 .dt-xl .bar{flex-wrap:wrap}
@@ -680,7 +684,8 @@ body.dragging #drop{display:grid}
 .dt-ax .item .meta .src{max-width:100%}
 .dt-ax .item .thumb{width:calc(72px*var(--sc));height:calc(72px*var(--sc))}
 .dt-ax .gname,.dt-ax .whead .wt small,.dt-ax .pick small,.dt-ax .np-meta span,.dt-ax .btn,.dt-ax .pair-item b,.dt-ax .pair-cand b,.dt-ax .pair-cand small{white-space:normal}
-.dt-ax .pair-cand{flex-wrap:wrap}
+.dt-ax .pair-cand,.dt-ax .ytsearch,.dt-ax .pair-sec-row{flex-wrap:wrap}
+.dt-ax .pair-cand .btn{max-width:100%}
 .dt-ax .np-meta b{-webkit-line-clamp:3}
 .dt-ax .row2>.btn,.dt-ax .notice .btn,.dt-ax .vctl .btn,.dt-ax .vpair .btn,.dt-ax .vplat .btn{max-width:100%}
 .dt-ax .vctl .vtime{margin-left:0;flex-basis:100%}
@@ -951,7 +956,7 @@ body.dragging #drop{display:grid}
   </div>
 </dialog>
 
-<dialog id="dlg-pair" class="sheet">
+<dialog id="dlg-pair" class="sheet" aria-labelledby="pair-title">
   <div class="dh"><h2 id="pair-title">Pair show</h2><button class="iconbtn" data-close data-ic="x" aria-label="Close"></button></div>
   <div class="db">
     <p class="hint" id="pair-intro" style="margin-top:0"></p>
@@ -961,14 +966,14 @@ body.dragging #drop{display:grid}
     </form>
     <div id="pair-auto-wrap" hidden>
       <div class="pair-sec-row">
-        <div class="pair-sec" id="pair-auto-h">Likely matches</div>
+        <h3 class="pair-sec" id="pair-auto-h">Likely matches</h3>
         <button type="button" class="linkbtn" id="pair-retry" hidden>Search again</button>
       </div>
       <div class="hint pair-status" id="pair-status" aria-live="polite"></div>
-      <ul class="pair-list" id="pair-found"></ul>
+      <ul class="pair-list" id="pair-found" aria-labelledby="pair-auto-h"></ul>
     </div>
     <div id="pair-sub-wrap">
-      <div class="pair-sec" id="pair-sub-h" hidden>Subscribed</div>
+      <h3 class="pair-sec" id="pair-sub-h" hidden>Subscribed</h3>
       <ul class="pair-list" id="pair-list"></ul>
     </div>
     <div class="row2" style="justify-content:space-between;margin-top:14px">
@@ -1392,7 +1397,11 @@ async function appFetch(url) {
 // still allow http, and must keep storing the addresses that worked.
 const APP_HTTPS = !!window.native?.caps?.includes('auth');
 // Genuine local-network / loopback / private addresses only (never public IP literals).
-const LOCAL_HOST = /^(localhost|[^.:\[\]]+|.*\.local|127\.\d+\.\d+\.\d+|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|169\.254\.\d+\.\d+|\[(::1|f[cd][0-9a-f]{2}:.*|fe[89ab][0-9a-f]:.*)\])$/i;
+const LOCAL_HOST = /^(localhost|[^.:\[\]]+|.*\.local|0\.0\.0\.0|127\.\d+\.\d+\.\d+|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|169\.254\.\d+\.\d+|\[(::|::1|::ffff:.*|f[cd][0-9a-f]{2}:.*|fe[89ab][0-9a-f]:.*)\])$/i;
+function isPublicWebUrl(u) {
+  const s = safeUrl(u); if (!s) return false;
+  try { const x = new URL(s); return !LOCAL_HOST.test(x.hostname) && !/\.(local|lan|internal|intranet|home|arpa|localhost|localdomain|hassio|corp|hass\.io)$/i.test(x.hostname); } catch { return false; }
+}
 function toHttps(u) {
   if (!APP_HTTPS || !/^http:\/\//i.test(u || '')) return u;
   try { const x = new URL(u); if (LOCAL_HOST.test(x.hostname)) return u; x.protocol = 'https:'; if (x.port === '80') x.port = ''; return x.href; } catch { return u; }
@@ -1690,7 +1699,7 @@ const YTW = {
 }; // player frame window → { el, state, t, d, error, lastSave, endedNotified }
 
 /* ---------- feed & episode pairing (YouTube ↔ Podcast) ---------- */
-const PAIR = { byId: new Map(), dirty: true, syncing: false, modal: null, run: 0, cache: new Map(), cands: new Map() };
+const PAIR = { byId: new Map(), dirty: true, syncing: false, modal: null, run: 0, busy: false, cache: new Map(), cands: new Map() };
 const invalidatePairs = () => { PAIR.dirty = true; };
 const isYtFeed = f => {
   if (!f || f.home) return false;
@@ -1899,49 +1908,77 @@ function suggestedPairs() {
   const yts = S.feeds.filter(f => !f.pair && isYtFeed(f));
   const pods = S.feeds.filter(f => !f.pair && isPodFeed(f));
   if (!yts.length || !pods.length) return [];
-  const ytChIds = new Map(yts.map(f => [f.id, (/channel_id=(UC[\w-]{22})/.exec(f.url) || [])[1] || '']));
-  const ytToks = new Map(yts.map(f => [f.id, normTitleTokens(f.title)]));
   const byFeed = new Map();
   for (const a of S.articles.values()) {
     const l = byFeed.get(a.feedId); l ? l.push(a) : byFeed.set(a.feedId, [a]);
   }
-  const out = [];
+  const ytMeta = yts.map(f => ({
+    f,
+    cid: (/channel_id=(UC[\w-]{22})/.exec(f.url) || [])[1] || '',
+    tok: normTitleTokens(f.title),
+    arts: (byFeed.get(f.id) || []).filter(a => a.video).sort((a, b) => (b.date || 0) - (a.date || 0)).slice(0, 20),
+  }));
+  const all = [];
   for (const p of pods) {
     const pTok = normTitleTokens(p.title);
     const pArts = (byFeed.get(p.id) || []).filter(a => a.audio && !a.mediaVideo).sort((a, b) => (b.date || 0) - (a.date || 0)).slice(0, 25);
     const pHay = pArts.slice(0, 10).map(a => `${a.link || ''} ${a.html || ''}`).join(' ');
-    let best = null;
-    for (const y of yts) {
-      const key = [y.id, p.id].sort().join('|');
+    for (const ym of ytMeta) {
+      const y = ym.f, key = [y.id, p.id].sort().join('|');
       if (dismissed.has(key)) continue;
-      const yTok = ytToks.get(y.id);
-      let score = tokenSim(pTok, yTok);
+      let score = tokenSim(pTok, ym.tok);
       // For single-token overlap by title alone, require both stripped titles to be that exact token (avoids "Tech News" vs "Tech Podcast")
       if (score > 0 && score < 0.95) {
-        let inter = 0; for (const w of pTok) if (yTok.has(w)) inter++;
-        if (inter < 2 && !(pTok.size === 1 && yTok.size === 1)) score = 0;
+        let inter = 0; for (const w of pTok) if (ym.tok.has(w)) inter++;
+        if (inter < 2 && !(pTok.size === 1 && ym.tok.size === 1)) score = 0;
       }
-      const cid = ytChIds.get(y.id);
-      if (cid && pHay.includes(cid)) score = Math.max(score, 0.98);
-      const yArts = (byFeed.get(y.id) || []).filter(a => a.video).sort((a, b) => (b.date || 0) - (a.date || 0)).slice(0, 20);
-      const ov = pairVerifyEpisodes(yArts, pArts, y.title, p.title);
+      if (ym.cid && pHay.includes(ym.cid)) score = Math.max(score, 0.98);
+      const ov = pairVerifyEpisodes(ym.arts, pArts, y.title, p.title);
       if (ov.total >= 2) score = Math.max(score, 0.99);
       else if (ov.total === 1 && (ov.direct >= 1 || score >= 0.4)) score = Math.max(score, 0.85);
-      if (score >= 0.65 && (!best || score > best.score)) best = { yt: y, pod: p, score, key, matched: ov.total };
+      if (score >= 0.65) all.push({ yt: y, pod: p, score, key, matched: ov.total });
     }
-    if (best) out.push(best);
   }
-  return out.sort((a, b) => b.score - a.score);
+  all.sort((a, b) => b.score - a.score || b.matched - a.matched);
+  const usedYt = new Set(), usedPod = new Set(), out = [];
+  for (const x of all) {
+    if (usedYt.has(x.yt.id) || usedPod.has(x.pod.id)) continue;
+    usedYt.add(x.yt.id); usedPod.add(x.pod.id); out.push(x);
+  }
+  return out;
 }
 
 /* ---------- automatic pairing candidate discovery & verification ---------- */
 const PAIR_YT_RESERVED = new Set([
   'watch', 'shorts', 'live', 'embed', 'v', 'playlist', 'results', 'feed', 'feeds', 'channel',
   'c', 'user', 'gaming', 'music', 'premium', 'tv', 'kids', 'about', 'creators', 'ads',
-  'howyoutubeworks', 'intl', 't', 'redirect', 'account', 'clip', 'post', 'hashtag', 'podcasts', 'courses',
+  'howyoutubeworks', 'intl', 't', 'redirect', 'account', 'clip', 'post', 'hashtag', 'podcasts',
+  'courses', 'iframe_api', 'player_api', 'oembed', 'subscribe_widget', 'attribution_link',
+  'watch_videos', 'signin', 'studio',
 ]);
 const pairStripInvis = s => String(s || '').replace(/[\u200b-\u200f\u2060\ufeff]/g, '');
-const pairNormFeedUrl = u => toHttps(String(u || '').trim()).replace(/\/+$/, '');
+const pairDecodeAmp = s => String(s || '').replace(/&amp;/gi, '&');
+const pairInitial = s => [...(String(s || '?').trim() || '?')][0] || '?';
+function pairNormFeedUrl(u) {
+  const s = String(u || '').trim();
+  try {
+    const x = new URL(s);
+    if (x.protocol === 'http:') x.protocol = 'https:';
+    if ((x.protocol === 'https:' && x.port === '443') || (x.protocol === 'http:' && x.port === '80')) x.port = '';
+    x.hostname = x.hostname.toLowerCase();
+    return x.href.replace(/\/+$/, '');
+  } catch { return s.replace(/\/+$/, ''); }
+}
+function pairTrimParsed(parsed) {
+  if (!parsed) return null;
+  const items = [...(parsed.items || [])].sort((a, b) => (b.date || 0) - (a.date || 0)).slice(0, 40);
+  return { title: parsed.title || '', link: parsed.link || '', desc: '', author: parsed.author || '', art: parsed.art || '', items };
+}
+function pairCacheSet(key, items) {
+  PAIR.cache.delete(key);
+  PAIR.cache.set(key, { at: Date.now(), items });
+  while (PAIR.cache.size > 10) PAIR.cache.delete(PAIR.cache.keys().next().value);
+}
 
 async function pairMapLimit(items, limit, fn) {
   const out = new Array(items.length);
@@ -1960,7 +1997,7 @@ async function pairMapLimit(items, limit, fn) {
 // YouTube videos (e.g. tech discussion shows) don't produce false-positive direct matches.
 function pairVerifyEpisodes(ytItems, podItems, ytTitle, podTitle) {
   const nonShorts = ytItems.filter(y => y.video && !isShort(y));
-  const ytByVid = new Map(ytItems.filter(y => y.video).map(y => [y.video, y]));
+  const ytByVid = new Map(nonShorts.map(y => [y.video, y]));
   const usedYt = new Set(), usedPod = new Set();
   let direct = 0, epNum = 0, titleHits = 0;
   const ytRe = /(?:youtube(?:-nocookie)?\.com\/(?:watch\?[^\s"'<>]*v=|embed\/|shorts\/|live\/)|youtu\.be\/)([\w-]{11})/gi;
@@ -1973,7 +2010,8 @@ function pairVerifyEpisodes(ytItems, podItems, ytTitle, podTitle) {
       const y = ytByVid.get(m[1]);
       if (!y || usedYt.has(y.video) || usedPod.has(pi)) continue;
       const yTok = normTitleTokens(y.title, ytTitle), yEp = extractEpNum(y.title);
-      const days = Math.abs((y.date || 0) - (p.date || 0)) / 864e5;
+      const hasDates = (y.date || 0) > 0 && (p.date || 0) > 0;
+      const days = hasDates ? Math.abs(y.date - p.date) / 864e5 : Infinity;
       const sim = tokenSim(yTok, pTok);
       if ((yEp && pEp && yEp === pEp) || (days <= 14 && sim >= 0.25) || sim >= 0.45) {
         usedYt.add(y.video); usedPod.add(pi); direct++; break;
@@ -1985,7 +2023,8 @@ function pairVerifyEpisodes(ytItems, podItems, ytTitle, podTitle) {
   const cands = [];
   for (const ym of yMeta) {
     for (const pm of pMeta) {
-      const days = Math.abs((ym.y.date || 0) - (pm.p.date || 0)) / 864e5;
+      const hasDates = (ym.y.date || 0) > 0 && (pm.p.date || 0) > 0;
+      const days = hasDates ? Math.abs(ym.y.date - pm.p.date) / 864e5 : Infinity;
       if (days > 10) continue;
       let score = 0, kind = '';
       if (ym.ep && pm.ep && ym.ep === pm.ep) { score = 0.92 - days * 0.01; kind = 'ep'; }
@@ -2006,14 +2045,14 @@ function pairVerifyEpisodes(ytItems, podItems, ytTitle, podTitle) {
 }
 
 function pairExtractYtLinks(raw) {
-  const text = pairStripInvis(raw);
+  const text = pairDecodeAmp(pairStripInvis(raw));
   const channels = new Set(), videos = new Set();
-  const explicitRe = /https?:\/\/(?:www\.|m\.)?youtube\.com\/(channel\/UC[\w-]{22}|@[\w.-]+|c\/[\w.-]+|user\/[\w.-]+)/gi;
+  const explicitRe = /https?:\/\/(?:www\.|m\.|music\.)?youtube\.com\/(channel\/UC[\w-]{22}|@[\w.-]+|c\/[\w.-]+|user\/[\w.-]+)/gi;
   let m;
   while ((m = explicitRe.exec(text))) {
     channels.add('https://www.youtube.com/' + m[1].replace(/[.,);\]/"']+$/, ''));
   }
-  const vanityRe = /https?:\/\/(?:www\.|m\.)?youtube\.com\/([a-zA-Z0-9_-]{3,50})(?=[/?#"'\s<>)]|$)/g;
+  const vanityRe = /https?:\/\/(?:www\.|m\.)?youtube\.com\/([a-z0-9_-]{3,50})(?=[/?#"'\s<>)]|$)/gi;
   while ((m = vanityRe.exec(text))) {
     const slug = m[1].replace(/[.,);\]]+$/, '');
     if (slug && !PAIR_YT_RESERVED.has(slug.toLowerCase())) channels.add('https://www.youtube.com/' + slug);
@@ -2035,16 +2074,23 @@ async function pairItunesLookup(id) {
 async function pairYtOembed(videoId) {
   const url = `https://www.youtube.com/oembed?url=${encodeURIComponent('https://www.youtube.com/watch?v=' + videoId)}&format=json`;
   const { result } = await fetchVia(url, null, t => JSON.parse(t));
-  const au = safeUrl(result?.author_url || '');
-  return /^https:\/\/(?:www\.|m\.)?youtube\.com\//i.test(au) ? au : '';
+  const au = toHttps(safeUrl(result?.author_url || ''));
+  return /^https?:\/\/(?:www\.|m\.)?youtube\.com\//i.test(au) ? au : '';
 }
 
-// App-Store-safe channel resolution: direct UC id, else standard <link rel="alternate"> feed autodiscovery.
-async function pairResolveYtChannel(rawUrl) {
+// App-Store-safe channel resolution: direct UC id (channel or Atom feed), video URL via official oEmbed,
+// else standard <link rel="alternate"> feed autodiscovery.
+async function pairResolveYtChannel(rawUrl, depth = 0) {
+  if (depth > 1) return null;
   const url = toHttps(safeUrl(rawUrl));
-  if (!url || !/^https?:\/\/(?:www\.|m\.)?youtube\.com\//i.test(url)) return null;
-  const direct = /\/channel\/(UC[\w-]{22})/.exec(url);
+  if (!url || !/^https?:\/\/(?:(?:www|m|music)\.)?(?:youtube\.com|youtu\.be)\//i.test(url)) return null;
+  const direct = /(?:\/channel\/|[?&]channel_id=)(UC[\w-]{22})/.exec(url);
   if (direct) return { channelId: direct[1], feedUrl: ytFeedUrl(direct[1]) };
+  const vid = ytId(url);
+  if (vid) {
+    const au = await pairYtOembed(vid).catch(() => '');
+    return au ? pairResolveYtChannel(au, depth + 1) : null;
+  }
   const { result: html } = await fetchVia(url, null, undefined, { page: true });
   const links = (html.match(/<link\b[^>]*>/gi) || []).join('');
   const feed = $$('link[rel~="alternate"][href]', new DOMParser().parseFromString(links, 'text/html'))
@@ -2126,6 +2172,23 @@ function pairReasonText(c) {
   return bits.join(' · ');
 }
 
+const pairItunesArt = r => r?.artworkUrl100 || r?.artworkUrl160 || r?.artworkUrl600 || '';
+
+async function fetchOrDiscoverFeed(url) {
+  let { result: text, via } = await fetchVia(url, null);
+  try { return { url, parsed: parseFeed(text, url), via }; } catch {}
+  const doc = new DOMParser().parseFromString(text, 'text/html');
+  let cands = $$('link[rel~="alternate"]', doc)
+    .filter(l => /rss|atom|feed\+json|xml/i.test(l.getAttribute('type') || '') && l.getAttribute('href'))
+    .map(l => absUrl(l.getAttribute('href'), url));
+  if (!cands.length) cands = ['/feed', '/rss', '/feed.xml', '/rss.xml', '/atom.xml'].map(p => absUrl(p, url));
+  for (const c of [...new Set(cands)]) {
+    if (!safeUrl(c)) continue;
+    try { const r = await fetchVia(c, via, t => parseFeed(t, c)); return { url: c, parsed: r.result, via: r.via }; } catch {}
+  }
+  throw new Error("Couldn't find a feed at that address");
+}
+
 async function discoverPodcastCandidates(ytFeed, { query = '', onProgress } = {}) {
   const ytItems = [...S.articles.values()]
     .filter(a => a.feedId === ytFeed.id && a.video)
@@ -2137,9 +2200,9 @@ async function discoverPodcastCandidates(ytFeed, { query = '', onProgress } = {}
   const ytLower = (ytFeed.title || '').trim().toLowerCase();
   const raw = new Map(); // normFeedUrl -> cand
 
-  const addRaw = (feedUrl, { name = '', artist = '', trackCount = 0, art = '', rank = 99, source = '' } = {}) => {
-    const clean = safeUrl(toHttps(feedUrl));
-    if (!clean) return;
+  const addRaw = (feedUrl, { name = '', artist = '', trackCount = 0, art = '', rank = 99, source = '', allowLocal = false } = {}) => {
+    const clean = safeUrl(toHttps(pairDecodeAmp(feedUrl)));
+    if (!clean || (!allowLocal && !isPublicWebUrl(clean))) return;
     const key = pairNormFeedUrl(clean);
     let c = raw.get(key);
     if (!c) {
@@ -2155,26 +2218,27 @@ async function discoverPodcastCandidates(ytFeed, { query = '', onProgress } = {}
   };
 
   const manual = query.trim();
-  const isUrlQuery = manual && (/^https?:\/\//i.test(manual) || (!/\s/.test(manual) && /[./]/.test(manual)));
+  // Match explicit URLs or domain/path strings like "atp.fm" or "feeds.example.com/show" (not titles like "20/20" or "Dr.Death")
+  const isUrlQuery = manual && (/^https?:\/\//i.test(manual) || (/^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}(?:[/:?#]|$)/i.test(manual) && !/\s/.test(manual)));
 
   if (isUrlQuery) {
     onProgress?.('Checking feed address…');
     let u = /^https?:\/\//i.test(manual) ? manual : 'https://' + manual.replace(/^\/+/, '');
-    try { u = (await resolveSpecial(u)) || u; } catch {}
-    addRaw(u, { rank: 0, source: 'manual-url' });
+    u = (await resolveSpecial(u)) || u;
+    addRaw(u, { rank: 0, source: 'manual-url', allowLocal: true });
   } else if (manual) {
     onProgress?.(`Searching podcasts for “${manual}”…`);
     const rows = await pairItunesSearch(manual, 'podcast', 10).catch(() => []);
-    rows.forEach((r, i) => addRaw(r.feedUrl, { name: r.collectionName, artist: r.artistName, trackCount: r.trackCount, art: r.artworkUrl100, rank: i, source: 'manual-search' }));
+    rows.forEach((r, i) => addRaw(r.feedUrl, { name: r.collectionName, artist: r.artistName, trackCount: r.trackCount, art: pairItunesArt(r), rank: i, source: 'manual-search' }));
   } else {
     onProgress?.('Searching podcast directories…');
     // 1. Scan already-downloaded YouTube descriptions for Apple Podcasts links, RSS feeds, or vanity domains
     const appleIds = new Set(), rssUrls = new Set(), vanityQueries = [];
     const appleRe = /https?:\/\/(?:podcasts|itunes)\.apple\.com\/[^\s"'<>]*?\/id(\d+)/gi;
-    const rssRe = /https?:\/\/(?:feeds\.[\w.-]+|rss\.[\w.-]+|anchor\.fm\/s\/[\w-]+\/podcast\/rss|[\w.-]+\/(?:feed|rss|podcast\.xml|feed\.xml))[^\s"'<>]*/gi;
+    const rssRe = /https?:\/\/(?:feeds\.[\w.-]+|rss\.[\w.-]+|anchor\.fm\/s\/[\w-]+\/podcast\/rss|[\w.-]+\/(?:feed|rss|podcast\.xml|feed\.xml)(?:[/?#]|$))[^\s"'<>]*/gi;
     const vanityRe = /https?:\/\/(?:apple|podcasts?)\.([a-z0-9-]+)\.(?:com|fm|co|io|net|org)/gi;
     for (const it of ytItems) {
-      const d = pairStripInvis(`${it.html || ''} ${it.text || ''}`);
+      const d = pairDecodeAmp(pairStripInvis(`${it.html || ''} ${it.text || ''}`));
       let m;
       appleRe.lastIndex = 0; while ((m = appleRe.exec(d))) appleIds.add(m[1]);
       rssRe.lastIndex = 0; while ((m = rssRe.exec(d))) rssUrls.add(m[0].replace(/[.,);\]]+$/, ''));
@@ -2201,10 +2265,10 @@ async function discoverPodcastCandidates(ytFeed, { query = '', onProgress } = {}
     }
 
     const tasks = [
-      ...[...appleIds].slice(0, 3).map(id => () => pairItunesLookup(id).then(r => r && addRaw(r.feedUrl, { name: r.collectionName, artist: r.artistName, trackCount: r.trackCount, art: r.artworkUrl100, rank: 0, source: 'yt-desc-apple' }))),
-      () => pairItunesSearch(ytFeed.title, 'podcast', 10).then(rows => rows.forEach((r, i) => addRaw(r.feedUrl, { name: r.collectionName, artist: r.artistName, trackCount: r.trackCount, art: r.artworkUrl100, rank: i, source: 'itunes-show' }))),
-      ...vanityQueries.slice(0, 1).map(vq => () => pairItunesSearch(vq, 'podcast', 5).then(rows => rows.forEach((r, i) => addRaw(r.feedUrl, { name: r.collectionName, artist: r.artistName, trackCount: r.trackCount, art: r.artworkUrl100, rank: i, source: 'itunes-vanity' })))),
-      ...epQueries.map(eq => () => pairItunesSearch(eq, 'podcastEpisode', 5).then(rows => rows.forEach((r, i) => addRaw(r.feedUrl, { name: r.collectionName, artist: r.artistName, trackCount: r.trackCount, art: r.artworkUrl100, rank: i, source: 'itunes-ep' })))),
+      ...[...appleIds].slice(0, 3).map(id => () => pairItunesLookup(id).then(r => r && addRaw(r.feedUrl, { name: r.collectionName, artist: r.artistName, trackCount: r.trackCount, art: pairItunesArt(r), rank: 0, source: 'yt-desc-apple' }))),
+      () => pairItunesSearch(ytFeed.title, 'podcast', 10).then(rows => rows.forEach((r, i) => addRaw(r.feedUrl, { name: r.collectionName, artist: r.artistName, trackCount: r.trackCount, art: pairItunesArt(r), rank: i, source: 'itunes-show' }))),
+      ...vanityQueries.slice(0, 1).map(vq => () => pairItunesSearch(vq, 'podcast', 5).then(rows => rows.forEach((r, i) => addRaw(r.feedUrl, { name: r.collectionName, artist: r.artistName, trackCount: r.trackCount, art: pairItunesArt(r), rank: i, source: 'itunes-vanity' })))),
+      ...epQueries.map(eq => () => pairItunesSearch(eq, 'podcastEpisode', 5).then(rows => rows.forEach((r, i) => addRaw(r.feedUrl, { name: r.collectionName, artist: r.artistName, trackCount: r.trackCount, art: pairItunesArt(r), rank: i, source: 'itunes-ep' })))),
     ];
     await pairMapLimit(tasks, 5, fn => fn());
   }
@@ -2231,13 +2295,20 @@ async function discoverPodcastCandidates(ytFeed, { query = '', onProgress } = {}
 
   const verifiedMap = new Map();
   await pairMapLimit(toVerify, 5, async c => {
-    const { result: parsed } = await fetchVia(c.feedUrl, null, t => parseFeed(t, c.feedUrl));
-    const podItems = (parsed?.items || []).filter(i => i.audio && !i.mediaVideo).slice(0, 35);
+    let feedUrl = c.feedUrl, parsed, via;
+    if (c.sources.has('manual-url')) {
+      const r = await fetchOrDiscoverFeed(c.feedUrl);
+      feedUrl = r.url; parsed = r.parsed; via = r.via;
+    } else {
+      const r = await fetchVia(c.feedUrl, null, t => parseFeed(t, c.feedUrl));
+      parsed = r.result; via = r.via;
+    }
+    const podItems = (parsed?.items || []).filter(i => i.audio && !i.mediaVideo).sort((a, b) => (b.date || 0) - (a.date || 0)).slice(0, 35);
     if (!podItems.length) return;
     const ov = pairVerifyEpisodes(ytItems, podItems, ytFeed.title, parsed.title || c.name);
     const podHay = `${parsed.link || ''} ${parsed.desc || ''} ` + podItems.slice(0, 10).map(i => i.html || '').join(' ');
     const chIdHit = !!(chId && podHay.includes(chId));
-    const title = parsed.title || c.name || host(c.feedUrl);
+    const title = parsed.title || c.name || host(feedUrl);
     const author = parsed.author || c.artist || '';
     const nameSim = tokenSim(ytToks, normTitleTokens(title));
     const artistSim = tokenSim(ytToks, normTitleTokens(author));
@@ -2255,13 +2326,14 @@ async function discoverPodcastCandidates(ytFeed, { query = '', onProgress } = {}
     // Detect unofficial YouTube-to-RSS mirrors (e.g. third-party scraper with direct YT links only,
     // different artist, and far fewer episodes than the real creator-linked feed)
     const mirrorPenalty = (ov.direct > 0 && ov.direct === ov.total && !creatorLinked && !exactArtist) ? 1 : 0;
-    const existing = pairExistingFeedFor('podcast', c.feedUrl);
-    verifiedMap.set(pairNormFeedUrl(c.feedUrl), {
-      kind: 'podcast', feedUrl: c.feedUrl, title, author, art: c.art || parsed.art || '',
+    const existing = pairExistingFeedFor('podcast', feedUrl);
+    verifiedMap.set(pairNormFeedUrl(feedUrl), {
+      kind: 'podcast', feedUrl, title, author, art: safeUrl(toHttps(c.art || parsed.art || '')),
       siteUrl: parsed.link || '', trackCount: Math.max(c.trackCount, parsed.items.length),
       tier, epMatches: ov.total, ytTotal: ov.ytTotal, direct: ov.direct, chIdHit,
       creatorLinked, exactArtist, mirrorPenalty, bestRank: c.bestRank,
-      existingFeedId: existing?.id || '', parsed,
+      via: via === 'app' ? undefined : via,
+      existingFeedId: existing?.id || '', parsed: pairTrimParsed(parsed),
     });
   });
 
@@ -2274,9 +2346,9 @@ async function discoverPodcastCandidates(ytFeed, { query = '', onProgress } = {}
       const existing = pairExistingFeedFor('podcast', c.feedUrl);
       out.push({
         kind: 'podcast', feedUrl: c.feedUrl, title: c.name || host(c.feedUrl), author: c.artist || '',
-        art: c.art || '', siteUrl: '', trackCount: c.trackCount, tier: 'search',
+        art: safeUrl(toHttps(c.art || '')), siteUrl: '', trackCount: c.trackCount, tier: 'search',
         epMatches: 0, ytTotal: nonShorts.length, direct: 0, chIdHit: false, creatorLinked: false,
-        exactArtist: false, mirrorPenalty: 0, bestRank: c.bestRank,
+        exactArtist: false, mirrorPenalty: 0, bestRank: c.bestRank, via: undefined,
         existingFeedId: existing?.id || '', parsed: null,
       });
     }
@@ -2305,7 +2377,7 @@ async function discoverYoutubeCandidates(podFeed, { query = '', onProgress } = {
   const authorToks = normTitleTokens(podAuthor);
 
   const chanHits = new Map(); // lowerUrl -> { url, sources: Set, epCount }
-  const vidHits = [];
+  const vidHits = new Map();  // vid -> { vid, src, epCount }
   const addCh = (u, src, epInc = 0) => {
     const clean = safeUrl(toHttps(u));
     if (!clean) return;
@@ -2315,46 +2387,70 @@ async function discoverYoutubeCandidates(podFeed, { query = '', onProgress } = {
     e.sources.add(src);
     e.epCount += epInc;
   };
-  const addVid = (vid, src) => { if (vid && !vidHits.some(x => x.vid === vid)) vidHits.push({ vid, src }); };
+  const addVid = (vid, src, epInc = 0) => {
+    if (!vid) return;
+    let e = vidHits.get(vid);
+    if (!e) { e = { vid, src, epCount: 0 }; vidHits.set(vid, e); }
+    e.epCount += epInc;
+  };
 
   const manual = query.trim();
   const resolvedByCid = new Map();
+  const pendingByCid = new Map(); // channelId -> Promise (dedupes concurrent fetches for same channel!)
+
+  const scoreYtTier = ({ ov, showSim, sources, epCount, forceInclude }) => {
+    const boilerplate = epCount >= 3 || sources.has('rss-channel') || sources.has('homepage') || sources.has('oembed(homepage)');
+    if (ov.total >= 2 || (ov.total >= 1 && (boilerplate || showSim >= 0.4 || sources.has('wikidata') || sources.has('yt-search')))) return 'verified';
+    if (boilerplate && showSim >= 0.4) return 'likely';
+    if (epCount >= 4 && (sources.has('rss-ep-notes') || sources.has('oembed(rss-ep-notes)'))) return 'likely';
+    if (sources.has('wikidata') && showSim >= 0.5) return 'likely';
+    if (forceInclude) return 'search';
+    return 'reject';
+  };
 
   const verifyChannel = async ({ channelId, feedUrl, sources, epCount = 0, img = '', handle = '', forceInclude = false }) => {
     if (!channelId || !/^UC[\w-]{22}$/.test(channelId)) return;
+    const cleanImg = safeUrl(toHttps(img));
+    const inflight = pendingByCid.get(channelId);
+    if (inflight) await inflight;
     const prev = resolvedByCid.get(channelId);
     if (prev) {
       sources.forEach(s => prev.sources.add(s));
       prev.boilerEps = Math.max(prev.boilerEps, epCount);
-      if (img && !prev.art) prev.art = img;
+      if (cleanImg && !prev.art) prev.art = cleanImg;
+      if (handle && prev.author === 'YouTube') prev.author = handle;
+      const nextTier = scoreYtTier({ ov: prev._ov, showSim: prev.showSim, sources: prev.sources, epCount: prev.boilerEps, forceInclude: forceInclude || prev.tier === 'search' });
+      const ord = { verified: 3, likely: 2, search: 1, reject: 0 };
+      if ((ord[nextTier] || 0) > (ord[prev.tier] || 0)) prev.tier = nextTier;
       return;
     }
-    const { result: parsed } = await fetchVia(feedUrl, null, t => parseFeed(t, feedUrl));
-    const ytItems = (parsed?.items || []).filter(i => i.video);
-    if (!ytItems.length && !forceInclude) return;
-    const ytTitle = parsed.title || handle || 'YouTube channel';
-    const ov = pairVerifyEpisodes(ytItems, podItems, ytTitle, podFeed.title);
-    const showSim = Math.max(tokenSim(podToks, normTitleTokens(ytTitle)), tokenSim(authorToks, normTitleTokens(ytTitle)));
-    const boilerplate = epCount >= 3 || sources.has('rss-channel') || sources.has('homepage');
-    let tier = 'reject';
-    if (ov.total >= 2 || (ov.total >= 1 && (boilerplate || showSim >= 0.4 || sources.has('wikidata') || sources.has('yt-search')))) tier = 'verified';
-    else if (boilerplate && showSim >= 0.4) tier = 'likely';
-    else if (epCount >= 4 && sources.has('rss-ep-notes')) tier = 'likely';
-    else if (sources.has('wikidata') && showSim >= 0.5) tier = 'likely';
-    else if (forceInclude) tier = 'search';
-    if (tier === 'reject') return;
-    const existing = pairExistingFeedFor('youtube', feedUrl, channelId);
-    resolvedByCid.set(channelId, {
-      kind: 'youtube', channelId, feedUrl, title: ytTitle, author: handle || parsed.author || 'YouTube',
-      art: safeUrl(toHttps(img)), siteUrl: 'https://www.youtube.com/channel/' + channelId,
-      trackCount: ytItems.length, tier, epMatches: ov.total, ytTotal: ov.ytTotal, direct: ov.direct,
-      boilerEps: epCount, showSim, sources: new Set(sources), existingFeedId: existing?.id || '', parsed,
-    });
+    const p = (async () => {
+      const { result: parsed, via } = await fetchVia(feedUrl, null, t => parseFeed(t, feedUrl));
+      const ytItems = (parsed?.items || []).filter(i => i.video);
+      if (!ytItems.length && !forceInclude) return;
+      const ytTitle = parsed.title || handle || 'YouTube channel';
+      const ov = pairVerifyEpisodes(ytItems, podItems, ytTitle, podFeed.title);
+      const showSim = Math.max(tokenSim(podToks, normTitleTokens(ytTitle)), tokenSim(authorToks, normTitleTokens(ytTitle)));
+      const srcSet = new Set(sources);
+      const tier = scoreYtTier({ ov, showSim, sources: srcSet, epCount, forceInclude });
+      if (tier === 'reject') return;
+      const existing = pairExistingFeedFor('youtube', feedUrl, channelId);
+      resolvedByCid.set(channelId, {
+        kind: 'youtube', channelId, feedUrl, title: ytTitle, author: handle || parsed.author || 'YouTube',
+        art: cleanImg, siteUrl: 'https://www.youtube.com/channel/' + channelId,
+        trackCount: ytItems.length, tier, epMatches: ov.total, ytTotal: ov.ytTotal, direct: ov.direct,
+        boilerEps: epCount, showSim, sources: srcSet, _ov: ov,
+        via: via === 'app' ? undefined : via,
+        existingFeedId: existing?.id || '', parsed: pairTrimParsed(parsed),
+      });
+    })().finally(() => pendingByCid.delete(channelId));
+    pendingByCid.set(channelId, p);
+    await p;
   };
 
   if (manual) {
     const handleMatch = /^@([\w.-]{2,50})$/.exec(manual);
-    const ytUrlMatch = /^(?:https?:\/\/)?(?:www\.|m\.)?youtube\.com\//i.test(manual);
+    const ytUrlMatch = /^(?:https?:\/\/)?(?:(?:www|m|music)\.)?(?:youtube\.com|youtu\.be)\//i.test(manual);
     if (handleMatch || ytUrlMatch) {
       onProgress?.('Resolving YouTube channel…');
       const target = handleMatch ? 'https://www.youtube.com/' + manual : (/^https?:\/\//i.test(manual) ? manual : 'https://' + manual);
@@ -2384,23 +2480,29 @@ async function discoverYoutubeCandidates(podFeed, { query = '', onProgress } = {
     for (const it of podItems.slice(0, 15)) {
       const { channels, videos } = pairExtractYtLinks(`${it.link || ''} ${it.html || ''} ${it.text || ''}`);
       for (const c of new Set(channels)) addCh(c, 'rss-ep-notes', 1);
-      for (const v of videos.slice(0, 2)) addVid(v, 'rss-ep-notes');
+      for (const v of new Set(videos.slice(0, 2))) addVid(v, 'rss-ep-notes', 1);
     }
 
-    // 2. Scan the show's own first-party homepage
+    // 2. Scan the show's own first-party homepage (public hosts only) concurrently with oEmbed on RSS video links
     const site = safeUrl(toHttps(podFeed.siteUrl || ''));
-    if (site && !/^https?:\/\/(?:www\.|m\.)?youtube\.com\//i.test(site)) {
-      try {
-        const { result: html } = await fetchVia(site, null, undefined, { page: true });
-        const { channels, videos } = pairExtractYtLinks(html);
-        channels.forEach(c => addCh(c, 'homepage'));
-        videos.slice(0, 3).forEach(v => addVid(v, 'homepage'));
-      } catch {}
-    }
+    const homeTask = (site && isPublicWebUrl(site) && !/^https?:\/\/(?:(?:www|m|music)\.)?(?:youtube\.com|youtu\.be)\//i.test(site))
+      ? fetchVia(site, null, undefined, { page: true }).then(({ result: html }) => {
+          const { channels, videos } = pairExtractYtLinks(html.slice(0, 500000));
+          channels.forEach(c => addCh(c, 'homepage'));
+          videos.slice(0, 3).forEach(v => addVid(v, 'homepage'));
+        }).catch(() => {})
+      : Promise.resolve();
+    const initialVids = [...vidHits.values()].slice(0, 4);
+    const oembedTask = pairMapLimit(initialVids, 4, async ({ vid, src, epCount }) => {
+      const au = await pairYtOembed(vid);
+      if (au) addCh(au, `oembed(${src})`, epCount);
+    });
+    await Promise.all([homeTask, oembedTask]);
 
-    // 3. Resolve up to 4 embedded/linked video IDs via YouTube official oEmbed
-    if (vidHits.length) {
-      await pairMapLimit(vidHits.slice(0, 4), 4, async ({ vid, src }) => {
+    // Resolve any newly discovered homepage video IDs via oEmbed (up to 2)
+    const homeVids = [...vidHits.values()].filter(v => v.src === 'homepage' && !initialVids.includes(v)).slice(0, 2);
+    if (homeVids.length) {
+      await pairMapLimit(homeVids, 2, async ({ vid, src }) => {
         const au = await pairYtOembed(vid);
         if (au) addCh(au, `oembed(${src})`);
       });
@@ -2446,21 +2548,29 @@ async function discoverYoutubeCandidates(podFeed, { query = '', onProgress } = {
     .slice(0, manual ? 8 : 5);
 }
 
-async function subscribeAndPair(sourceFeedId, cand) {
-  const src = S.feedMap.get(sourceFeedId); if (!src || !cand) return false;
-  const existing = pairExistingFeedFor(cand.kind, cand.feedUrl, cand.channelId);
-  if (existing) {
-    pairFeeds(src.id, existing.id);
+async function subscribeAndPair(sourceFeedId, cand, expectedRun = null) {
+  const src0 = S.feedMap.get(sourceFeedId); if (!src0 || !cand) return false;
+  const existing0 = pairExistingFeedFor(cand.kind, cand.feedUrl, cand.channelId);
+  if (existing0) {
+    pairFeeds(src0.id, existing0.id);
     return true;
   }
   const url = safeUrl(toHttps(cand.feedUrl));
   if (!url) throw new Error('Invalid feed address');
   let parsed = cand.parsed;
-  let via = undefined;
+  let via = cand.via;
   if (!parsed) {
     const r = await fetchVia(url, null, t => parseFeed(t, url));
     parsed = r.result;
     via = r.via === 'app' ? undefined : r.via;
+  }
+  // Re-validate after any await: user may have cancelled/closed dialog, deleted source feed, or subscribed concurrently
+  if (expectedRun !== null && expectedRun !== PAIR.run) return false;
+  const src = S.feedMap.get(sourceFeedId); if (!src) return false;
+  const existing = pairExistingFeedFor(cand.kind, url, cand.channelId) || S.feedMap.get(hash(url));
+  if (existing) {
+    pairFeeds(src.id, existing.id);
+    return true;
   }
   const feed = {
     id: hash(url), url,
@@ -2564,9 +2674,9 @@ function ytDoctorTick() {
     el.src = nextUrl;
   }
 }
-function renderPairSubscribed(f) {
+function renderPairSubscribed(f, excludeIds = null) {
   const yt = isYtFeed(f);
-  const cands = S.feeds.filter(x => x.id !== f.id && (yt ? isPodFeed(x) : isYtFeed(x)));
+  const cands = S.feeds.filter(x => x.id !== f.id && (yt ? isPodFeed(x) : isYtFeed(x)) && (!excludeIds || x.id === f.pair || !excludeIds.has(x.id)));
   const fTok = normTitleTokens(f.title);
   const scored = cands.map(c => {
     const on = f.pair === c.id;
@@ -2579,29 +2689,34 @@ function renderPairSubscribed(f) {
   $('#pair-list').innerHTML = scored.map(({ c, on, sim }) => {
     const other = c.pair && c.pair !== f.id ? S.feedMap.get(c.pair) : null;
     const meta = on ? 'Currently paired' : other ? 'Paired with ' + esc(other.title) : (sim >= 0.65 ? 'Likely match · ' : '') + esc(host(c.url));
-    return `<li><button type="button" class="pair-item${on ? ' on' : ''}" data-pick="${esc(c.id)}">${favicon(c)}<span class="pt"><b>${esc(c.title)}</b><small>${meta}</small></span>${on ? ic('check') : ''}</button></li>`;
+    return `<li><button type="button" class="pair-item${on ? ' on' : ''}" data-pick="${esc(c.id)}"${on ? ' disabled' : ''}>${favicon(c)}<span class="pt"><b>${esc(c.title)}</b><small>${meta}</small></span>${on ? ic('check') : ''}</button></li>`;
   }).join('');
 }
 
-function renderPairFound(f, cands, statusText, { manual = false, loading = false } = {}) {
+function renderPairFound(f, cands, statusText, { manual = false, loading = false, idle = false } = {}) {
   PAIR.cands = new Map();
   $('#pair-status').textContent = statusText || '';
-  $('#pair-retry').hidden = loading || manual;
+  const retry = $('#pair-retry');
+  retry.hidden = loading;
+  retry.textContent = idle ? 'Find matches' : manual ? 'Show auto matches' : 'Search again';
   $('#pair-auto-h').textContent = manual ? 'Search results' : 'Likely matches';
   const list = $('#pair-found');
+  const shownIds = new Set();
   if (!cands.length) {
     list.innerHTML = '';
+    if (!idle) renderPairSubscribed(f);
     return;
   }
   list.innerHTML = cands.map((c, idx) => {
     const key = String(idx);
     PAIR.cands.set(key, c);
     const existing = pairExistingFeedFor(c.kind, c.feedUrl, c.channelId);
+    if (existing) shownIds.add(existing.id);
     const pairedHere = !!(existing && f.pair === existing.id);
-    const letter = esc((c.title || '?').trim()[0] || '?');
+    const letter = esc(pairInitial(c.title));
     const isYt = c.kind === 'youtube';
     const art = c.art
-      ? `<img class="pair-art${isYt ? ' yt' : ''}" src="${esc(c.art)}" alt="" loading="lazy" referrerpolicy="no-referrer">`
+      ? `<img class="pair-art${isYt ? ' yt' : ''}" data-l="${letter}" src="${esc(c.art)}" alt="" loading="lazy" referrerpolicy="no-referrer">`
       : `<span class="pair-art-l${isYt ? ' yt' : ''}" aria-hidden="true">${letter}</span>`;
     const badge = c.tier === 'verified'
       ? '<span class="pair-badge ver">Verified</span>'
@@ -2611,8 +2726,10 @@ function renderPairFound(f, cands, statusText, { manual = false, loading = false
     const why = pairReasonText(c);
     const btnCls = pairedHere ? 'btn done' : (c.tier === 'verified' || c.tier === 'likely' ? 'btn primary' : 'btn');
     const btnLbl = pairedHere ? `${ic('check')}Paired` : existing ? 'Pair' : 'Subscribe & Pair';
-    return `<li class="pair-cand">${art}<span class="pt"><b>${esc(c.title)}</b>${c.author ? `<small>${esc(c.author)}</small>` : ''}<span class="pair-why">${badge}${why ? `<span>${esc(why)}</span>` : ''}</span></span><button type="button" class="${btnCls}" data-pcand="${key}"${pairedHere ? ' disabled' : ''}>${btnLbl}</button></li>`;
+    const ariaLbl = pairedHere ? `${c.title}, already paired` : existing ? `Pair with ${c.title}` : `Subscribe and pair with ${c.title}`;
+    return `<li class="pair-cand">${art}<span class="pt"><b>${esc(c.title)}</b>${c.author ? `<small>${esc(c.author)}</small>` : ''}<span class="pair-why">${badge}${why ? `<span>${esc(why)}</span>` : ''}</span></span><button type="button" class="${btnCls}" data-pcand="${key}" aria-label="${esc(ariaLbl)}"${pairedHere ? ' disabled' : ''}>${btnLbl}</button></li>`;
   }).join('');
+  renderPairSubscribed(f, shownIds);
 }
 
 async function runPairDiscovery(f, { query = '', fresh = false } = {}) {
@@ -2635,22 +2752,33 @@ async function runPairDiscovery(f, { query = '', fresh = false } = {}) {
       ? await discoverPodcastCandidates(f, { query: manual, onProgress })
       : await discoverYoutubeCandidates(f, { query: manual, onProgress });
     if (run !== PAIR.run) return;
-    if (!manual) PAIR.cache.set(cacheKey, { at: Date.now(), items });
+    const hasSrcItems = [...S.articles.values()].some(a => a.feedId === f.id);
+    if (!manual && (items.length || hasSrcItems)) pairCacheSet(cacheKey, items);
     const emptyMsg = manual
       ? (yt ? `No podcasts found for “${manual}”. Try another term or paste an RSS / Apple Podcasts link.`
         : IN_APP ? `No YouTube channel found for “${manual}”. Paste a channel address like youtube.com/@name or @handle.`
         : `No YouTube channels found for “${manual}”. Try another term or paste a channel URL.`)
       : `No strong ${yt ? 'podcast' : 'YouTube'} match found automatically. Search by name or paste a link above.`;
     renderPairFound(f, items, items.length ? '' : emptyMsg, { manual: !!manual, loading: false });
+    if (items.length) announce(`Found ${items.length} ${items.length === 1 ? 'match' : 'matches'} for ${f.title}.`);
   } catch (e) {
     if (run !== PAIR.run) return;
-    renderPairFound(f, [], `Couldn't search right now (${e.message || 'network error'}).`, { manual: !!manual, loading: false });
+    renderPairFound(f, [], e.message || "Couldn't search right now.", { manual: !!manual, loading: false });
+  }
+}
+
+function setPairBusy(busy) {
+  PAIR.busy = busy;
+  for (const el of $$('#pair-found button, #pair-list button, #pair-go, #pair-retry, #pair-add, #pair-clear')) {
+    if (busy) { el.dataset.wasDis = el.disabled ? '1' : ''; el.disabled = true; }
+    else { el.disabled = el.dataset.wasDis === '1'; delete el.dataset.wasDis; }
   }
 }
 
 function openPairDialog(feedId) {
   const f = S.feedMap.get(feedId); if (!f) return;
   const yt = isYtFeed(f);
+  PAIR.busy = false;
   PAIR.modal = { mode: 'feed', feedId: f.id };
   $('#pair-title').textContent = yt ? `Pair podcast with ${f.title}` : `Pair YouTube with ${f.title}`;
   $('#pair-intro').textContent = yt
@@ -2668,7 +2796,16 @@ function openPairDialog(feedId) {
   $('#pair-clear').hidden = !f.pair;
   $('#pair-clear').textContent = 'Unpair show';
   $('#dlg-pair').showModal();
-  runPairDiscovery(f);
+  if (f.pair) {
+    const hit = PAIR.cache.get(f.id);
+    if (hit && Date.now() - hit.at < 30 * 60e3 && hit.items.length) {
+      renderPairFound(f, hit.items, '', { manual: false, loading: false });
+    } else {
+      renderPairFound(f, [], 'Already paired. Tap “Find matches” or search above to look for another show.', { idle: true });
+    }
+  } else {
+    runPairDiscovery(f);
+  }
 }
 function openEpLinkDialog(articleId) {
   const a = S.articles.get(articleId); if (!a) return;
@@ -3124,6 +3261,7 @@ function parseRss2Json(j, base) {
   if (j.status !== 'ok') throw new Error(j.message || 'Feed service error');
   return {
     title: j.feed.title || '', link: safeUrl(j.feed.link || '', base),
+    desc: j.feed.description || '', author: j.feed.author || '', art: safeUrl(j.feed.image || '', base),
     items: j.items.map(i => {
       const link = safeUrl(i.link || '', base);
       const e = i.enclosure, elink = e?.link ? safeUrl(e.link, base) : '';
@@ -3141,6 +3279,8 @@ function parseJsonFeed(j, base) {
   if (!j || !Array.isArray(j.items)) throw new Error('Not a valid feed');
   return {
     title: j.title || '', link: safeUrl(j.home_page_url || '', base),
+    desc: j.description || '', author: (j.authors || [j.author]).filter(Boolean).map(a => a.name).join(', '),
+    art: safeUrl(j.icon || j.favicon || '', base),
     items: j.items.map(i => {
       const link = safeUrl(i.url || i.external_url || '', base);
       const att = (i.attachments || []).find(x => /^audio/.test(x.mime_type || '') && safeUrl(x.url, base))
@@ -4091,6 +4231,7 @@ function removeFeed(id) {
   const f = S.feedMap.get(id); if (!f || f.home) return;
   const now = Date.now();
   for (const x of S.feeds) if (x.pair === id) { x.pair = ''; x.pat = x.at = now; }
+  PAIR.cache.delete(id);
   S.feeds = S.feeds.filter(x => x.id !== id); saveFeeds();
   const dels = [];
   for (const a of S.articles.values()) if (a.feedId === id && !a.starred) dels.push(a.id);
@@ -5469,6 +5610,9 @@ function bind() {
       if (el.dataset.fh && iconMap?.[el.dataset.fh]) { delete iconMap[el.dataset.fh]; lsSet('feedme.icons', iconMap); }
       el.outerHTML = `<span class="fav-l" aria-hidden="true">${esc(el.dataset.l || '?')}</span>`;
     }
+    else if (el.classList.contains('pair-art')) {
+      el.outerHTML = `<span class="pair-art-l${el.classList.contains('yt') ? ' yt' : ''}" aria-hidden="true">${esc(el.dataset.l || '?')}</span>`;
+    }
     else if (el.classList.contains('cimg')) { const it = el.closest('.item'); el.closest('.media')?.remove(); it?.classList.remove('hero'); it?.classList.add('noimg'); }
     else if (el.classList.contains('thumb') || el.closest('figure.hero')) (el.closest('figure.hero') || el).remove();
   }, true);
@@ -5644,38 +5788,50 @@ function bind() {
   });
   $('#pair-form').addEventListener('submit', e => {
     e.preventDefault();
+    if (PAIR.busy) return;
     const m = PAIR.modal; if (!m || m.mode !== 'feed') return;
     const f = S.feedMap.get(m.feedId); if (!f) return;
     const q = $('#pair-q').value.trim();
-    $('#pair-q').blur();
+    if (matchMedia('(pointer:coarse)').matches) $('#pair-q').blur();
     runPairDiscovery(f, { query: q, fresh: !q });
   });
   $('#pair-retry').onclick = () => {
+    if (PAIR.busy) return;
     const m = PAIR.modal; if (!m || m.mode !== 'feed') return;
     const f = S.feedMap.get(m.feedId); if (!f) return;
     $('#pair-q').value = '';
-    runPairDiscovery(f, { fresh: true });
+    runPairDiscovery(f, { fresh: $('#pair-retry').textContent === 'Search again' });
   };
   $('#pair-found').addEventListener('click', async e => {
-    const b = e.target.closest('[data-pcand]'); if (!b || b.disabled || !PAIR.modal || PAIR.modal.mode !== 'feed') return;
+    const b = e.target.closest('[data-pcand]');
+    if (!b || b.disabled || PAIR.busy || !PAIR.modal || PAIR.modal.mode !== 'feed') return;
     const cand = PAIR.cands.get(b.dataset.pcand); if (!cand) return;
     const fid = PAIR.modal.feedId;
+    const existing = pairExistingFeedFor(cand.kind, cand.feedUrl, cand.channelId);
+    const run = ++PAIR.run;
     const prevHtml = b.innerHTML;
-    b.disabled = true;
-    b.textContent = cand.existingFeedId ? 'Pairing…' : 'Subscribing…';
+    setPairBusy(true);
+    b.textContent = existing ? 'Pairing…' : 'Subscribing…';
     try {
-      await subscribeAndPair(fid, cand);
-      $('#dlg-pair').close();
-      if ($('#dlg-manage').open) renderManage();
+      const ok = await subscribeAndPair(fid, cand, run);
+      if (run === PAIR.run && $('#dlg-pair').open) {
+        setPairBusy(false);
+        if (ok) {
+          $('#dlg-pair').close();
+          if ($('#dlg-manage').open) renderManage();
+        }
+      }
     } catch (err) {
-      b.disabled = false;
-      b.innerHTML = prevHtml;
+      if (run === PAIR.run) {
+        setPairBusy(false);
+        b.innerHTML = prevHtml;
+      }
       toast(`Couldn't pair: ${err.message || 'feed unavailable'}`);
     }
   });
-  $('#dlg-pair').addEventListener('close', () => { PAIR.run++; });
+  $('#dlg-pair').addEventListener('close', () => { PAIR.run++; PAIR.busy = false; });
   $('#pair-list').addEventListener('click', e => {
-    const b = e.target.closest('[data-pick]'); if (!b || !PAIR.modal) return;
+    const b = e.target.closest('[data-pick]'); if (!b || b.disabled || PAIR.busy || !PAIR.modal) return;
     const m = PAIR.modal;
     $('#dlg-pair').close();
     if (m.mode === 'feed') { pairFeeds(m.feedId, b.dataset.pick); if ($('#dlg-manage').open) renderManage(); }
@@ -6425,6 +6581,7 @@ function customized() {
 }
 function forgetLocal() {
   AC.applying = true; S.feeds = []; saveFeeds(); AC.applying = false;
+  PAIR.cache.clear(); PAIR.cands.clear(); PAIR.run++;
   S.articles.clear(); DB.clear(); S.selectedId = null; S.view = { type: 'all' };
   ['feedme.gone', 'feedme.stars', 'feedme.place', 'feedme.podmarks', 'feedme.ytsimilar', 'feedme.tvseen'].forEach(k => localStorage.removeItem(k));
   podMarks = null;
