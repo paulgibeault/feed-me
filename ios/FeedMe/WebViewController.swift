@@ -14,7 +14,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
     private var webMediaSuspended = false
     private var webMediaToken = 0
     /// Foreground handoff payload held while WebContent reloads after a background process termination.
-    private var pendingForegroundPayload: [String: Any]?
+    private var pendingForegroundPayload: (payload: [String: Any], at: Date)?
     private let home: URL = {
         #if DEBUG
         // a launch argument (-FeedMeURL http://mac.local:8080/index.html) points a development build at a served copy
@@ -143,9 +143,9 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
     /// `didEnterBackground` never collides with `WebKit.GPU` or starts a cold background `AVPlayer` without active audio IO.
     @objc private func appWillResignActive() {
         let inFsOrPiP = webViewInFullscreenOrPiP
-        guard StreamDoctor.shared.canPrepareHandoff(webInFullscreenOrPiP: inFsOrPiP) else { return }
-        suspendWebMedia(true)
-        if let payload = StreamDoctor.shared.handleAppWillResignActive(webInFullscreenOrPiP: inFsOrPiP), hasPage {
+        if let payload = StreamDoctor.shared.handleAppWillResignActive(webInFullscreenOrPiP: inFsOrPiP, beforePrepare: { [weak self] in
+            self?.suspendWebMedia(true)
+        }), hasPage {
             emit("app", payload)
         }
     }
@@ -184,7 +184,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
             return
         }
         if !hasPage, payload["handoff"] != nil {
-            pendingForegroundPayload = payload
+            pendingForegroundPayload = (payload, Date())
         }
         let resumingVideo = (payload["handoff"] as? String == "to-video") && (payload["resume"] as? Bool == true)
         suspendWebMedia(false, pauseIfUnsuspending: !resumingVideo) { [weak self] in
@@ -339,12 +339,21 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         case "audio.state": replyHandler(audio.state(), nil)
         case "doctor.sync":
             StreamDoctor.shared.syncFromPage(args)
-            if var pending = pendingForegroundPayload, hasPage {
+            if let entry = pendingForegroundPayload {
                 pendingForegroundPayload = nil
-                if pending["handoff"] as? String == "kept-audio" {
-                    pending["audioT"] = AudioEngine.shared.currentPosition
+                var pending = entry.payload
+                let audioId = pending["audioId"] as? String ?? ""
+                // Deliver only if recent (<= 15s) and native player still holds that handoff episode;
+                // downgrade kept-audio to sync-paused if the listener paused while WebContent reloaded.
+                if Date().timeIntervalSince(entry.at) <= 15, !audioId.isEmpty, AudioEngine.shared.currentKey == audioId {
+                    if pending["handoff"] as? String == "kept-audio" {
+                        pending["audioT"] = AudioEngine.shared.currentPosition
+                        if AudioEngine.shared.isPaused {
+                            pending["handoff"] = "sync-paused"
+                        }
+                    }
+                    emit("app", pending)
                 }
-                emit("app", pending)
             }
             replyHandler(true, nil)
         case "doctor.log":

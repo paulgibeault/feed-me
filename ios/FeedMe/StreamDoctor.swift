@@ -56,6 +56,7 @@ final class StreamDoctor: NSObject {
     private var log: [FlightEvent]
     private var lastProgressAt = Date.distantPast
     private var lastProgressTime: Double = -1
+    private var playingAnchorTime: Double = -1
     private var stallSince: Date?
     private var stallAttempts = 0
     private var nextRetryAt = Date.distantPast
@@ -238,9 +239,11 @@ final class StreamDoctor: NSObject {
                 AudioEngine.shared.clearStandby()
             }
         }
-        // Pre-warm the paired podcast into standby as soon as a paired video is open (not only after play begins),
-        // so locking even 200 ms after pressing Play finds the remote MP3 already readyToPlay.
-        if checkpoint.handoffEnabled, !checkpoint.handoffActive, !handoffPrepared,
+        // Pre-warm the paired podcast into standby as soon as a paired video is open (unless another native podcast
+        // is actively playing or we are offline), so locking soon after Play finds the asset metadata already warmed.
+        let otherNativePlaying = checkpoint.engine == "native" && checkpoint.intent == "playing" && !ytPlaying
+        let online = NetState.shared.state["online"] == true
+        if checkpoint.handoffEnabled, !checkpoint.handoffActive, !handoffPrepared, !otherNativePlaying, online,
            (ytPlaying || checkpoint.readerOnPaired),
            let pid = pairedId, let uStr = pairedUrl, let u = URL(string: uStr), u.isWebURL {
             let target = max(0, checkpoint.ytTime + checkpoint.syncOffset)
@@ -312,10 +315,25 @@ final class StreamDoctor: NSObject {
         persist(force: true)
     }
 
-    func nativeProgress(time: Double, waitingReason: AVPlayer.WaitingReason?) {
+    func nativeProgress(time: Double, waitingReason: AVPlayer.WaitingReason?, isActuallyPlaying: Bool) {
         guard checkpoint.engine == "native", checkpoint.intent == "playing", !interrupted else { return }
         let now = Date()
-        if lastProgressTime < 0 || abs(time - lastProgressTime) >= 0.35 {
+        guard isActuallyPlaying, waitingReason == nil else {
+            // Still buffering/waiting (e.g. during a handoff seek): never stop silenceBridge or clear stalls yet!
+            if waitingReason != nil, stallSince == nil {
+                stallSince = now
+                record("stall", "waiting reason=\(waitingReason?.rawValue ?? "?") t=\(Int(time))s")
+            }
+            return
+        }
+        // Establish a `.playing` anchor first so an initial seek jump (0s -> 119s while buffering) never counts as rendered progress.
+        if playingAnchorTime < 0 || time < playingAnchorTime - 0.5 {
+            playingAnchorTime = time
+            lastProgressTime = time
+            return
+        }
+        if time - playingAnchorTime >= 0.35 {
+            playingAnchorTime = time
             lastProgressTime = time
             lastProgressAt = now
             stallSince = nil
@@ -325,11 +343,6 @@ final class StreamDoctor: NSObject {
             }
             AudioEngine.shared.stopSilenceBridge()
             endBgTask()
-            return
-        }
-        if waitingReason != nil, stallSince == nil {
-            stallSince = now
-            record("stall", "waiting reason=\(waitingReason?.rawValue ?? "?") t=\(Int(time))s")
         }
     }
 
@@ -357,33 +370,23 @@ final class StreamDoctor: NSObject {
         return checkpoint.ytTime + elapsed
     }
 
-    /// Returns true when `willResignActive` should silence WebKit media and prepare Pocket Handoff.
-    func canPrepareHandoff(webInFullscreenOrPiP: Bool) -> Bool {
-        guard !webInFullscreenOrPiP, !checkpoint.handoffActive, !handoffPrepared else { return false }
+    /// Called synchronously from `UIApplication.willResignActiveNotification` while the app is STILL foreground-eligible
+    /// to reclaim `AVAudioSession` from `WebKit.GPU` (iOS rejects `setActive(true)` once `didEnterBackground` has started
+    /// if another process like `WebKit.GPU` held audio). Runs `beforePrepare` (suspending WebKit media) first, then starts
+    /// a silent zero-PCM audio bridge so CoreAudio / A2DP stays active across lock while remaining inaudible.
+    func handleAppWillResignActive(webInFullscreenOrPiP: Bool, beforePrepare: (() -> Void)? = nil) -> [String: Any]? {
+        prepResumeWork?.cancel()
+        prepResumeWork = nil
+        guard !webInFullscreenOrPiP, !checkpoint.handoffActive, !handoffPrepared else { return nil }
         let ytActiveOrResuming = checkpoint.ytPlaying || (checkpoint.engine == "yt" && checkpoint.intent == "playing")
         guard checkpoint.handoffEnabled,
               ytActiveOrResuming,
-              checkpoint.pairedAudioId != nil,
-              let uStr = checkpoint.pairedAudioUrl,
-              let url = URL(string: uStr), url.isWebURL else {
-            return false
-        }
-        return true
-    }
-
-    /// Called synchronously from `UIApplication.willResignActiveNotification` while the app is STILL foreground-eligible
-    /// to reclaim `AVAudioSession` from `WebKit.GPU` (iOS rejects `setActive(true)` once `didEnterBackground` has started
-    /// if another process like `WebKit.GPU` held audio). Starts a silent zero-PCM audio bridge so CoreAudio / A2DP stays
-    /// active across lock while remaining completely inaudible for Notification/Control Center pulls.
-    func handleAppWillResignActive(webInFullscreenOrPiP: Bool) -> [String: Any]? {
-        prepResumeWork?.cancel()
-        prepResumeWork = nil
-        guard canPrepareHandoff(webInFullscreenOrPiP: webInFullscreenOrPiP),
               let pid = checkpoint.pairedAudioId,
               let uStr = checkpoint.pairedAudioUrl,
               let url = URL(string: uStr), url.isWebURL else {
             return nil
         }
+        beforePrepare?()
         handoffSeq += 1
         let seq = handoffSeq
         handoffPrepared = true
@@ -414,6 +417,7 @@ final class StreamDoctor: NSObject {
         let ytActiveOrResuming = handoffPrepared || checkpoint.ytPlaying || (checkpoint.engine == "yt" && checkpoint.intent == "playing")
         record("app", "bg seq=\(seq) pip=\(webInFullscreenOrPiP) prep=\(handoffPrepared) ytPlaying=\(checkpoint.ytPlaying) handoff=\(checkpoint.handoffEnabled) paired=\(checkpoint.pairedAudioId != nil)")
         if webInFullscreenOrPiP {
+            if handoffPrepared { AudioEngine.shared.stopSilenceBridge() }
             handoffPrepared = false
             return ["state": "background", "seq": seq, "pip": true]
         }
@@ -422,6 +426,7 @@ final class StreamDoctor: NSObject {
               let pid = checkpoint.pairedAudioId,
               let uStr = checkpoint.pairedAudioUrl,
               let url = URL(string: uStr), url.isWebURL else {
+            if handoffPrepared { AudioEngine.shared.stopSilenceBridge() }
             handoffPrepared = false
             return ["state": "background", "seq": seq, "pip": false]
         }
@@ -606,6 +611,7 @@ final class StreamDoctor: NSObject {
             // and fires .began in the app process when YouTube starts playing).
             if checkpoint.engine == "native" {
                 interrupted = true
+                AudioEngine.shared.stopSilenceBridge()
                 stopWatchdog()
             }
             record("interrupt", "began engine=\(checkpoint.engine) intent=\(checkpoint.intent)\(reasonDesc)")
@@ -635,6 +641,7 @@ final class StreamDoctor: NSObject {
                     emitStatus("resumed", detail: "Resumed after interruption")
                 } else {
                     // Another app (e.g. Spotify/Music) took audio or iOS declined resume: do not hijack it back.
+                    AudioEngine.shared.stopSilenceBridge()
                     checkpoint.intent = "paused"
                     stopWatchdog()
                     persist(force: true)
@@ -656,10 +663,13 @@ final class StreamDoctor: NSObject {
         switch reason {
         case .oldDeviceUnavailable:
             // AirPods removed or Bluetooth disconnected: respect iOS's pause so audio never blasts from the speaker.
-            if checkpoint.engine == "native" {
-                checkpoint.intent = "paused"
-                stopWatchdog()
-                persist(force: true)
+            if checkpoint.engine == "native" || handoffPrepared {
+                AudioEngine.shared.stopSilenceBridge()
+                if checkpoint.engine == "native" {
+                    checkpoint.intent = "paused"
+                    stopWatchdog()
+                    persist(force: true)
+                }
             }
             emitStatus("route-unplugged", detail: route)
         case .newDeviceAvailable, .override, .categoryChange:
@@ -698,6 +708,7 @@ final class StreamDoctor: NSObject {
         // A fresh network path (e.g. tunnel → 5G or Wi-Fi → 5G) resets prior stall exhaustion.
         stallAttempts = 0
         nextRetryAt = .distantPast
+        lastProgressAt = Date()
         startWatchdog()
         let before = AudioEngine.shared.currentPosition
         DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) { [weak self] in
@@ -718,6 +729,7 @@ final class StreamDoctor: NSObject {
         nextRetryAt = .distantPast
         lastProgressAt = Date()
         lastProgressTime = pos
+        playingAnchorTime = -1
     }
 
     private func startWatchdog() {
@@ -745,8 +757,22 @@ final class StreamDoctor: NSObject {
         let now = Date()
         let stalledFor = now.timeIntervalSince(lastProgressAt)
         if stalledFor >= 6.0 && now >= nextRetryAt {
+            if stalledFor > 300.0 {
+                // App was OS-suspended for >5 minutes: do not unexpectedly blast stale audio on wake.
+                record("recover", "stale-suspend-\(Int(stalledFor))s paused")
+                AudioEngine.shared.stopSilenceBridge()
+                AudioEngine.shared.pause(userInitiated: false)
+                checkpoint.intent = "paused"
+                stopWatchdog()
+                persist(force: true)
+                return
+            }
+            if checkpoint.handoffActive && UIApplication.shared.applicationState != .background {
+                // Foreground return is in progress; let handleAppForeground decide whether to resume video or keep audio.
+                return
+            }
             if stalledFor >= 60.0 {
-                // App just woke from OS suspension: rebuild directly instead of a stale nudge.
+                // App woke after a short suspension: rebuild directly instead of a stale nudge.
                 attemptNativeRecovery(trigger: "wake-resume-\(Int(stalledFor))s", forceRebuild: true)
             } else {
                 attemptNativeRecovery(trigger: "watchdog-\(Int(stalledFor))s", forceRebuild: false)

@@ -1737,13 +1737,19 @@ function tokenSim(a, b) {
   if (!inter) return 0;
   return (2 * inter) / (a.size + b.size); // Dice similarity
 }
-// Detects bulk-dated backfill mirror feeds (e.g. Podagen stamping 100+ older videos with today's date)
-// so fake "same day" timestamps never cause unrelated episodes to match.
+// Detects bulk-dated backfill mirror feeds (e.g. Podagen stamping dozens of older videos minutes apart)
+// while avoiding false positives on legitimate daily news feeds or one-off season drops.
 function isBackfillFeed(podItems) {
   const dates = podItems.map(p => p.date || 0).filter(d => d > 0).sort((a, b) => b - a);
   if (dates.length < 10) return false;
+  // 10+ episodes stamped within 2 hours is unmistakable bulk backfilling
   for (let i = 0; i + 9 < dates.length; i++) {
-    if (dates[i] - dates[i + 9] <= 864e5) return true;
+    if (dates[i] - dates[i + 9] <= 7200e3) return true;
+  }
+  // Or >=40% of the feed (and >=10 episodes) bunched into a single 24h window
+  const minCluster = Math.max(10, Math.ceil(dates.length * 0.4));
+  for (let i = 0; i + minCluster - 1 < dates.length; i++) {
+    if (dates[i] - dates[i + minCluster - 1] <= 864e5) return true;
   }
   return false;
 }
@@ -1783,21 +1789,26 @@ function matchPairEpisodes(ytItems, podItems, ytFeed, podFeed) {
     for (const p of pMeta) {
       const hasDates = (y.a.date || 0) > 0 && (p.a.date || 0) > 0;
       const days = hasDates ? Math.abs(y.a.date - p.a.date) / 864e5 : Infinity;
+      const durDiff = (y.a.dur > 60 && p.a.dur > 60) ? Math.abs(y.a.dur - p.a.dur) / Math.max(y.a.dur, p.a.dur) : -1;
       let score = 0;
       if (y.ep && p.ep && y.ep === p.ep && (backfill || days <= 10)) {
-        score = backfill ? 0.85 : 0.92 - days * 0.01;
+        if (backfill) {
+          const sim = tokenSim(y.tok, p.tok);
+          if (sim >= 0.2 || (durDiff >= 0 && durDiff <= 0.25)) score = 0.78 + sim * 0.14;
+        } else {
+          score = 0.92 - days * 0.01;
+        }
       } else if (backfill) {
         const sim = tokenSim(y.tok, p.tok);
-        if (sim >= 0.65) score = sim * 0.82;
+        if (sim >= 0.65) {
+          score = sim * 0.82;
+          if (durDiff >= 0) { if (durDiff <= 0.15) score += 0.08; else if (durDiff >= 0.5) score -= 0.18; }
+        }
       } else if (days <= 7) {
         const sim = tokenSim(y.tok, p.tok);
         if (sim >= 0.45) {
           score = sim * 0.78 + (days <= 2 ? 0.14 : (7 - days) / 7 * 0.08);
-          if (y.a.dur > 60 && p.a.dur > 60) {
-            const diff = Math.abs(y.a.dur - p.a.dur) / Math.max(y.a.dur, p.a.dur);
-            if (diff <= 0.15) score += 0.08;
-            else if (diff >= 0.5) score -= 0.18;
-          }
+          if (durDiff >= 0) { if (durDiff <= 0.15) score += 0.08; else if (durDiff >= 0.5) score -= 0.18; }
         }
       }
       if (score >= 0.52) cands.push({ y: y.a.id, p: p.a.id, score });
@@ -2044,7 +2055,12 @@ function pairVerifyEpisodes(ytItems, podItems, ytTitle, podTitle) {
       const days = hasDates ? Math.abs(ym.y.date - pm.p.date) / 864e5 : Infinity;
       let score = 0, kind = '';
       if (ym.ep && pm.ep && ym.ep === pm.ep && (backfill || days <= 10)) {
-        score = backfill ? 0.85 : 0.92 - days * 0.01; kind = 'ep';
+        if (backfill) {
+          const sim = tokenSim(ym.tok, pm.tok);
+          if (sim >= 0.2) { score = 0.78 + sim * 0.14; kind = 'ep'; }
+        } else {
+          score = 0.92 - days * 0.01; kind = 'ep';
+        }
       } else if (backfill) {
         const sim = tokenSim(ym.tok, pm.tok);
         if (sim >= 0.65) { score = sim * 0.82; kind = 'title'; }
@@ -2182,7 +2198,7 @@ function pairReasonText(c) {
   if (c.tier === 'likely') {
     if (c.epMatches === 1 && c.ytTotal >= 2) return `1 of ${c.ytTotal} recent videos match`;
     if (c.creatorLinked) return 'Linked in creator descriptions';
-    if (c.chIdHit && c.epMatches === 0) return 'Links to channel · newest videos not yet in feed';
+    if (c.chIdHit && c.epMatches === 0 && c.ytTotal > 0) return 'Links to channel · newest videos not yet in feed';
     if (c.boilerEps >= 3) return `Linked in ${c.boilerEps} episode descriptions`;
     if (c.exactArtist && c.trackCount) return `Same creator · ${c.trackCount} episodes`;
     if (c.epMatches === 1) return '1 recent episode matches';
@@ -2339,7 +2355,7 @@ async function discoverPodcastCandidates(ytFeed, { query = '', onProgress } = {}
     const fromShow = c.sources.has('itunes-show');
     let tier = 'reject';
     if (ov.total >= 2 || ov.direct >= 1 || (creatorLinked && ov.total >= 1) || (chIdHit && ov.total >= 1 && ov.ytTotal <= 3)) tier = 'verified';
-    else if (ov.total === 1 && (nameSim >= 0.4 || artistSim >= 0.5 || fromShow || chIdHit)) tier = 'likely';
+    else if (ov.total === 1 && (nameSim >= 0.4 || artistSim >= 0.5 || fromShow)) tier = 'likely';
     else if (chIdHit) tier = 'likely';
     else if (exactArtist && c.bestRank === 0 && c.trackCount >= 20 && fromShow) tier = 'likely';
     else if (creatorLinked) tier = 'likely';
@@ -2600,7 +2616,7 @@ async function subscribeAndPair(sourceFeedId, cand, expectedRun = null) {
     title: parsed.title || cand.title || host(url),
     siteUrl: safeUrl(cand.siteUrl || parsed.link || '') || (cand.channelId ? 'https://www.youtube.com/channel/' + cand.channelId : new URL(url).origin),
     folder: cand.kind === 'podcast' ? 'Podcasts' : 'YouTube',
-    via, lastFetched: Date.now(), error: '',
+    via, lastFetched: parsed.trimmed ? 0 : Date.now(), error: '',
   };
   S.feeds.push(feed);
   saveFeeds();
@@ -2608,7 +2624,7 @@ async function subscribeAndPair(sourceFeedId, cand, expectedRun = null) {
   flush();
   pairFeeds(src.id, feed.id);
   if (parsed.trimmed && typeof refreshAll === 'function') {
-    refreshAll([feed], { quiet: true }).catch(() => {});
+    refreshAll([feed], { quiet: true }).then(() => { updateVideoUI(); doctorSync(true); }).catch(() => {});
   }
   return true;
 }
@@ -4125,7 +4141,7 @@ async function refreshAll(feeds = S.feeds, { quiet = false } = {}) {
   $('#btn-refresh').classList.remove('spin');
   setTimeout(() => { bar.style.opacity = 0; setTimeout(() => (bar.style.width = 0), 400); }, 300);
   renderNav(); renderList({ bg: true });
-  if (!S.selectedId) renderReader(); else updateReaderBar();
+  if (!S.selectedId) renderReader(); else { updateReaderBar(); if (added > 0) { updateVideoUI(); doctorSync(true); } }
   if (S.refreshAgain) {
     S.refreshAgain = false;
     const todo = S.feeds.filter(f => !f.lastFetched);

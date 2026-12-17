@@ -78,8 +78,12 @@ final class AudioEngine: NSObject {
         let title: String
         let artist: String
         let art: String?
+        let prewarmTask: Task<Void, Never>?
     }
     private var standby: Standby?
+    /// True while a Pocket Handoff episode owns the native player (prevents a `restore: true` load after a
+    /// WebContent process reload from replacing the playing handoff podcast with an older mini-player episode).
+    private var handoffOwned = false
     /// An episode Siri, Shortcuts or the widget started (`start`) that the page hasn't taken up yet. Until it does, the
     /// player's events carry `nativeGen`, a number the page never uses, so the page ignores them (it still has its own
     /// episode loaded, and would otherwise save this one's place, or mark it played, under that one).
@@ -115,7 +119,13 @@ final class AudioEngine: NSObject {
             Podcasts.showInPage(pinned) // again: the first word may have gone to a page that's gone
             return ["kept": true, "pinned": pinned.id]
         }
+        // Protect an actively playing Pocket Handoff podcast from being clobbered by playerInit()'s restore load
+        // after a background WebContent process termination (pendingForegroundPayload will align the page next).
+        if restore, handoffOwned, key != currentKey, player.currentItem != nil, !isPaused {
+            return ["kept": true, "handoffKey": currentKey ?? ""]
+        }
         pinned = nil
+        handoffOwned = false
         if webVideoActive { webVideoActive = false }
         let u = original.upgradedToHTTPS // no plain http to the internet (HTTPS.swift)
         rate = r
@@ -129,6 +139,7 @@ final class AudioEngine: NSObject {
             emit(isPaused ? "pause" : "play") // so the page's buttons match
             return ["kept": true]
         }
+        stopSilenceBridge()
         let saved = restore ? Self.saved()[key] : nil
         own = saved != nil
         startAt = saved ?? at
@@ -199,6 +210,7 @@ final class AudioEngine: NSObject {
 
     func play() {
         guard let item = player.currentItem else { return }
+        if isPlayingLocalFile { stopSilenceBridge() }
         cancelFade(restoreVolume: true)
         if webVideoActive { webVideoActive = false }
         syncRemoteCommands()
@@ -245,21 +257,27 @@ final class AudioEngine: NSObject {
     func prewarmStandby(url original: URL, key: String, at: Double, rate r: Float, title t: String, artist a: String, art: String?) {
         let u = original.upgradedToHTTPS
         if key == currentKey, let item = player.currentItem, item.status != .failed {
-            standby = nil
+            clearStandby()
             return
         }
         if let existing = standby, existing.key == key, existing.item.status != .failed { return }
+        clearStandby()
         let source = Downloads.shared.localFile(for: key) ?? u
         let item = makeItem(source)
-        standby = Standby(key: key, url: u, upgraded: u != original, item: item, rate: r > 0 ? r : 1.0, title: t, artist: a, art: art)
+        var task: Task<Void, Never>?
         // Warm remote HTTP connection + duration/tracks metadata ahead of lock without activating AVAudioSession.
         if !source.isFileURL, let asset = item.asset as? AVURLAsset {
-            Task { _ = try? await asset.load(.isPlayable, .duration, .tracks) }
+            task = Task { _ = try? await asset.load(.isPlayable, .duration, .tracks) }
         }
+        standby = Standby(key: key, url: u, upgraded: u != original, item: item, rate: r > 0 ? r : 1.0, title: t, artist: a, art: art, prewarmTask: task)
     }
 
     func clearStandby() {
-        standby = nil
+        if let sb = standby {
+            sb.prewarmTask?.cancel()
+            (sb.item.asset as? AVURLAsset)?.cancelLoading()
+            standby = nil
+        }
     }
 
     /// Called from `willResignActiveNotification` while still foreground-eligible: promotes the standby podcast item
@@ -276,6 +294,7 @@ final class AudioEngine: NSObject {
         if key != currentKey || player.currentItem == nil || player.currentItem?.status == .failed {
             if currentKey != nil { save(force: true) }
             pinned = nil
+            handoffOwned = true
             gen = Self.nativeGen
             own = true
             startAt = target
@@ -286,17 +305,19 @@ final class AudioEngine: NSObject {
             resumeAfterReady = false
             artwork = nil; artURL = nil; title = ""; artist = ""
             if let sb = standby, sb.key == key, sb.item.status != .failed {
+                sb.prewarmTask?.cancel()
                 standby = nil
                 attachItem(sb.item)
                 if sb.item.status == .readyToPlay { itemStatusChanged(sb.item) }
             } else {
-                standby = nil
+                clearStandby()
                 setItem(Downloads.shared.localFile(for: key) ?? u)
             }
             Downloads.shared.playerReleased()
             setMeta(title: t, artist: a, art: art)
         } else {
-            standby = nil
+            clearStandby()
+            handoffOwned = true
             if !t.isEmpty && title.isEmpty { setMeta(title: t, artist: a, art: art) }
             if ready {
                 let tol = CMTime(seconds: 0.25, preferredTimescale: 600)
@@ -362,6 +383,7 @@ final class AudioEngine: NSObject {
         if key != currentKey || player.currentItem == nil || player.currentItem?.status == .failed {
             if currentKey != nil { save(force: true) }
             pinned = nil
+            handoffOwned = true
             gen = Self.nativeGen
             own = true
             startAt = target
@@ -372,17 +394,19 @@ final class AudioEngine: NSObject {
             resumeAfterReady = true
             artwork = nil; artURL = nil; title = ""; artist = ""
             if let sb = standby, sb.key == key, sb.item.status != .failed {
+                sb.prewarmTask?.cancel()
                 standby = nil
                 attachItem(sb.item)
                 if sb.item.status == .readyToPlay { itemStatusChanged(sb.item) }
             } else {
-                standby = nil
+                clearStandby()
                 setItem(Downloads.shared.localFile(for: key) ?? u)
             }
             Downloads.shared.playerReleased()
             setMeta(title: t, artist: a, art: art)
         } else {
-            standby = nil
+            clearStandby()
+            handoffOwned = true
             if !t.isEmpty && title.isEmpty { setMeta(title: t, artist: a, art: art) }
             if ready {
                 resumeAfterReady = false
@@ -391,9 +415,11 @@ final class AudioEngine: NSObject {
                 player.defaultRate = useRate
                 player.volume = fadeIn > 0 ? 0.0 : 1.0
                 // Start playing synchronously BEFORE seeking so iOS immediately sees active background audio!
-                player.playImmediately(atRate: useRate)
                 let curPos = player.currentTime().seconds
-                if curPos.isFinite && abs(curPos - target) <= 1.25 {
+                let needsSeek = !(curPos.isFinite && abs(curPos - target) <= 1.25)
+                if needsSeek && !isPlayingLocalFile { startSilenceBridge(timeout: 20) }
+                player.playImmediately(atRate: useRate)
+                if !needsSeek {
                     StreamDoctor.shared.record("native", "handoff-immediate t=\(Int(curPos))s")
                     if fadeIn > 0 { rampVolume(from: 0.0, to: 1.0, duration: fadeIn) } else { player.volume = 1.0 }
                 } else {
@@ -481,6 +507,7 @@ final class AudioEngine: NSObject {
     }
 
     func handleMediaServicesReset(shouldResume: Bool) {
+        stopSilenceBridge()
         if !webVideoActive && url != nil {
             activateSession()
             syncRemoteCommands()
@@ -493,6 +520,7 @@ final class AudioEngine: NSObject {
 
     func pause(userInitiated: Bool = true) {
         stopSilenceBridge()
+        resumeAfterReady = false
         cancelFade(restoreVolume: true)
         player.pause()
         save(force: true)
@@ -589,9 +617,16 @@ final class AudioEngine: NSObject {
             lku = item.isPlaybackLikelyToKeepUp ? "1" : "0"
             be = item.isPlaybackBufferEmpty ? "1" : "0"
             let cur = player.currentTime().seconds
-            if cur.isFinite, let r = item.loadedTimeRanges.first?.timeRangeValue {
-                let end = (r.start + r.duration).seconds
-                if end.isFinite { bufStr = "\(Int(max(0, end - cur)))s" }
+            if cur.isFinite {
+                let ranges = item.loadedTimeRanges.map(\.timeRangeValue)
+                let match = ranges.first { r in
+                    let s = r.start.seconds, e = (r.start + r.duration).seconds
+                    return s.isFinite && e.isFinite && cur >= s - 0.5 && cur <= e
+                } ?? ranges.last { ($0.start + $0.duration).seconds >= cur }
+                if let r = match {
+                    let end = (r.start + r.duration).seconds
+                    if end.isFinite { bufStr = "\(Int(min(999_999, max(0, end - cur))))s" }
+                }
             }
         }
         let br = silenceBridge?.isPlaying == true ? 1 : 0
@@ -615,7 +650,8 @@ final class AudioEngine: NSObject {
         if let stallObserver { nc.removeObserver(stallObserver); self.stallObserver = nil }
         if let failEndObserver { nc.removeObserver(failEndObserver); self.failEndObserver = nil }
         player.replaceCurrentItem(with: nil)
-        standby = nil
+        clearStandby()
+        handoffOwned = false
         url = nil; currentKey = nil; ready = false; pinned = nil; isVideo = false; resumeAfterReady = false; pendingFadeIn = 0
         Downloads.shared.playerReleased()
         syncRemoteCommands()
@@ -683,6 +719,7 @@ final class AudioEngine: NSObject {
                 if resume { player.playImmediately(atRate: rate) }
                 return
             }
+            stopSilenceBridge()
             StreamDoctor.shared.nativeItemFailed(item.error?.localizedDescription ?? "failed")
             // the page can say why: an http-only site needs saying, a generic failure doesn't
             emit("error", ["error": HTTPSOnly.message(for: item.error, upgraded: upgraded) ?? ""])
@@ -703,7 +740,8 @@ final class AudioEngine: NSObject {
     private func tick() {
         guard ready, player.timeControlStatus != .paused else { return }
         save()
-        StreamDoctor.shared.nativeProgress(time: position, waitingReason: player.reasonForWaitingToPlay)
+        let playing = player.timeControlStatus == .playing && player.reasonForWaitingToPlay == nil && player.rate > 0
+        StreamDoctor.shared.nativeProgress(time: position, waitingReason: player.reasonForWaitingToPlay, isActuallyPlaying: playing)
         // only while the page can hear it: calls queued to a suspended page would pile up for the whole episode
         if UIApplication.shared.applicationState == .active { emit("timeupdate") }
     }
