@@ -12,6 +12,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
     private var pipActive = false
     private var wasBackgrounded = false
     private var webMediaSuspended = false
+    private var webMediaToken = 0
     private let home: URL = {
         #if DEBUG
         // a launch argument (-FeedMeURL http://mac.local:8080/index.html) points a development build at a served copy
@@ -65,8 +66,11 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         StreamDoctor.shared.onEvent = { [weak self] state in self?.emit("doctor", state) }
         StreamDoctor.shared.onDeferredAppEvent = { [weak self] payload in
             guard let self, self.hasPage else { return }
-            self.suspendWebMedia(false)
-            self.emit("app", payload)
+            let resumingVideo = (payload["handoff"] as? String == "to-video") && (payload["resume"] as? Bool == true)
+            self.suspendWebMedia(false, pauseIfUnsuspending: !resumingVideo) { [weak self] in
+                guard let self, self.hasPage else { return }
+                self.emit("app", payload)
+            }
         }
         Downloads.shared.onEvent = { [weak self] state in self?.emit("download", state) }
         IntentInbox.shared.deliver = { [weak self] x in self?.emit("intent", x) } // Siri, Shortcuts, links (Shortcuts.swift)
@@ -85,16 +89,50 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
 
     private var webViewInFullscreenOrPiP: Bool {
         if #available(iOS 16.0, *) {
-            return pipActive || webView.fullscreenState == .inFullscreen || webView.fullscreenState == .enteringFullscreen
+            return pipActive
+                || webView.fullscreenState == .inFullscreen
+                || webView.fullscreenState == .enteringFullscreen
+                || webView.fullscreenState == .exitingFullscreen
         }
         return pipActive
     }
 
-    private func suspendWebMedia(_ suspend: Bool) {
-        guard webMediaSuspended != suspend else { return }
-        webMediaSuspended = suspend
+    private func suspendWebMedia(_ suspend: Bool, pauseIfUnsuspending: Bool = false, completion: (() -> Void)? = nil) {
+        webMediaToken += 1
+        let token = webMediaToken
         if #available(iOS 15.0, *) {
-            webView.setAllMediaPlaybackSuspended(suspend)
+            if suspend {
+                if !webMediaSuspended {
+                    webMediaSuspended = true
+                    // Pause before suspending (ordered IPC) so WebKit does not tag active <video> elements as
+                    // "was playing" and spuriously auto-resume them on a later unsuspend after a podcast ends.
+                    webView.pauseAllMediaPlayback()
+                    webView.setAllMediaPlaybackSuspended(true)
+                }
+                completion?()
+            } else {
+                guard webMediaSuspended else {
+                    completion?()
+                    return
+                }
+                webMediaSuspended = false
+                // Wait for WebContent to finish unsuspending media before emitting `to-video` seek+play so
+                // YouTube's playVideo() is never silently swallowed while media is still suspended.
+                webView.setAllMediaPlaybackSuspended(false) { [weak self] in
+                    guard let self, self.webMediaToken == token else { return }
+                    if pauseIfUnsuspending {
+                        self.webView.pauseAllMediaPlayback { [weak self] in
+                            guard let self, self.webMediaToken == token else { return }
+                            completion?()
+                        }
+                    } else {
+                        completion?()
+                    }
+                }
+            }
+        } else {
+            webMediaSuspended = suspend
+            completion?()
         }
     }
 
@@ -115,7 +153,11 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         wasBackgrounded = true
         if let vc = videoController, !pipActive { vc.player = nil }
         let payload = StreamDoctor.shared.handleAppBackground(webInFullscreenOrPiP: webViewInFullscreenOrPiP)
-        if payload["handoff"] as? String == "to-audio" { suspendWebMedia(true) }
+        if payload["handoff"] as? String == "to-audio" {
+            suspendWebMedia(true)
+        } else if payload["pip"] as? Bool == true {
+            suspendWebMedia(false)
+        }
         if hasPage { emit("app", payload) }
     }
 
@@ -132,8 +174,15 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         let payload = StreamDoctor.shared.handleAppForeground(canResumeWeb: hasPage)
         // If this is a debounced `prepPending` blink (e.g. iOS Side-Button lock transition), keep WebKit media suspended
         // until the 350 ms timer confirms the user genuinely stayed in the foreground.
-        if payload["prepPending"] as? Bool != true { suspendWebMedia(false) }
-        if hasPage { emit("app", payload) }
+        if payload["prepPending"] as? Bool == true {
+            if hasPage { emit("app", payload) }
+            return
+        }
+        let resumingVideo = (payload["handoff"] as? String == "to-video") && (payload["resume"] as? Bool == true)
+        suspendWebMedia(false, pauseIfUnsuspending: !resumingVideo) { [weak self] in
+            guard let self, self.hasPage else { return }
+            self.emit("app", payload)
+        }
     }
 
     override func viewDidLoad() {
@@ -538,6 +587,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         StreamDoctor.shared.record("web", "content-process-terminated")
         hasPage = false // nothing on screen now
         webMediaSuspended = false
+        webMediaToken += 1
         IntentInbox.shared.pageGone() // hold intents until the new page is ready
         load()
     }
