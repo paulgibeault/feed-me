@@ -276,7 +276,7 @@ final class AudioEngine: NSObject {
             standby = nil
             if !t.isEmpty && title.isEmpty { setMeta(title: t, artist: a, art: art) }
             if ready {
-                let tol = CMTime(seconds: 1, preferredTimescale: 600)
+                let tol = CMTime(seconds: 0.25, preferredTimescale: 600)
                 player.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: tol, toleranceAfter: tol)
             } else {
                 startAt = target
@@ -334,12 +334,12 @@ final class AudioEngine: NSObject {
                 // Start playing synchronously BEFORE seeking so iOS immediately sees active background audio!
                 player.playImmediately(atRate: useRate)
                 let curPos = player.currentTime().seconds
-                if curPos.isFinite && abs(curPos - target) <= 2.5 {
+                if curPos.isFinite && abs(curPos - target) <= 1.25 {
                     StreamDoctor.shared.record("native", "handoff-immediate t=\(Int(curPos))s")
                     if fadeIn > 0 { rampVolume(from: 0.0, to: 1.0, duration: fadeIn) } else { player.volume = 1.0 }
                 } else {
                     let token = fadeToken
-                    let tol = CMTime(seconds: 1, preferredTimescale: 600)
+                    let tol = CMTime(seconds: 0.25, preferredTimescale: 600)
                     player.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: tol, toleranceAfter: tol) { [weak self] _ in
                         Task { @MainActor in
                             guard let self, !self.webVideoActive, self.fadeToken == token else { return }

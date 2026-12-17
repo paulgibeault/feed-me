@@ -342,6 +342,14 @@ final class StreamDoctor: NSObject {
 
     // MARK: Pocket Handoff (resign / background / foreground)
 
+    /// Estimates live YouTube time at the moment of resign/lock to avoid up to ~1 s of staleness from throttled JS syncs.
+    private var liveYtTime: Double {
+        guard checkpoint.ytPlaying, checkpoint.ytUpdatedAt > 0 else { return checkpoint.ytTime }
+        let elapsed = Date().timeIntervalSince1970 - checkpoint.ytUpdatedAt
+        guard elapsed > 0, elapsed < 3.0 else { return checkpoint.ytTime }
+        return checkpoint.ytTime + elapsed
+    }
+
     /// Called synchronously from `UIApplication.willResignActiveNotification` while the app is STILL foreground-eligible
     /// to reclaim `AVAudioSession` from `WebKit.GPU` (iOS rejects `setActive(true)` once `didEnterBackground` has started
     /// if another process like `WebKit.GPU` held audio). Does not start audible podcast playback yet so pulling down
@@ -361,7 +369,8 @@ final class StreamDoctor: NSObject {
         handoffSeq += 1
         let seq = handoffSeq
         handoffPrepared = true
-        let targetAudioT = max(0, checkpoint.ytTime + checkpoint.syncOffset - 2.0)
+        let ytNow = liveYtTime
+        let targetAudioT = max(0, ytNow + checkpoint.syncOffset - 0.75)
         // Promote the paired podcast item & claim `.playback` AVAudioSession right now while foreground-eligible.
         AudioEngine.shared.prepareHandoff(
             url: url,
@@ -372,7 +381,7 @@ final class StreamDoctor: NSObject {
             artist: checkpoint.pairedShow,
             art: checkpoint.pairedArt
         )
-        record("handoff", "resign-prep seq=\(seq) key=\(short(pid)) ytT=\(Int(checkpoint.ytTime))s audioT=\(Int(targetAudioT))s")
+        record("handoff", "resign-prep seq=\(seq) key=\(short(pid)) ytT=\(Int(ytNow))s audioT=\(Int(targetAudioT))s")
         return ["state": "resign", "seq": seq, "handoff": "prepare"]
     }
 
@@ -401,8 +410,9 @@ final class StreamDoctor: NSObject {
 
         // Guard streaming startup with a short background task until audio actually renders.
         beginBgTask()
-        let rewind = 2.0
-        let targetAudioT = max(0, checkpoint.ytTime + checkpoint.syncOffset - rewind)
+        let rewind = 0.75
+        let ytNow = liveYtTime
+        let targetAudioT = max(0, ytNow + checkpoint.syncOffset - rewind)
         interrupted = false
         handoffPrepared = false
         handoffInterruptRecovered = false
@@ -425,7 +435,7 @@ final class StreamDoctor: NSObject {
         )
         resetWatchdogState(at: targetAudioT)
         startWatchdog()
-        record("handoff", "yt->pod seq=\(seq) key=\(short(pid)) ytT=\(Int(checkpoint.ytTime))s audioT=\(Int(targetAudioT))s off=\(Int(checkpoint.syncOffset))s")
+        record("handoff", "yt->pod seq=\(seq) key=\(short(pid)) ytT=\(Int(ytNow))s audioT=\(Int(targetAudioT))s off=\(Int(checkpoint.syncOffset))s")
         persist(force: true)
 
         return [
@@ -435,7 +445,7 @@ final class StreamDoctor: NSObject {
             "handoff": "to-audio",
             "audioId": pid,
             "audioT": targetAudioT,
-            "ytT": checkpoint.ytTime,
+            "ytT": ytNow,
         ]
     }
 
@@ -496,7 +506,7 @@ final class StreamDoctor: NSObject {
         let ytArticleId = checkpoint.ytArticleId ?? ""
         let videoId = checkpoint.ytVideoId ?? ""
         let audioId = checkpoint.pairedAudioId ?? ""
-        let rewind = wasPlaying ? 1.5 : 0.0
+        let rewind = wasPlaying ? 0.5 : 0.0
         let targetVideoT = max(0, audioPos - checkpoint.syncOffset - rewind)
         checkpoint.handoffActive = false
 
