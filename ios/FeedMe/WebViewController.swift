@@ -13,6 +13,8 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
     private var wasBackgrounded = false
     private var webMediaSuspended = false
     private var webMediaToken = 0
+    /// Foreground handoff payload held while WebContent reloads after a background process termination.
+    private var pendingForegroundPayload: [String: Any]?
     private let home: URL = {
         #if DEBUG
         // a launch argument (-FeedMeURL http://mac.local:8080/index.html) points a development build at a served copy
@@ -136,13 +138,15 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         }
     }
 
-    /// Beginning lock/app-switch transition while STILL foreground-eligible: silence WebKit media natively,
-    /// claim `.playback` AVAudioSession, and prepare the paired podcast item so `didEnterBackground` never hits
-    /// `AVAudioSessionErrorCodeCannotStartPlaying` or a late `WebKit.GPU` audio collision.
+    /// Beginning lock/app-switch transition while STILL foreground-eligible: silence WebKit media FIRST, then
+    /// claim `.playback` AVAudioSession + start zero-PCM silence bridge + prepare the paired podcast item so
+    /// `didEnterBackground` never collides with `WebKit.GPU` or starts a cold background `AVPlayer` without active audio IO.
     @objc private func appWillResignActive() {
-        if let payload = StreamDoctor.shared.handleAppWillResignActive(webInFullscreenOrPiP: webViewInFullscreenOrPiP) {
-            suspendWebMedia(true)
-            if hasPage { emit("app", payload) }
+        let inFsOrPiP = webViewInFullscreenOrPiP
+        guard StreamDoctor.shared.canPrepareHandoff(webInFullscreenOrPiP: inFsOrPiP) else { return }
+        suspendWebMedia(true)
+        if let payload = StreamDoctor.shared.handleAppWillResignActive(webInFullscreenOrPiP: inFsOrPiP), hasPage {
+            emit("app", payload)
         }
     }
 
@@ -151,6 +155,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
     /// is playing (unless the web video is entering fullscreen/PiP).
     @objc private func appBackground() {
         wasBackgrounded = true
+        pendingForegroundPayload = nil
         if let vc = videoController, !pipActive { vc.player = nil }
         let payload = StreamDoctor.shared.handleAppBackground(webInFullscreenOrPiP: webViewInFullscreenOrPiP)
         if payload["handoff"] as? String == "to-audio" {
@@ -178,9 +183,13 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
             if hasPage { emit("app", payload) }
             return
         }
+        if !hasPage, payload["handoff"] != nil {
+            pendingForegroundPayload = payload
+        }
         let resumingVideo = (payload["handoff"] as? String == "to-video") && (payload["resume"] as? Bool == true)
         suspendWebMedia(false, pauseIfUnsuspending: !resumingVideo) { [weak self] in
             guard let self, self.hasPage else { return }
+            self.pendingForegroundPayload = nil
             self.emit("app", payload)
         }
     }
@@ -330,6 +339,13 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         case "audio.state": replyHandler(audio.state(), nil)
         case "doctor.sync":
             StreamDoctor.shared.syncFromPage(args)
+            if var pending = pendingForegroundPayload, hasPage {
+                pendingForegroundPayload = nil
+                if pending["handoff"] as? String == "kept-audio" {
+                    pending["audioT"] = AudioEngine.shared.currentPosition
+                }
+                emit("app", pending)
+            }
             replyHandler(true, nil)
         case "doctor.log":
             replyHandler(StreamDoctor.shared.snapshot(), nil)
