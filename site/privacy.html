@@ -84,8 +84,12 @@ YouTube.</li>
 <li><strong>Other embedded players.</strong> When you open an article that embeds a Vimeo, SoundCloud, Spotify
 or Twitch player, that player loads from its own service, as it would on the publisher's page; their privacy
 policies apply. Other embedded content is removed or shown as a link.</li>
-<li><strong>Apple Podcasts links.</strong> When you paste an Apple Podcasts link, the app asks Apple's public
-iTunes lookup service for that podcast's feed address, sending only the podcast's ID.</li>
+<li><strong>Apple Podcasts &amp; show pairing.</strong> When you paste an Apple Podcasts link, or explicitly open
+<em>Pair podcast…</em> for a YouTube channel, the app queries Apple's public iTunes API with the podcast ID or
+show/episode title to find candidate RSS feeds, then checks those feeds directly from their publishers. When you open
+<em>Pair YouTube…</em> on a podcast, the app checks links in the show's own feed and website (using YouTube's public
+oEmbed endpoint for video links), and if none are listed, falls back to Wikidata's public API with the show's name to
+look up a public YouTube channel ID. None of these run in the background.</li>
 <li><strong>Substack.</strong> A Substack publication or post you paste is fetched from Substack like any other
 site.</li>
 <li><strong>No proxies.</strong> The app reads every feed directly; it never sends feed addresses to a proxy
@@ -116,7 +120,7 @@ happen when you use those features.</li>
 <h2 id="contact">Changes and contact</h2>
 <p>If this policy changes, the new version will be posted on this page with a new date. Questions:
 <a href="https://github.com/paulgibeault/feed-me/issues">open an issue on GitHub</a>.</p>
-<p>Last updated: 14 December 2026.</p>
+<p>Last updated: 16 December 2026.</p>
 
 <footer>Feed Me is a personal project by Paul Gibeault. <a href="https://github.com/paulgibeault/feed-me">Source on GitHub</a>.</footer>
 </main>
