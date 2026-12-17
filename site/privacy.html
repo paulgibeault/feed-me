@@ -78,14 +78,16 @@ names it), fetched now and then and kept on your device. No icon service is used
 <li><strong>YouTube.</strong> When you open a YouTube video from a feed, or an article that embeds one, the app
 loads a <a href="yt.html">small player page</a> on this site, which receives the video's ID, stores nothing, and
 embeds the video from youtube-nocookie.com, Google's privacy-enhanced mode. YouTube is contacted then, before you
-press play. This site is hosted by GitHub Pages, and GitHub may keep ordinary server logs. When you paste a YouTube channel's address to follow it, the app reads that page once to
-find the channel's public feed; the feed then comes from YouTube like any other. The app doesn't search
-YouTube.</li>
+press play. This site is hosted by GitHub Pages, and GitHub may keep ordinary server logs. When you paste a YouTube channel's address to follow it, or ask to pair a podcast whose show notes or homepage link to YouTube, the app reads those channel pages only for their standard public feed link (and uses YouTube's public oEmbed endpoint for video links); the feeds then come from YouTube like any other. The app doesn't search YouTube.</li>
 <li><strong>Other embedded players.</strong> When you open an article that embeds a Vimeo, SoundCloud, Spotify
 or Twitch player, that player loads from its own service, as it would on the publisher's page; their privacy
 policies apply. Other embedded content is removed or shown as a link.</li>
-<li><strong>Apple Podcasts links.</strong> When you paste an Apple Podcasts link, the app asks Apple's public
-iTunes lookup service for that podcast's feed address, sending only the podcast's ID.</li>
+<li><strong>Apple Podcasts &amp; show pairing.</strong> When you paste an Apple Podcasts link, or explicitly open
+<em>Pair podcast…</em> (or search inside the Pair sheet), the app queries Apple's public iTunes API with the podcast ID,
+show/episode title, or search term to find candidate RSS feeds, then checks those feeds directly from their publishers.
+When you open <em>Pair YouTube…</em> on a podcast, the app checks links in the show's own feed and website, and if none
+are listed (or when you search by name), falls back to Wikidata's public API with the show's title, host, or search term
+to look up a public YouTube channel ID. None of these run in the background.</li>
 <li><strong>Substack.</strong> A Substack publication or post you paste is fetched from Substack like any other
 site.</li>
 <li><strong>No proxies.</strong> The app reads every feed directly; it never sends feed addresses to a proxy
@@ -116,7 +118,7 @@ happen when you use those features.</li>
 <h2 id="contact">Changes and contact</h2>
 <p>If this policy changes, the new version will be posted on this page with a new date. Questions:
 <a href="https://github.com/paulgibeault/feed-me/issues">open an issue on GitHub</a>.</p>
-<p>Last updated: 14 December 2026.</p>
+<p>Last updated: 16 December 2026.</p>
 
 <footer>Feed Me is a personal project by Paul Gibeault. <a href="https://github.com/paulgibeault/feed-me">Source on GitHub</a>.</footer>
 </main>
