@@ -232,10 +232,14 @@ final class StreamDoctor: NSObject {
                 )
             }
         } else {
-            if wasYtPlaying && !checkpoint.handoffActive {
+            if wasYtPlaying && !checkpoint.handoffActive && !handoffPrepared {
                 if checkpoint.engine == "yt" { checkpoint.intent = "paused" }
                 record("yt", "paused v=\(checkpoint.ytVideoId ?? "-") t=\(Int(checkpoint.ytTime))s")
-            } else if checkpoint.ytVideoId == nil && checkpoint.engine == "yt" {
+            } else if wasYtPlaying && handoffPrepared {
+                // Our own resign-prep paused YouTube; keep intent="playing" armed so a Side-Button lock blink
+                // cannot abort Pocket Handoff when didEnterBackground arrives ~30 ms later.
+                record("yt", "paused-prep v=\(checkpoint.ytVideoId ?? "-") t=\(Int(checkpoint.ytTime))s")
+            } else if checkpoint.ytVideoId == nil && checkpoint.engine == "yt" && !handoffPrepared {
                 checkpoint.engine = "none"
                 checkpoint.intent = "paused"
                 AudioEngine.shared.clearStandby()
@@ -247,6 +251,9 @@ final class StreamDoctor: NSObject {
     // MARK: Native AudioEngine hooks
 
     func nativeWillPlay(key: String?) {
+        prepResumeWork?.cancel()
+        prepResumeWork = nil
+        handoffPrepared = false
         interrupted = false
         checkpoint.engine = "native"
         checkpoint.intent = "playing"
@@ -271,6 +278,9 @@ final class StreamDoctor: NSObject {
     }
 
     func nativeUnloaded() {
+        prepResumeWork?.cancel()
+        prepResumeWork = nil
+        handoffPrepared = false
         if checkpoint.engine == "native" {
             checkpoint.engine = "none"
             checkpoint.intent = "paused"
@@ -284,6 +294,9 @@ final class StreamDoctor: NSObject {
     }
 
     func nativeEnded() {
+        prepResumeWork?.cancel()
+        prepResumeWork = nil
+        handoffPrepared = false
         checkpoint.intent = "paused"
         checkpoint.handoffActive = false
         interrupted = false
@@ -434,12 +447,12 @@ final class StreamDoctor: NSObject {
         let seq = handoffSeq
         endBgTask()
         let wasPreparedOnly = handoffPrepared && !checkpoint.handoffActive
-        handoffPrepared = false
         record("app", "fg seq=\(seq) handoffActive=\(checkpoint.handoffActive) prepOnly=\(wasPreparedOnly) intent=\(checkpoint.intent) nativePaused=\(AudioEngine.shared.isPaused) webReady=\(canResumeWeb)")
         if wasPreparedOnly {
-            // Debounce by 350 ms: on iPhones with Side-Button Apple Pay, pressing Lock briefly blinks
-            // willResignActive → didBecomeActive (~25 ms) → willResignActive → didEnterBackground.
-            // Resuming YouTube immediately during that 25 ms blink wakes WebKit.GPU after lock and kills the podcast!
+            // Debounce by 350 ms AND keep `handoffPrepared = true` during the window: on iPhones with Side-Button
+            // Apple Pay, pressing Lock briefly blinks willResignActive → didBecomeActive (~25–30 ms) → didEnterBackground
+            // (often without a second willResignActive). Keeping `handoffPrepared` armed ensures didEnterBackground still
+            // hands off to the podcast instead of aborting!
             let resume = canResumeWeb && checkpoint.autoResumeVideo && checkpoint.readerOnPaired
             let ytArticleId = checkpoint.ytArticleId ?? ""
             let videoId = checkpoint.ytVideoId ?? ""
@@ -451,7 +464,8 @@ final class StreamDoctor: NSObject {
                 self.prepResumeWork = nil
                 guard UIApplication.shared.applicationState == .active,
                       !self.checkpoint.handoffActive,
-                      !self.handoffPrepared else { return }
+                      self.handoffPrepared else { return }
+                self.handoffPrepared = false
                 AudioEngine.shared.setWebVideoActive(true)
                 self.handoffSeq += 1
                 let dSeq = self.handoffSeq
@@ -472,6 +486,7 @@ final class StreamDoctor: NSObject {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: work)
             return ["state": "foreground", "seq": seq, "prepPending": true]
         }
+        handoffPrepared = false
         guard checkpoint.handoffActive else {
             return ["state": "foreground", "seq": seq]
         }

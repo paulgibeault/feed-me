@@ -205,6 +205,11 @@ final class AudioEngine: NSObject {
             webVideoActive = true
             syncRemoteCommands()
             MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+            // Deactivate our app process's AVAudioSession (without notifying other apps) so WebKit.GPU
+            // can play YouTube audio immediately without colliding with our .playback session.
+            if isPaused {
+                try? AVAudioSession.sharedInstance().setActive(false)
+            }
         } else if webVideoActive {
             webVideoActive = false
             syncRemoteCommands()

@@ -1647,7 +1647,7 @@ function ytWrapHtml(h) {
 const YTW = {
   frames: new Map(), run: null, runTimer: 0, autoplayNext: '', yielded: false,
   lastDocSync: 0, doctorTimer: 0, lastProgT: -1, lastProgAt: 0, stallTries: 0,
-  sessionHandoffOff: new Set(), showSyncBar: false, handoffReturn: null, handoffVerifyTimer: 0, lastAppSeq: 0, bgHandoff: false,
+  sessionHandoffOff: new Set(), showSyncBar: false, handoffReturn: null, handoffRetryTimer: 0, handoffVerifyTimer: 0, lastAppSeq: 0, bgHandoff: false,
 }; // player frame window → { el, state, t, d, error, lastSave, endedNotified }
 
 /* ---------- feed & episode pairing (YouTube ↔ Podcast) ---------- */
@@ -2271,6 +2271,7 @@ function ytHandleState(f, state, t, d) {
     ytYield(true);
     f.endedNotified = false;
     YTW.lastProgAt = Date.now(); YTW.lastProgT = f.t; YTW.stallTries = 0;
+    clearTimeout(YTW.handoffRetryTimer); YTW.handoffRetryTimer = 0;
     clearTimeout(YTW.handoffVerifyTimer); YTW.handoffVerifyTimer = 0;
     ytDoctorStart();
   } else if (state === 2 || state === 0) {
@@ -2652,6 +2653,8 @@ function playerInit() {
       if (vid) {
         const { f } = ytCurrent();
         YTW.bgHandoff = true;
+        clearTimeout(YTW.handoffRetryTimer); YTW.handoffRetryTimer = 0;
+        clearTimeout(YTW.handoffVerifyTimer); YTW.handoffVerifyTimer = 0;
         ytSavePos(vid, true);
         ytSend('pause');
         ytDoctorStop();
@@ -2664,6 +2667,8 @@ function playerInit() {
         const { f } = ytCurrent();
         if (s.handoff === 'to-audio') {
           YTW.bgHandoff = true;
+          clearTimeout(YTW.handoffRetryTimer); YTW.handoffRetryTimer = 0;
+          clearTimeout(YTW.handoffVerifyTimer); YTW.handoffVerifyTimer = 0;
           ytSavePos(vid, true);
           ytSend('pause');
           setTimeout(() => { if (YTW.bgHandoff) ytSend('pause'); }, 150);
@@ -2679,6 +2684,8 @@ function playerInit() {
         }
       }
     } else if (s.state === 'foreground') {
+      // Side-Button lock blink: native is holding media suspended for 350 ms to see if didEnterBackground follows.
+      if (s.prepPending) return;
       YTW.bgHandoff = false;
       const pod = s.audioId ? S.articles.get(s.audioId) : null;
       const vid = s.ytArticleId ? S.articles.get(s.ytArticleId) : pairRole(S.articles.get(S.selectedId)).vid;
@@ -2694,15 +2701,24 @@ function playerInit() {
         if (curVid && curVid.id === vid.id && el) {
           YTW.handoffReturn = { vidId: vid.id, at: Date.now(), delta: 0 };
           // Skip P.el.pause() so native handoffFadeOutAndYield completes its 220ms fade without clearing intent.
-          ytSeek(s.videoT || 0, true, { skipAudioPause: true });
+          const targetT = s.videoT || 0;
+          ytSeek(targetT, true, { skipAudioPause: true });
+          clearTimeout(YTW.handoffRetryTimer);
           clearTimeout(YTW.handoffVerifyTimer);
           const expectId = vid.id;
+          // One gentle play nudge after native fade-out (220ms) finishes releasing AVAudioSession.
+          YTW.handoffRetryTimer = setTimeout(() => {
+            YTW.handoffRetryTimer = 0;
+            const { a: nowVid, el: nowEl, f } = ytCurrent();
+            if (!nowVid || nowVid.id !== expectId || !nowEl || YTW.bgHandoff) return;
+            if (!f || (f.state !== 1 && f.state !== 3)) ytPost(nowEl, 'play');
+          }, 550);
           YTW.handoffVerifyTimer = setTimeout(() => {
             YTW.handoffVerifyTimer = 0;
             const { a: nowVid, f } = ytCurrent();
-            if (!nowVid || nowVid.id !== expectId) return;
+            if (!nowVid || nowVid.id !== expectId || YTW.bgHandoff) return;
             if (!f || (f.state !== 1 && f.state !== 3)) {
-              toast(`Video ready at ${fmtTime(s.videoT || 0)}`, 'Play', () => ytSeek(s.videoT || 0, true));
+              toast(`Video ready at ${fmtTime(targetT)}`, 'Play', () => ytSeek(targetT, true));
             }
           }, 2600);
         }
@@ -3582,6 +3598,7 @@ function ytClearActive(save = true) {
     ytSend('pause');
   }
   YTW.run = null; clearTimeout(YTW.runTimer);
+  clearTimeout(YTW.handoffRetryTimer); YTW.handoffRetryTimer = 0;
   clearTimeout(YTW.handoffVerifyTimer); YTW.handoffVerifyTimer = 0;
   YTW.handoffReturn = null; YTW.bgHandoff = false;
   ytDoctorStop(); ytYield(false);
@@ -4060,6 +4077,7 @@ function selectArticle(id, { fromList = false } = {}) {
   if (prev && prev.id !== id && pairRole(prev).vid) {
     if (!samePairVid) ytSavePos(prev, true);
     YTW.run = null; clearTimeout(YTW.runTimer); YTW.showSyncBar = false;
+    clearTimeout(YTW.handoffRetryTimer); YTW.handoffRetryTimer = 0;
     clearTimeout(YTW.handoffVerifyTimer); YTW.handoffVerifyTimer = 0; YTW.handoffReturn = null;
     ytDoctorStop(); ytYield(false);
   }
