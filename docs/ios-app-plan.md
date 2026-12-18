@@ -277,7 +277,7 @@ Seven milestones, each shippable to the family over TestFlight on its own; the A
 ### M0. Confirm and prepare
 
 - [ ] Timed AirPods test on the web app: resume within 2 s of pausing, and after 30 s, both locked
-- [ ] Apple Developer Program membership and App Store Connect app record. Enroll as an individual; the paid team has a new team ID, which goes in `ios/Config/Base.xcconfig`. Everything else is ready: `ios/scripts/testflight.sh`, export compliance, privacy manifest, and the support and privacy pages in `site/` (not yet published). Steps in `docs/app-store.md`.
+- [x] Apple Developer Program membership and App Store Connect app record. Enrolled as an individual (`WM4T3HKW3U` upgraded in place; `FEEDME_EXTENSIONS = YES` in `ios/Config/Base.xcconfig`), App Store Connect app **Feed Me Reader** (`dev.garage.feedme`) created, and `site/` published on GitHub Pages. Steps in `docs/app-store.md`.
 - [ ] Record the Mac Studio facts: Qwen model name and size, Ollama version, memory, LAN name
 - [ ] Answer how Home Assistant is reached away from home today
 

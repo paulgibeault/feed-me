@@ -55,28 +55,50 @@ VERSION=$(setting MARKETING_VERSION)
 EXT=$(setting FEEDME_EXTENSIONS)
 if [ "$EXT" != YES ]; then
   EXT_MSG=("FEEDME_EXTENSIONS is ${EXT:-not set}, so this build would have no widgets and no \"Add to Feed Me\"."
-    "Set FEEDME_EXTENSIONS = YES in ios/Config/Base.xcconfig (needs the paid team: docs/app-store.md, Part 1, step 1).")
+    "Set FEEDME_EXTENSIONS = YES in ios/Config/Base.xcconfig (and don't override it to NO in Local.xcconfig; needs the paid team: docs/app-store.md, Part 1, step 1).")
   [ "$MODE" = upload ] && die "${EXT_MSG[@]}"
   printf 'Warning: %s\n  %s\n  Continuing (--export-only): this build must not be uploaded.\n' "${EXT_MSG[0]}" "${EXT_MSG[1]}" >&2
 fi
 
-# Xcode records which of the signed-in teams are free personal teams. Those can't use App Store Connect.
-FREE=$(defaults read com.apple.dt.Xcode IDEProvisioningTeamByIdentifier 2>/dev/null |
-  awk -v t="$TEAM" '/isFreeProvisioningTeam/ { f = ($3 ~ /^1/) } /teamID/ { gsub(/[ ";]/, "", $3); if ($3 == t) { print f; exit } }')
+# When authenticating via Xcode's signed-in Apple ID (not an API key), check whether Xcode's cached team table
+# marks this team as a free personal team. Newer Xcode versions leave IDEProvisioningTeamByIdentifier empty ({}),
+# so skip the missing-team warning when no teamID entries are present at all.
+FREE=""
+if [ ${#AUTH[@]} -eq 0 ]; then
+  XCODE_TEAMS=$(defaults read com.apple.dt.Xcode IDEProvisioningTeamByIdentifier 2>/dev/null || true)
+  if grep -q 'teamID' <<<"$XCODE_TEAMS"; then
+    FREE=$(awk -v t="$TEAM" '
+      /\{/ { f = ""; tid = "" }
+      /isFreeProvisioningTeam/ { f = ($3 ~ /^1/) ? 1 : 0 }
+      /teamID/ { gsub(/[ ";]/, "", $3); tid = $3 }
+      /\}/ {
+        if (tid == t) {
+          if (f == 0) paid = 1
+          else if (f == 1) free = 1
+          seen = 1
+        }
+        f = ""; tid = ""
+      }
+      END {
+        if (paid) print 0
+        else if (free) print 1
+        else if (seen) print 0
+      }' <<<"$XCODE_TEAMS")
+    if [ -z "$FREE" ]; then
+      echo "Warning: team $TEAM isn't among the teams signed in to Xcode; signing may fail (Xcode → Settings → Accounts)." >&2
+    fi
+  fi
+fi
 if [ "$FREE" = 1 ]; then
   FREE_MSG=("Team $TEAM is a free personal team (Xcode → Settings → Accounts). Free teams can't create"
     "App Store Connect apps, distribution certificates or TestFlight builds."
     "1. Enroll in the Apple Developer Program as an individual: https://developer.apple.com/programs/enroll/"
-    "2. Put the new paid team's ID in ios/Config/Base.xcconfig (DEVELOPMENT_TEAM); it differs from the personal team $TEAM."
+    "2. Refresh Xcode → Settings → Accounts and ensure the paid team ID is set in ios/Config/Base.xcconfig (DEVELOPMENT_TEAM)."
     "3. Follow docs/app-store.md (app record, API key), then run this again."
     "Until then, ios/scripts/install-device.sh installs on a paired iPhone (expires after 7 days).")
   [ "$MODE" = upload ] && die "${FREE_MSG[@]}"
   printf 'Warning: %s\n  %s\n  %s\n' "${FREE_MSG[0]}" "${FREE_MSG[1]}" \
     "The archive should work; the App Store export is expected to fail. Continuing (--export-only)." >&2
-fi
-
-if [ -z "$FREE" ] && [ ${#AUTH[@]} -eq 0 ]; then
-  echo "Warning: team $TEAM isn't among the teams signed in to Xcode; signing may fail (Xcode → Settings → Accounts)." >&2
 fi
 if [ -n "$(git status --porcelain 2>/dev/null)" ]; then
   echo "Warning: the checkout has uncommitted changes; they go into this build." >&2
@@ -132,10 +154,10 @@ cat <<EOF
 
 Uploaded Feed Me $VERSION build $BUILD.
 Next:
-  1. App Store Connect → Apps → Feed Me → TestFlight. The build shows "Processing" for 5 to 30 minutes;
+  1. App Store Connect → Apps → Feed Me Reader → TestFlight. The build shows "Processing" for 5 to 30 minutes;
      you get an email when it's ready.
   2. Internal testers in the group see it automatically (turn on automatic distribution for the group
      once, or add the build to the group by hand).
-  3. On each phone, the TestFlight app → Feed Me → Install / Update.
+  3. On each phone, the TestFlight app → Feed Me Reader → Install / Update.
   This build stops opening after 90 days: upload a new one well before then (docs/app-store.md).
 EOF
