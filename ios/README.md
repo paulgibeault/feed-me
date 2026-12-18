@@ -233,12 +233,12 @@ These give the app things a web page can't do (App Review guideline 4.2), all in
 
 **The free personal team can't have the widgets or the share extension.** They share data with the app through an
 App Group, and a free team's provisioning profiles can't include App Groups (a device build fails with "Provisioning
-profile … doesn't include the App Groups capability"). So `FEEDME_EXTENSIONS = NO` in `Config/Base.xcconfig`: the
-extensions still compile (unsigned), but `scripts/embed-extensions.sh` leaves them out of the app and no target asks
-for an App Group, so the free-team build signs and installs exactly as before. Siri, Shortcuts, Spotlight and
-`feedme://` links need no capability and work either way. After enrolling in the paid program set
-`FEEDME_EXTENSIONS = YES` (and the paid team ID); automatic signing then registers `<bundle id>.widgets`,
-`<bundle id>.share` and the group `group.<bundle id>` (`docs/app-store.md`, Part 1).
+profile … doesn't include the App Groups capability"). `Config/Base.xcconfig` sets `FEEDME_EXTENSIONS = YES` for the
+paid Apple Developer Program team (`WM4T3HKW3U`), where automatic signing registers `<bundle id>.widgets`,
+`<bundle id>.share` and the group `group.<bundle id>` (`docs/app-store.md`, Part 1). Anyone building a fork with a
+free personal team can set `FEEDME_EXTENSIONS = NO` in `Config/Local.xcconfig`: the extensions still compile
+(unsigned), `scripts/embed-extensions.sh` leaves them out of the app and no target asks for an App Group, while
+Siri, Shortcuts, Spotlight and `feedme://` links work either way.
 
 ## Storage and the move from the HA-loaded app
 

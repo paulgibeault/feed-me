@@ -2,3 +2,5 @@
 // Find your team ID in Xcode → Settings → Accounts, or at developer.apple.com → Membership.
 DEVELOPMENT_TEAM = ABCDE12345
 FEEDME_BUNDLE_ID = com.example.feedme
+// Uncomment if building with a free personal team (App Groups require the paid Apple Developer Program):
+// FEEDME_EXTENSIONS = NO

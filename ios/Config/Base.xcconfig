@@ -9,10 +9,10 @@ PRODUCT_BUNDLE_IDENTIFIER = $(FEEDME_BUNDLE_ID)
 CODE_SIGN_STYLE = Automatic
 
 // The Home Screen and Lock Screen widgets and the "Add to Feed Me" share extension. They share data with the app
-// through an App Group, which a free personal team can't have (its profiles can't include App Groups), so they are
-// off until the team is a paid one: then set YES (docs/app-store.md, Part 1). Off, the app builds, signs and installs
-// exactly as before; Siri, Shortcuts and feedme:// links work either way.
-FEEDME_EXTENSIONS = NO
+// through an App Group, which requires the paid Apple Developer Program (free personal team profiles can't include
+// App Groups). Forks building with a free personal team can set FEEDME_EXTENSIONS = NO in Local.xcconfig; Siri,
+// Shortcuts and feedme:// links work either way.
+FEEDME_EXTENSIONS = YES
 
 // The version people see. Raise it for each App Store release.
 MARKETING_VERSION = 1.0

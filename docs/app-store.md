@@ -16,18 +16,19 @@ Nothing here is automatic: each step is done by the owner, in a browser or in Xc
 - Check the agreements: App Store Connect → Business (or Agreements, Tax, and Banking). The free-apps
   agreement must be accepted by you, the Account Holder. No bank or tax forms are needed for a free app.
 - In Xcode → Settings → Accounts, select your Apple ID and click Download Manual Profiles (or just reopen
-  Xcode). A second team appears next to "Paul Gibeault (Personal Team)". The paid team has a **new team ID**
-  (10 characters; also shown at developer.apple.com → Account → Membership details).
-- Put that team ID in `ios/Config/Base.xcconfig` (`DEVELOPMENT_TEAM`) and commit it. From then on both
-  `install-device.sh` and `testflight.sh` sign with the paid team. Development installs now last a year, not 7 days.
-- In the same file set **`FEEDME_EXTENSIONS = YES`**. This turns on the Home Screen and Lock Screen widgets and
-  "Add to Feed Me" in the share sheet, which share data with the app through an App Group (the free team can't have
-  one, so they're off until now). Then run `ios/scripts/install-device.sh` once with Xcode signed in to the paid
-  account: automatic signing registers the extensions' App IDs (`dev.garage.feedme.widgets`,
-  `dev.garage.feedme.share`) and the App Group `group.dev.garage.feedme`, and adds the group to all three. If it
-  says it can't, do step 2 first, then add them by hand: Identifiers → **+** → App Groups →
-  `group.dev.garage.feedme`; then each of the three App IDs → App Groups → Configure → tick it. Check on the phone:
-  long-press the Home Screen → Edit → Add Widget → Feed Me; and Safari → Share → Feed Me.
+  Xcode). The paid team may have a **new team ID** or Apple may upgrade your existing team ID in place (10
+  characters; shown at developer.apple.com → Account → Membership details). For this repo Apple upgraded
+  `WM4T3HKW3U` in place.
+- Ensure that paid team ID is in `ios/Config/Base.xcconfig` (`DEVELOPMENT_TEAM`) and **`FEEDME_EXTENSIONS = YES`**
+  is set and committed. From then on both `install-device.sh` and `testflight.sh` sign with the paid team,
+  development installs last a year instead of 7 days, and the Home Screen and Lock Screen widgets plus "Add to
+  Feed Me" in the share sheet share data with the app through the App Group `group.dev.garage.feedme`. Run
+  `ios/scripts/install-device.sh` once with Xcode signed in to the paid account: automatic signing registers the
+  extensions' App IDs (`dev.garage.feedme.widgets`, `dev.garage.feedme.share`) and the App Group
+  `group.dev.garage.feedme`, and adds the group to all three. If it says it can't, do step 2 first, then add them
+  by hand: Identifiers → **+** → App Groups → `group.dev.garage.feedme`; then each of the three App IDs → App
+  Groups → Configure → tick it. Check on the phone: long-press the Home Screen → Edit → Add Widget → Feed Me;
+  and Safari → Share → Feed Me.
 
 ### 2. Register the bundle ID and create the app record
 
@@ -40,12 +41,11 @@ Nothing here is automatic: each step is done by the owner, in a browser or in Xc
      a few days, or choose another ID (for example `dev.garage.feedme.app`): set it in `Base.xcconfig`. A new
      bundle ID is a different app on the phone, so the old install and its downloads stay separate.
 2. App Store Connect (<https://appstoreconnect.apple.com>) → Apps → **+** → New App:
-   - Platform iOS; Name **Feed Me**; Primary language English (U.S.); Bundle ID `dev.garage.feedme`;
-     SKU `feedme-ios`; User access Full Access.
-   - **The name must be unique on the whole App Store**, and "Feed Me" may be taken. If it is, try in order:
-     "Feed Me: RSS & Podcasts", "Feed Me – RSS Reader", "Feed Me Reader" (30 characters at most). The
-     name under the icon on the phone stays "Feed Me" either way (`CFBundleDisplayName`). You can change the
-     store name later, before the first public release.
+   - Platform iOS; Name **Feed Me Reader** (registered; "Feed Me" and the earlier fallbacks were taken);
+     Primary language English (U.S.); Bundle ID `dev.garage.feedme`; SKU `feedme-ios`; User access Full Access.
+   - **The name must be unique on the whole App Store** (30 characters at most). The name under the icon on the
+     phone stays "Feed Me" either way (`CFBundleDisplayName`). You can change the store name later, before the
+     first public release.
 
 ### 3. Create an App Store Connect API key
 
@@ -112,20 +112,20 @@ description and a feedback email under Test Information.
 - The Developer Program membership renews yearly. If it lapses, TestFlight builds stop working.
 - After a version is released on the App Store, raise `MARKETING_VERSION` (1.0 → 1.1) before the next upload.
 
-### Blocked until enrollment
+### Enrollment status
 
-| Step | Blocked by |
+| Step | Status |
 | --- | --- |
-| Paid team ID in `Base.xcconfig` | Enrollment |
-| App ID and App Store Connect record | Enrollment |
-| API key | Enrollment (Account Holder) |
-| `testflight.sh` upload | All of the above. Today it stops with "free personal team: enroll first" |
-| Widgets and "Add to Feed Me" (`FEEDME_EXTENSIONS = YES`: the App Group) | Enrollment |
-| iCloud sync | Enrollment |
+| Paid team ID in `Base.xcconfig` | Done (`WM4T3HKW3U` upgraded in place) |
+| App ID and App Store Connect record | Done (`dev.garage.feedme`, **Feed Me Reader**) |
+| Widgets and "Add to Feed Me" (`FEEDME_EXTENSIONS = YES`: the App Group) | Done (`group.dev.garage.feedme` registered via `install-device.sh`) |
+| API key (`ASC_*` env vars) | Optional (not yet created; Xcode signed-in account works) |
+| `testflight.sh` upload | Ready |
+| iCloud sync | Future milestone |
 
-What works today with the free team: `install-device.sh` (7-day installs), simulator builds (with the widgets and
-share extension too: the simulator needs no provisioning), Siri, Shortcuts and `feedme://` links on the phone, and
-`testflight.sh --export-only`, which archives fine and then explains that App Store export needs the paid program.
+For forks using a free personal team (set `FEEDME_EXTENSIONS = NO` in `ios/Config/Local.xcconfig`): `install-device.sh`
+(7-day installs), simulator builds (with the widgets and share extension: the simulator needs no provisioning), Siri,
+Shortcuts and `feedme://` links on the phone all work without enrollment.
 
 ## Publishing the support site
 
@@ -271,23 +271,6 @@ don't repeat words already in the name or subtitle (those count anyway), and nam
 (guideline 2.3.7).
 
 <!-- listing: name 30 -->
-```text
-Feed Me
-```
-
-If the name is taken, in this order:
-
-<!-- listing: name-fallback-1 30 -->
-```text
-Feed Me: RSS & Podcasts
-```
-
-<!-- listing: name-fallback-2 30 -->
-```text
-Feed Me – RSS Reader
-```
-
-<!-- listing: name-fallback-3 30 -->
 ```text
 Feed Me Reader
 ```
