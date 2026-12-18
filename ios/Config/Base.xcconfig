@@ -24,7 +24,7 @@ INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO
 
 #include? "Local.xcconfig"
 
-// Derived from FEEDME_EXTENSIONS (after Local.xcconfig, so it can turn them on too). Off: the extensions still
+// Derived from FEEDME_EXTENSIONS (after Local.xcconfig, so it can override them). Off: the extensions still
 // compile, unsigned, but scripts/embed-extensions.sh leaves them out of the app, and nothing asks for an App Group.
 FEEDME_ENTITLEMENTS_YES = Config/AppGroup.entitlements
 FEEDME_ENTITLEMENTS_NO =

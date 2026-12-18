@@ -20,6 +20,11 @@ for name, (limit, value) in fields.items():
     if n > limit: problems.append(f'{name} is {n - limit} {unit} over')
     if not value.strip(): problems.append(f'{name} is empty')
     if re.search(r'[\w.+-]+@[\w-]+\.\w', value): problems.append(f'{name} has an email address')
+if 'name' in fields and 'subtitle' in fields:
+    name_words = set(re.findall(r'[a-z]+', fields['name'][1].lower()))
+    sub_words = set(re.findall(r'[a-z]+', fields['subtitle'][1].lower()))
+    dup_ns = sorted(name_words & sub_words)
+    if dup_ns: problems.append('subtitle repeats words of the name: ' + ', '.join(dup_ns))
 if 'keywords' in fields:
     kw = fields['keywords'][1]
     words = kw.split(',')

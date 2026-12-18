@@ -81,7 +81,7 @@ ios/scripts/testflight.sh                 # archive, sign and upload
   `MARKETING_VERSION` in `ios/Config/Base.xcconfig` (1.0).
 - Export compliance is answered in the app (`ITSAppUsesNonExemptEncryption = NO`: only Apple's HTTPS),
   so builds don't wait on the encryption question.
-- The build appears in App Store Connect → Feed Me → TestFlight as "Processing" for 5 to 30 minutes, then
+- The build appears in App Store Connect → Feed Me Reader → TestFlight as "Processing" for 5 to 30 minutes, then
   "Ready to Test". Apple emails you when it's ready.
 - Archives and logs stay in `ios/build/testflight/<build>/` (git-ignored).
 
@@ -92,15 +92,15 @@ Connect team.
 
 1. App Store Connect → Users and Access → **+**. Their name and the email of their Apple ID. Role
    **Marketing**: internal testers need Admin, App Manager, Developer or Marketing, and Marketing can't
-   upload or remove builds. Under Apps, give access to Feed Me only.
+   upload or remove builds. Under Apps, give access to Feed Me Reader only.
 2. They accept the email invitation (once).
-3. Feed Me → TestFlight → Internal Testing → **+** → group "Family". Add the users. Turn on **Automatic
+3. Feed Me Reader → TestFlight → Internal Testing → **+** → group "Family". Add the users. Turn on **Automatic
    distribution** so every new build reaches them without another step.
 4. On each phone: install **TestFlight** from the App Store, open the invite email on the phone (or open
    TestFlight while signed in with the same Apple ID), then Install. Turn on Automatic Updates in TestFlight.
 
 Someone who can't be an App Store Connect user (for example a child's Apple ID) can join an **external**
-group instead: Feed Me → TestFlight → External Testing → **+**, add their email or share a public link. The
+group instead: Feed Me Reader → TestFlight → External Testing → **+**, add their email or share a public link. The
 first build sent to an external group goes through a short Beta App Review (usually a day), and needs a beta
 description and a feedback email under Test Information.
 
@@ -123,9 +123,10 @@ description and a feedback email under Test Information.
 | `testflight.sh` upload | Ready |
 | iCloud sync | Future milestone |
 
-For forks using a free personal team (set `FEEDME_EXTENSIONS = NO` in `ios/Config/Local.xcconfig`): `install-device.sh`
-(7-day installs), simulator builds (with the widgets and share extension: the simulator needs no provisioning), Siri,
-Shortcuts and `feedme://` links on the phone all work without enrollment.
+For forks using a free personal team (set `DEVELOPMENT_TEAM`, `FEEDME_BUNDLE_ID`, and `FEEDME_EXTENSIONS = NO` in
+`ios/Config/Local.xcconfig`): `install-device.sh` (7-day installs), simulator builds (with the widgets and share
+extension: the simulator needs no provisioning), Siri, Shortcuts and `feedme://` links on the phone all work without
+enrollment.
 
 ## Publishing the support site
 
@@ -156,7 +157,7 @@ Run these from the repo root on the commit you'll submit. Each prints a clear pa
 | `ios/scripts/authtest-sim.sh "iPhone 16 Pro Max"` | `SELFTEST-AUTH done`, `client_id checks: all passed` |
 | `ios/scripts/uitest-sim.sh "iPhone 16 Pro Max"` | the `UITEST` lines and exit 0: Xcode's accessibility audit passes on every screen, at the default and the largest text size |
 | `CHECKS=1 ios/scripts/tour-sim.sh "iPhone 16 Pro Max"` | a `SELFTEST appcheck {…}` line with `"ytBar":true`, `"viaWithRss2json":"app"`, `"rss2jsonInPage":false`, `"haStarterTopics":true` and the Substack profile refused; then look at the screenshots it lists |
-| `ios/scripts/check-release.sh` | `release checks: all passed`, built with the settings in `Base.xcconfig` (no command-line override): `FEEDME_EXTENSIONS = YES` and both extensions embedded; no Debug-only code (each marker it looks for is first found in a Debug build) and none of the screenshots' demo content; ATS has no internet exception; `ITSAppUsesNonExemptEncryption = NO`; every privacy manifest says no tracking and no data collected. Before enrolling it fails on the extensions, as it should |
+| `ios/scripts/check-release.sh` | `release checks: all passed`, built with the settings in `Base.xcconfig` (no command-line override): `FEEDME_EXTENSIONS = YES` and both extensions embedded; no Debug-only code (each marker it looks for is first found in a Debug build) and none of the screenshots' demo content; ATS has no internet exception; `ITSAppUsesNonExemptEncryption = NO`; every privacy manifest says no tracking and no data collected (fails as expected if tested with `EXTENSIONS=NO`) |
 | `node scripts/check-starter-feeds.mjs` | every first-launch topic feed answers, parses, has a recent item and https episodes |
 | `python3 scripts/check-site.py` | `site checks: all passed` (tags balanced, links and anchors resolve, the `redirect_uri` link near the top, no email address) |
 | `python3 scripts/check-listing.py` | `listing checks: all passed`, with each field's length against its limit (section 4) |
@@ -177,7 +178,7 @@ Run these from the repo root on the commit you'll submit. Each prints a clear pa
 3. **Publish the site** (`site/publish.sh`) and check it with the two `curl` lines. The privacy policy and support
    URLs must work before you submit.
 4. **Upload**: `ios/scripts/testflight.sh`. Wait for "Ready to Test".
-5. **Rehearse Beta App Review with external TestFlight.** Feed Me → TestFlight → External Testing → **+** → group
+5. **Rehearse Beta App Review with external TestFlight.** Feed Me Reader → TestFlight → External Testing → **+** → group
    "Review rehearsal". Add the build and fill in Test Information (beta description: the description's first
    paragraph; feedback email; review notes: section 6, with the screen recording). Beta App Review applies most of
    the same guidelines and usually answers within a day: a rejection here costs nothing. Fix what it finds and
@@ -275,11 +276,11 @@ don't repeat words already in the name or subtitle (those count anyway), and nam
 Feed Me Reader
 ```
 
-The name under the icon stays "Feed Me" either way (`CFBundleDisplayName`).
+The name under the icon on the phone stays "Feed Me" (`CFBundleDisplayName`).
 
 <!-- listing: subtitle 30 -->
 ```text
-RSS reader & podcast player
+RSS feeds & podcast player
 ```
 
 <!-- listing: promotional-text 170 -->
