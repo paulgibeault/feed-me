@@ -75,6 +75,8 @@ button,input,select,textarea{font:inherit;color:inherit}
 .app body{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 .app :is(#rbody,input,textarea,[contenteditable]){-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}
 .app .web-only{display:none!important}
+.app-only{display:none!important}
+.app .app-only{display:flex!important}
 button{cursor:pointer;background:none;border:0;padding:0}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:6px}
 .ic{width:calc(18px*var(--sc));height:calc(18px*var(--sc));fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
@@ -487,7 +489,8 @@ kbd{font-family:var(--mono);font-size:calc(11.5px + var(--fa));background:var(--
 
 /* dialogs */
 dialog{border:1px solid var(--border);border-radius:16px;background:var(--bg);color:var(--text);padding:0;width:min(560px,calc(100vw - 24px));max-height:calc(100dvh - 40px);box-shadow:var(--shadow)}
-dialog::backdrop{background:rgba(10,8,5,.35);backdrop-filter:blur(2px)}
+dialog:modal{overscroll-behavior:contain}
+dialog::backdrop{background:rgba(10,8,5,.35);backdrop-filter:blur(2px);overflow:hidden;overscroll-behavior:contain}
 /* app: blur what's behind a sheet enough that it can't be read; it is inert there, and iOS 17's accessibility audit
    counts readable text VoiceOver can't reach as "potentially inaccessible" */
 .app dialog::backdrop{background:rgba(10,8,5,.4);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
@@ -508,6 +511,50 @@ textarea.input{font-family:var(--mono);font-size:calc(12.5px + var(--fa));min-he
 .alink{color:inherit;text-decoration:none}.alink .ic{color:var(--faint);width:calc(18px*var(--sc));height:calc(18px*var(--sc))}
 .sect{font-size:calc(11px + var(--fa));text-transform:uppercase;letter-spacing:.08em;color:var(--muted);font-weight:600;margin:22px 0 2px}
 .err-msg{color:var(--danger);font-size:calc(13px + var(--fa));min-height:1em}
+.err-msg:empty{display:none}
+/* rich Add Feed dialog */
+#dlg-add [hidden]{display:none}
+.add-bar{display:flex;gap:8px;align-items:stretch}
+.add-input-wrap{position:relative;flex:1;min-width:0;display:flex;align-items:center}
+.add-input-wrap .input{padding-right:34px}
+.add-clear{position:absolute;right:4px;top:50%;transform:translateY(-50%);width:32px;height:32px;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;color:var(--muted)}
+.add-clear:hover{background:var(--bg3);color:var(--text)}
+.add-clear .ic{width:16px;height:16px}
+.add-folder-row{display:flex;align-items:center;gap:8px;margin:10px 0 6px}
+.add-folder-row label{font-size:calc(13px + var(--fa));font-weight:600;color:var(--muted);flex:none}
+.add-folder-row .input{flex:1;min-width:0;padding:7px 10px;font-size:calc(13.5px + var(--fa))}
+.add-fchips,.add-topics,.add-tabs{display:flex;flex-wrap:wrap;gap:6px;padding:2px 0 6px}
+.add-fchips:empty{display:none}
+.add-chip{flex:none;display:inline-flex;align-items:center;gap:5px;padding:5px 11px;border-radius:99px;border:1px solid var(--border);background:var(--bg2);color:var(--text);font-size:calc(12.5px + var(--fa));font-weight:500;white-space:nowrap}
+.add-chip:hover{background:var(--bg3)}
+.add-chip.on{background:var(--accent-soft);border-color:transparent;color:var(--accent);font-weight:600}
+.add-sec{font-size:calc(11px + var(--fa));text-transform:uppercase;letter-spacing:.08em;color:var(--muted);font-weight:600;margin:14px 0 6px}
+.add-status{margin:4px 0 6px}
+.add-status:empty{display:none}
+.add-list{list-style:none;margin:0;padding:0}
+.add-scroll{max-height:28dvh;overflow-y:auto;-webkit-overflow-scrolling:touch;border-top:1px solid var(--border);border-bottom:1px solid var(--border);margin-top:4px}
+.dt-ax .add-scroll{max-height:none;overflow:visible}
+.add-list li{border-bottom:1px solid var(--border)}
+.add-list li:last-child{border-bottom:0}
+.add-card{display:flex;align-items:center;gap:11px;padding:10px 2px}
+.add-art,.add-art-l{width:44px;height:44px;border-radius:10px;flex:none;object-fit:cover;background:var(--bg3)}
+.add-art.yt,.add-art-l.yt{border-radius:50%}
+.add-art-l{display:inline-flex;align-items:center;justify-content:center;font-weight:700;font-size:17px;color:var(--muted)}
+.add-art-l .ic{width:20px;height:20px}
+.add-card .at{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.add-card b{font-size:calc(14.5px + var(--fa));overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.add-card small{font-size:calc(12.5px + var(--fa));color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.add-meta{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:2px;font-size:calc(12px + var(--fa));color:var(--muted)}
+.add-pill{display:inline-flex;align-items:center;padding:1px 7px;border-radius:99px;font-size:calc(11px + var(--fa));font-weight:600;line-height:1.45;background:var(--bg2);border:1px solid var(--border);color:var(--muted)}
+.add-pill.pod{background:var(--accent-soft);border-color:transparent;color:var(--accent)}
+.add-pill.yt{background:var(--bg2);border-color:var(--border);color:var(--text)}
+.add-card .btn{flex:none;padding:7px 12px;font-size:calc(13px + var(--fa))}
+.add-card .btn.done{color:var(--muted)}
+.add-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:10px;padding-top:10px;border-top:1px solid var(--border)}
+.add-tip{align-items:flex-start;gap:10px;margin-top:10px;padding:9px 12px;border-radius:10px;background:var(--bg2);border:1px solid var(--border);font-size:calc(12.5px + var(--fa));color:var(--muted);line-height:1.4}
+.add-tip .ic{flex:none;color:var(--accent);margin-top:1px}
+.add-notice{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:8px 0;padding:8px 12px;border-radius:10px;background:var(--accent-soft);color:var(--text);font-size:calc(13px + var(--fa));line-height:1.4}
+.add-notice .btn{padding:6px 12px;font-size:calc(13px + var(--fa));flex:none}
 .linkbtn{color:var(--accent);font:inherit;padding:0;text-decoration:underline;text-underline-offset:2px;cursor:pointer}
 .ytsearch{display:flex;gap:8px;margin:2px 0 10px}
 .ytsearch .input{flex:1}
@@ -578,7 +625,7 @@ dialog.fmenu.at{position:fixed;margin:0;right:auto;bottom:auto}
 .mitem:hover,.mitem:focus-visible{background:var(--bg3)}
 .mitem .ic{color:var(--muted);flex:none}
 #rn-note.warn{color:var(--text)}
-#rn-name::-webkit-list-button,#rn-name::-webkit-calendar-picker-indicator{display:none!important;opacity:0}
+#rn-name::-webkit-list-button,#rn-name::-webkit-calendar-picker-indicator,#add-folder::-webkit-list-button,#add-folder::-webkit-calendar-picker-indicator{display:none!important;opacity:0}
 #nav .nav-item.folder,#chips .chip[data-view=folder]{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
 .keys{display:grid;grid-template-columns:auto 1fr;gap:9px 18px;font-size:calc(14px + var(--fa));align-items:center}
 
@@ -669,7 +716,8 @@ body.dragging #drop{display:grid}
 .app input[type=range]{height:44px}
 .app input[type=checkbox]:focus-visible::before{outline:2px solid var(--accent);outline-offset:2px}
 .app .np-row button{min-height:44px}
-.app .vctl .btn,.app .vpair .btn,.app .vplat .btn,.app .vsync .btn,.app .pair-item,.app .pair-cand .btn{min-height:44px;min-width:44px}
+.app .vctl .btn,.app .vpair .btn,.app .vplat .btn,.app .vsync .btn,.app .pair-item,.app .pair-cand .btn,.app .add-chip,.app .add-card .btn,.app .add-clear{min-height:44px;min-width:44px}
+.app .add-input-wrap .input{padding-right:48px}
 .app #dlg-pair .linkbtn{min-height:44px;min-width:44px;display:inline-flex;align-items:center}
 .app .setrow{flex-wrap:wrap}
 .dt-xl .setrow .seg{flex-wrap:wrap}
@@ -683,9 +731,10 @@ body.dragging #drop{display:grid}
 .dt-ax .item .meta,.dt-ax .ghead,.dt-ax .np-times{flex-wrap:wrap}
 .dt-ax .item .meta .src{max-width:100%}
 .dt-ax .item .thumb{width:calc(72px*var(--sc));height:calc(72px*var(--sc))}
-.dt-ax .gname,.dt-ax .whead .wt small,.dt-ax .pick small,.dt-ax .np-meta span,.dt-ax .btn,.dt-ax .pair-item b,.dt-ax .pair-cand b,.dt-ax .pair-cand small{white-space:normal}
-.dt-ax .pair-cand,.dt-ax .ytsearch,.dt-ax .pair-sec-row{flex-wrap:wrap}
-.dt-ax .pair-cand .btn{max-width:100%}
+.dt-ax .gname,.dt-ax .whead .wt small,.dt-ax .pick small,.dt-ax .np-meta span,.dt-ax .btn,.dt-ax .pair-item b,.dt-ax .pair-cand b,.dt-ax .pair-cand small,.dt-ax .add-card b,.dt-ax .add-card small{white-space:normal}
+.dt-ax .pair-cand,.dt-ax .ytsearch,.dt-ax .pair-sec-row,.dt-ax .add-bar,.dt-ax .add-folder-row,.dt-ax .add-card{flex-wrap:wrap}
+.dt-ax .add-input-wrap{flex-basis:100%}
+.dt-ax .pair-cand .btn,.dt-ax .add-card .btn{max-width:100%}
 .dt-ax .np-meta b{-webkit-line-clamp:3}
 .dt-ax .row2>.btn,.dt-ax .notice .btn,.dt-ax .vctl .btn,.dt-ax .vpair .btn,.dt-ax .vplat .btn{max-width:100%}
 .dt-ax .vctl .vtime{margin-left:0;flex-basis:100%}
@@ -796,24 +845,48 @@ body.dragging #drop{display:grid}
   </div>
 </div>
 
-<dialog id="dlg-add">
+<dialog id="dlg-add" class="sheet" aria-labelledby="add-title">
   <form method="dialog" id="add-form">
-    <div class="dh"><h2>Add a feed</h2><button type="button" class="iconbtn" data-close data-ic="x" aria-label="Close"></button></div>
+    <div class="dh"><h2 id="add-title">Add a feed</h2><button type="button" class="iconbtn" data-close data-ic="x" aria-label="Close"></button></div>
     <div class="db">
-      <div class="field">
-        <label for="add-url">Website or feed address</label>
-        <input class="input" id="add-url" type="text" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="e.g. arstechnica.com, youtube.com/@channel, a podcast link" autocomplete="off" required>
-        <span class="hint">Paste a website, YouTube channel or playlist, Substack<span class="web-only"> (your substack.com/@profile lists everything you read)</span>, podcast feed or Apple Podcasts link and Feed Me will find its feed for you.</span>
+      <div class="field" style="margin-top:4px">
+        <label for="add-url">Search or paste a web address</label>
+        <div class="add-bar">
+          <div class="add-input-wrap">
+            <input class="input" id="add-url" type="text" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Podcast, YouTube channel, topic, or URL" autocomplete="off" enterkeyhint="go" aria-describedby="add-hint" required>
+            <button type="button" class="add-clear" id="add-clear" data-ic="x" aria-label="Clear" hidden></button>
+          </div>
+          <button class="btn primary" id="add-go" value="go">Subscribe</button>
+        </div>
+        <span class="hint" id="add-hint">Search by name or topic, or paste any website, YouTube video or channel, Apple Podcasts, Substack, Reddit, GitHub, or RSS link.</span>
       </div>
-      <div class="field">
+      <div class="err-msg" id="add-err" role="alert"></div>
+      <div class="add-notice" id="add-notice" role="status" aria-live="polite" hidden></div>
+      <div class="add-folder-row">
         <label for="add-folder">Folder</label>
         <input class="input" id="add-folder" list="folders" placeholder="Optional">
       </div>
+      <div class="add-fchips" id="add-fchips" aria-label="Existing folders"></div>
       <div id="add-pick" hidden></div>
-      <div class="err-msg" id="add-err"></div>
-      <div class="row2" style="justify-content:space-between;margin-top:8px">
-        <div class="row2"><button type="button" class="btn" id="add-import" data-ic="upload">Import…</button><button type="button" class="btn web-only" id="add-yt" data-ic="search">YouTube…</button></div>
-        <button class="btn primary" id="add-go" value="go">Subscribe</button>
+      <div id="add-search-wrap" hidden>
+        <div class="add-tabs" id="add-tabs" role="tablist" aria-label="Filter results"></div>
+        <div class="hint add-status" id="add-status" aria-live="polite"></div>
+        <div class="add-scroll"><ul class="add-list" id="add-results"></ul></div>
+      </div>
+      <div id="add-browse">
+        <h3 class="add-sec" id="add-browse-h">Browse popular feeds</h3>
+        <div class="add-topics" id="add-topics" aria-label="Topics"></div>
+        <div class="add-scroll"><ul class="add-list" id="add-catlist" aria-labelledby="add-browse-h"></ul></div>
+      </div>
+      <div class="add-tip app-only">
+        <span data-ic="share"></span>
+        <span>In Safari, YouTube, Apple Podcasts, or Messages, tap <b>Share → Feed Me</b> to add feeds without copying links.</span>
+      </div>
+      <div class="add-foot">
+        <div class="row2">
+          <button type="button" class="btn" id="add-import" data-ic="upload">Import OPML / CSV…</button>
+          <button type="button" class="btn web-only" id="add-yt" data-ic="search">YouTube…</button>
+        </div>
       </div>
     </div>
   </form>
@@ -1002,32 +1075,51 @@ body.dragging #drop{display:grid}
      with "on" start ticked. -->
 <script type="application/json" id="starter-feeds">[
 {"topic":"News","on":true,"feeds":[
- {"title":"NPR News","url":"https://feeds.npr.org/1001/rss.xml","siteUrl":"https://www.npr.org"},
- {"title":"BBC News","url":"https://feeds.bbci.co.uk/news/rss.xml","siteUrl":"https://www.bbc.co.uk/news"},
- {"title":"Al Jazeera","url":"https://www.aljazeera.com/xml/rss/all.xml","siteUrl":"https://www.aljazeera.com"}]},
+ {"title":"NPR News","url":"https://feeds.npr.org/1001/rss.xml","siteUrl":"https://www.npr.org","desc":"National and world news from NPR"},
+ {"title":"BBC News","url":"https://feeds.bbci.co.uk/news/rss.xml","siteUrl":"https://www.bbc.co.uk/news","desc":"Top global headlines from the BBC"},
+ {"title":"Al Jazeera","url":"https://www.aljazeera.com/xml/rss/all.xml","siteUrl":"https://www.aljazeera.com","desc":"International news and reporting"},
+ {"title":"PBS NewsHour","url":"https://www.pbs.org/newshour/feeds/rss/headlines","siteUrl":"https://www.pbs.org/newshour","desc":"In-depth U.S. and world reporting","extra":true}]},
 {"topic":"Technology","on":true,"feeds":[
- {"title":"Ars Technica","url":"https://feeds.arstechnica.com/arstechnica/index","siteUrl":"https://arstechnica.com"},
- {"title":"The Verge","url":"https://www.theverge.com/rss/index.xml","siteUrl":"https://www.theverge.com"},
- {"title":"Hackaday","url":"https://hackaday.com/blog/feed/","siteUrl":"https://hackaday.com"}]},
+ {"title":"Ars Technica","url":"https://feeds.arstechnica.com/arstechnica/index","siteUrl":"https://arstechnica.com","desc":"Deep tech, science, and policy reporting"},
+ {"title":"The Verge","url":"https://www.theverge.com/rss/index.xml","siteUrl":"https://www.theverge.com","desc":"Consumer tech, gadgets, and culture"},
+ {"title":"Hackaday","url":"https://hackaday.com/blog/feed/","siteUrl":"https://hackaday.com","desc":"Hardware hacks, electronics, and making"},
+ {"title":"Daring Fireball","url":"https://daringfireball.net/feeds/main","siteUrl":"https://daringfireball.net","desc":"John Gruber on Apple, tech, and design","extra":true},
+ {"title":"Lobsters","url":"https://lobste.rs/rss","siteUrl":"https://lobste.rs","desc":"Computing-focused link aggregator","extra":true}]},
 {"topic":"Science","on":true,"feeds":[
- {"title":"NASA","url":"https://www.nasa.gov/news-release/feed/","siteUrl":"https://www.nasa.gov"},
- {"title":"Quanta Magazine","url":"https://api.quantamagazine.org/feed/","siteUrl":"https://www.quantamagazine.org"},
- {"title":"ScienceDaily","url":"https://www.sciencedaily.com/rss/all.xml","siteUrl":"https://www.sciencedaily.com"}]},
+ {"title":"NASA","url":"https://www.nasa.gov/news-release/feed/","siteUrl":"https://www.nasa.gov","desc":"Missions, launches, and space news"},
+ {"title":"Quanta Magazine","url":"https://api.quantamagazine.org/feed/","siteUrl":"https://www.quantamagazine.org","desc":"Illuminating math, physics, and biology"},
+ {"title":"ScienceDaily","url":"https://www.sciencedaily.com/rss/all.xml","siteUrl":"https://www.sciencedaily.com","desc":"Latest research news across science"}]},
 {"topic":"Podcasts","on":true,"feeds":[
- {"title":"Up First","url":"https://feeds.npr.org/510318/podcast.xml","siteUrl":"https://www.npr.org/podcasts/510318/up-first","podcast":true},
- {"title":"Short Wave","url":"https://feeds.npr.org/510351/podcast.xml","siteUrl":"https://www.npr.org/podcasts/510351/short-wave","podcast":true},
- {"title":"99% Invisible","url":"https://feeds.simplecast.com/BqbsxVfO","siteUrl":"https://99percentinvisible.org","podcast":true},
- {"title":"Radiolab","url":"https://feeds.simplecast.com/EmVW7VGp","siteUrl":"https://radiolab.org","podcast":true}]},
+ {"title":"Up First","url":"https://feeds.npr.org/510318/podcast.xml","siteUrl":"https://www.npr.org/podcasts/510318/up-first","podcast":true,"desc":"Daily 15-minute morning news briefing"},
+ {"title":"Short Wave","url":"https://feeds.npr.org/510351/podcast.xml","siteUrl":"https://www.npr.org/podcasts/510351/short-wave","podcast":true,"desc":"Everyday science in bite-sized episodes"},
+ {"title":"99% Invisible","url":"https://feeds.simplecast.com/BqbsxVfO","siteUrl":"https://99percentinvisible.org","podcast":true,"desc":"Stories about architecture and design"},
+ {"title":"Radiolab","url":"https://feeds.simplecast.com/EmVW7VGp","siteUrl":"https://radiolab.org","podcast":true,"desc":"Curiosity, science, and investigative audio"},
+ {"title":"Planet Money","url":"https://feeds.npr.org/510289/podcast.xml","siteUrl":"https://www.npr.org/podcasts/510289/planet-money","podcast":true,"desc":"The economy, explained through stories","extra":true},
+ {"title":"Hard Fork","url":"https://feeds.simplecast.com/l2i9YnTd","siteUrl":"https://www.nytimes.com/column/hard-fork","podcast":true,"desc":"Weekly tech and AI news with Kevin & Casey","extra":true},
+ {"title":"Accidental Tech Podcast","url":"https://cdn.atp.fm/rss/public?wtvsmf72","siteUrl":"https://atp.fm","podcast":true,"desc":"Three nerds discussing Apple and tech","extra":true},
+ {"title":"Darknet Diaries","url":"https://podcast.darknetdiaries.com","siteUrl":"https://darknetdiaries.com","podcast":true,"desc":"True stories from the dark side of the internet","extra":true},
+ {"title":"Freakonomics Radio","url":"https://feeds.simplecast.com/Y8lFbOT4","siteUrl":"https://freakonomics.com","podcast":true,"desc":"Discover the hidden side of everything","extra":true}]},
 {"topic":"Videos","on":true,"feeds":[
- {"title":"Adam Savage’s Tested","url":"https://www.youtube.com/feeds/videos.xml?channel_id=UCiDJtJKMICpb9B1qf7qjEOA","siteUrl":"https://www.youtube.com/@tested"}]},
+ {"title":"Adam Savage’s Tested","url":"https://www.youtube.com/feeds/videos.xml?channel_id=UCiDJtJKMICpb9B1qf7qjEOA","siteUrl":"https://www.youtube.com/@tested","desc":"Prop making, builds, and workshop deep dives"},
+ {"title":"Veritasium","url":"https://www.youtube.com/feeds/videos.xml?channel_id=UCHnyfMqiRRG1u-2MsSQLbXA","siteUrl":"https://www.youtube.com/@veritasium","desc":"Science, engineering, and counterintuitive experiments","extra":true},
+ {"title":"Kurzgesagt","url":"https://www.youtube.com/feeds/videos.xml?channel_id=UCsXVk37bltHxD1rDPwtNM8Q","siteUrl":"https://www.youtube.com/@kurzgesagt","desc":"Animated explainers on science and space","extra":true},
+ {"title":"3Blue1Brown","url":"https://www.youtube.com/feeds/videos.xml?channel_id=UCYO_jab_esuFRV4b17AJtAw","siteUrl":"https://www.youtube.com/@3blue1brown","desc":"Visual mathematics and intuitive proofs","extra":true},
+ {"title":"Computerphile","url":"https://www.youtube.com/feeds/videos.xml?channel_id=UC9-y-6csu5WGm29I7JiwpnA","siteUrl":"https://www.youtube.com/@Computerphile","desc":"Videos all about computers and computing","extra":true},
+ {"title":"Technology Connections","url":"https://www.youtube.com/feeds/videos.xml?channel_id=UCy0tKL1T7wFoYcxCe0xjN6Q","siteUrl":"https://www.youtube.com/@TechnologyConnections","desc":"How everyday machines and tech really work","extra":true},
+ {"title":"TED-Ed","url":"https://www.youtube.com/feeds/videos.xml?channel_id=UCsooa4yRKGN_zEE8iknghZA","siteUrl":"https://www.youtube.com/@TEDEd","desc":"Short animated lessons worth sharing","extra":true}]},
+{"topic":"Essays","feeds":[
+ {"title":"Simon Willison’s Weblog","url":"https://simonwillison.net/atom/everything/","siteUrl":"https://simonwillison.net","desc":"AI, open-source tools, and web engineering"},
+ {"title":"Stratechery","url":"https://stratechery.com/feed/","siteUrl":"https://stratechery.com","desc":"Strategy and business analysis of tech"},
+ {"title":"Aeon","url":"https://aeon.co/feed.rss","siteUrl":"https://aeon.co","desc":"Longform essays on philosophy, science, and culture"},
+ {"title":"The Marginalian","url":"https://www.themarginalian.org/feed/","siteUrl":"https://www.themarginalian.org","desc":"Books, art, science, and meaning"}]},
 {"topic":"Design & Culture","feeds":[
- {"title":"Colossal","url":"https://www.thisiscolossal.com/feed/","siteUrl":"https://www.thisiscolossal.com"},
- {"title":"Dezeen","url":"https://www.dezeen.com/feed/","siteUrl":"https://www.dezeen.com"},
- {"title":"Kottke","url":"https://feeds.kottke.org/main","siteUrl":"https://kottke.org"},
- {"title":"Open Culture","url":"https://www.openculture.com/feed","siteUrl":"https://www.openculture.com"}]},
+ {"title":"Colossal","url":"https://www.thisiscolossal.com/feed/","siteUrl":"https://www.thisiscolossal.com","desc":"Visual art, photography, and contemporary craft"},
+ {"title":"Dezeen","url":"https://www.dezeen.com/feed/","siteUrl":"https://www.dezeen.com","desc":"Architecture, interiors, and industrial design"},
+ {"title":"Kottke","url":"https://feeds.kottke.org/main","siteUrl":"https://kottke.org","desc":"Curated gems from across the web since 1998"},
+ {"title":"Open Culture","url":"https://www.openculture.com/feed","siteUrl":"https://www.openculture.com","desc":"Free cultural and educational media"}]},
 {"topic":"Sports","feeds":[
- {"title":"ESPN","url":"https://www.espn.com/espn/rss/news","siteUrl":"https://www.espn.com"},
- {"title":"BBC Sport","url":"https://feeds.bbci.co.uk/sport/rss.xml","siteUrl":"https://www.bbc.co.uk/sport"}]}
+ {"title":"ESPN","url":"https://www.espn.com/espn/rss/news","siteUrl":"https://www.espn.com","desc":"Sports headlines, scores, and analysis"},
+ {"title":"BBC Sport","url":"https://feeds.bbci.co.uk/sport/rss.xml","siteUrl":"https://www.bbc.co.uk/sport","desc":"Global football, tennis, F1, and more"}]}
 ]</script>
 
 <dialog id="dlg-help">
@@ -2212,16 +2304,20 @@ function pairReasonText(c) {
 
 const pairItunesArt = r => r?.artworkUrl100 || r?.artworkUrl160 || r?.artworkUrl600 || '';
 
-async function fetchOrDiscoverFeed(url) {
+// Strict feed MIME matcher: excludes text/xml+oembed, application/xhtml+xml, application/opensearchdescription+xml
+const FEED_MIME_RE = /^(?:application\/(?:rss|atom|rdf)\+xml|application\/feed\+json|application\/json|(?:application|text)\/xml)(?:\s*;|$)/i;
+
+async function fetchOrDiscoverFeed(url, { publicOnly = false } = {}) {
+  if (publicOnly && !isPublicWebUrl(url)) throw new Error('Blocked non-public address');
   let { result: text, via } = await fetchVia(url, null);
   try { return { url, parsed: parseFeed(text, url), via }; } catch {}
   const doc = new DOMParser().parseFromString(text, 'text/html');
   let cands = $$('link[rel~="alternate"]', doc)
-    .filter(l => /rss|atom|feed\+json|xml/i.test(l.getAttribute('type') || '') && l.getAttribute('href'))
+    .filter(l => FEED_MIME_RE.test((l.getAttribute('type') || '').trim()) && l.getAttribute('href'))
     .map(l => absUrl(l.getAttribute('href'), url));
   if (!cands.length) cands = ['/feed', '/rss', '/feed.xml', '/rss.xml', '/atom.xml'].map(p => absUrl(p, url));
   for (const c of [...new Set(cands)]) {
-    if (!safeUrl(c)) continue;
+    if (!safeUrl(c) || (publicOnly && !isPublicWebUrl(c))) continue;
     try { const r = await fetchVia(c, via, t => parseFeed(t, c)); return { url: c, parsed: r.result, via: r.via }; } catch {}
   }
   throw new Error("Couldn't find a feed at that address");
@@ -4182,10 +4278,29 @@ async function substackProfile(handle) {
   for (const x of j.subscriptions || []) { const p = x.publication; if (p && (p.subdomain || p.custom_domain) && !out.has(feed(p))) out.set(feed(p), { name: p.name || p.subdomain, url: feed(p), own: false }); }
   return [...out.values()];
 }
-// Turns YouTube channel/handle/playlist/video and Substack profile/post URLs into their feed URL (null = not special).
+function looksLikeUrl(raw) {
+  const s = (raw || '').trim();
+  if (!s || /\s/.test(s)) return false;
+  if (/^https?:\/\//i.test(s)) return true;
+  if (/^@[\w.-]+@[\w.-]+\.[a-z]{2,}$/i.test(s)) return true; // Mastodon @user@instance
+  if (/^(?:www\.|m\.|old\.)?(?:youtube\.com|youtu\.be|podcasts\.apple\.com|itunes\.apple\.com|reddit\.com|github\.com|[\w-]+\.substack\.com)(?:[/?#]|$)/i.test(s)) return true;
+  if (/^localhost(?::\d+)?(?:[/?#]|$)/i.test(s) || /^\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?(?:[/?#]|$)/.test(s)) return true;
+  // Require an alphabetic or punycode TLD (avoids treating "2.0" or "Node.js" as bare URLs; note .js is not a TLD)
+  const m = s.match(/^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+([a-z]{2,}|xn--[a-z0-9-]+)(?::\d+)?(?:[/?#]|$)/i);
+  if (!m) return false;
+  const tld = m[1].toLowerCase();
+  if (['js', 'ts', 'py', 'rb', 'rs', 'go', 'cpp', 'hpp', 'css', 'jpg', 'png', 'mp3', 'mp4'].includes(tld) && !s.includes('/')) return false;
+  return true;
+}
+function isPublicYtPlaylist(list) {
+  if (!list) return false;
+  const up = list.toUpperCase();
+  return up !== 'WL' && up !== 'LL' && !up.startsWith('RD') && !up.startsWith('LM');
+}
+// Turns YouTube channel/handle/playlist/video, Substack, Apple Podcasts, Reddit, and GitHub URLs into their feed URL (null = not special).
 async function resolveSpecial(url) {
   let u; try { u = new URL(url); } catch { return null; }
-  const h = u.hostname.replace(/^(www|m|music)\./, ''), path = u.pathname;
+  const h = u.hostname.replace(/^(www|m|music|old)\./, ''), path = u.pathname;
   const yt = q => 'https://www.youtube.com/feeds/videos.xml?' + q;
   if (h === 'youtube.com' || h === 'youtu.be') {
     if (path.startsWith('/feeds/')) return null;
@@ -4194,17 +4309,13 @@ async function resolveSpecial(url) {
     let m = path.match(/^\/channel\/(UC[\w-]{22})/);
     if (m) return yt('channel_id=' + m[1]);
     if (IN_APP) {
-      // The app only uses the feed a page offers, as any feed reader does (<link rel="alternate"> in a channel's
-      // page), never YouTube's internal page data (App Review guideline 5.2.2). A video page offers no feed.
-      if (list) return yt('playlist_id=' + encodeURIComponent(list));
-      const notChannel = "To follow a YouTube channel, paste the channel's address (youtube.com/@name), not a video's.";
-      if (ytId(url) || h === 'youtu.be') throw new Error(notChannel);
-      const { result } = await fetchVia(url, null, undefined, { page: true });
-      // the page's <link> tags only (YouTube puts its feed link in the body, so not just the <head>)
-      const feed = $$('link[rel~="alternate"][href]', new DOMParser().parseFromString((result.match(/<link\b[^>]*>/gi) || []).join(''), 'text/html'))
-        .map(l => absUrl(l.getAttribute('href'), url)).find(x => /^https:\/\/www\.youtube\.com\/feeds\/videos\.xml\?(channel_id|playlist_id)=/.test(x));
-      if (feed) return feed;
-      throw new Error("YouTube didn't offer a feed for that page. " + notChannel);
+      // App-Store-safe resolution: public playlists map directly (skipping auto-generated Mix RD…/WL/LL so videos
+      // inside a Mix resolve to their channel); videos use YouTube's official public oEmbed API + <link rel="alternate">.
+      if (isPublicYtPlaylist(list)) return yt('playlist_id=' + encodeURIComponent(list));
+      const resolved = await pairResolveYtChannel(url).catch(() => null);
+      if (resolved?.feedUrl) return resolved.feedUrl;
+      if (ytId(url) || h === 'youtu.be') throw new Error("Couldn't find the channel for that video. Try pasting the channel's page (youtube.com/@name) instead.");
+      throw new Error("YouTube didn't offer a feed for that page. Try the channel's address (youtube.com/@name).");
     }
     // @handles, /c/ and /user/ names, and videos: read the page for the channel id
     const vid = ytId(url) || (h === 'youtu.be' ? path.slice(1, 12) : '');
@@ -4237,33 +4348,66 @@ async function resolveSpecial(url) {
     if (!feedUrl) throw new Error("Apple doesn't list a public feed for that podcast");
     return feedUrl;
   }
-  if (h === 'open.spotify.com') throw new Error("Spotify doesn't publish podcast feeds. Find the show on Apple Podcasts and paste that link instead.");
+  if (h === 'open.spotify.com') throw new Error("Spotify doesn't publish podcast feeds. Search for the show by name above instead.");
+  if (h === 'reddit.com') {
+    const m = path.match(/^\/r\/([\w-]+)\/?$/);
+    if (m) return `https://www.reddit.com/r/${m[1]}/.rss`;
+  }
+  if (h === 'github.com') {
+    const m = path.match(/^\/([\w.-]+)\/([\w.-]+)(?:\/releases)?\/?$/);
+    if (m && !['topics', 'orgs', 'sponsors', 'features', 'marketplace', 'explore', 'settings', 'notifications'].includes(m[1].toLowerCase())) {
+      return `https://github.com/${m[1]}/${m[2]}/releases.atom`;
+    }
+  }
   const m = h.match(/^([\w-]+)\.substack\.com$/);
   if (m && path !== '/feed') return `https://${m[1]}.substack.com/feed`;
   return null;
 }
 
-async function discoverAndAdd(input, folder) {
+function alreadySubscribed(url) {
+  const norm = pairNormFeedUrl(url);
+  const cid = /^https?:\/\/(?:www\.)?youtube\.com\/feeds\/videos\.xml\?channel_id=(UC[\w-]{22})$/i.exec(url)?.[1];
+  return S.feeds.some(f => f.url === url || pairNormFeedUrl(f.url) === norm || (cid && ytChan(f) === cid));
+}
+
+async function discoverAndAdd(input, folder, { pickMultiple = false } = {}) {
   let url = input.trim();
-  if (!/^https?:\/\//i.test(url)) url = 'https://' + url.replace(/^\/+/, '');
+  const masto = url.match(/^@([\w.-]+)@([\w.-]+\.[a-z]{2,})$/i);
+  if (masto) url = `https://${masto[2]}/@${masto[1]}.rss`;
+  else if (!/^https?:\/\//i.test(url)) url = 'https://' + url.replace(/^\/+/, '');
   url = (await resolveSpecial(url)) || url;
-  if (S.feeds.some(f => f.url === url)) throw new Error("You're already subscribed to that feed");
+  if (alreadySubscribed(url)) throw new Error("You're already subscribed to that feed");
   let { result: text, via } = await fetchVia(url, null);
   let parsed = null;
   try { parsed = parseFeed(text, url); } catch {}
   if (!parsed) {
     const doc = new DOMParser().parseFromString(text, 'text/html');
-    let cands = $$('link[rel~="alternate"]', doc).filter(l => /rss|atom|feed\+json|xml/i.test(l.getAttribute('type') || '') && l.getAttribute('href')).map(l => absUrl(l.getAttribute('href'), url));
+    const seen = new Set();
+    let altLinks = $$('link[rel~="alternate"]', doc)
+      .filter(l => FEED_MIME_RE.test((l.getAttribute('type') || '').trim()) && l.getAttribute('href'))
+      .map(l => ({ url: absUrl(l.getAttribute('href'), url), title: (l.getAttribute('title') || '').trim(), type: l.getAttribute('type') || '' }))
+      .filter(c => safeUrl(c.url) && !seen.has(pairNormFeedUrl(c.url)) && seen.add(pairNormFeedUrl(c.url)));
+    const primary = altLinks.filter(c => !/comments?\/feed/i.test(c.url) && !/\bcomments?\b/i.test(c.title));
+    if (primary.length) altLinks = primary;
+    // Offer a multi-feed picker only when the site advertises genuinely distinct feeds (not just RSS + Atom mirrors).
+    if (pickMultiple && altLinks.length > 1) {
+      const stripFmt = s => s.toLowerCase().replace(/\b(rss|atom|xml|json|feed|2\.0|1\.0)\b/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+      const distinctTitles = new Set(altLinks.map(c => stripFmt(c.title)).filter(Boolean));
+      if (distinctTitles.size > 1 || altLinks.length > 2) {
+        return { multiple: altLinks.map(c => ({ name: c.title || host(c.url), url: c.url, own: false })) };
+      }
+    }
+    let cands = altLinks.map(c => c.url);
     if (!cands.length) cands = ['/feed', '/rss', '/feed.xml', '/rss.xml', '/atom.xml', '/index.xml', '/feed/'].map(p => absUrl(p, url));
     for (const c of [...new Set(cands)]) {
       try { const r = await fetchVia(c, via, t => parseFeed(t, c)); url = c; parsed = r.result; via = r.via; break; } catch {}
     }
   }
   if (!parsed) throw new Error("Couldn't find a feed at that address");
-  if (S.feeds.some(f => f.url === url)) throw new Error("You're already subscribed to that feed");
+  if (alreadySubscribed(url)) throw new Error("You're already subscribed to that feed");
   // in the app an http address that worked was fetched over https (fetchVia): keep the address that works
-  if (via === 'app' && toHttps(url) !== url) { url = toHttps(url); if (S.feeds.some(f => f.url === url)) throw new Error("You're already subscribed to that feed"); }
-  const feed = { id: hash(url), url, title: parsed.title || host(url), siteUrl: parsed.link || new URL(url).origin, folder: folder.trim(), via: via === 'app' ? undefined : via, lastFetched: Date.now(), error: '' };
+  if (via === 'app' && toHttps(url) !== url) { url = toHttps(url); if (alreadySubscribed(url)) throw new Error("You're already subscribed to that feed"); }
+  const feed = { id: hash(url), url, title: parsed.title || host(url), siteUrl: parsed.link || new URL(url).origin, folder: (folder || '').trim(), via: via === 'app' ? undefined : via, lastFetched: Date.now(), error: '' };
   S.feeds.push(feed); saveFeeds();
   const n = mergeItems(feed, parsed.items); flush();
   return { feed, n };
@@ -5140,11 +5284,354 @@ function closeDrawer() {
   if (inside) $('#btn-menu').focus({ preventScroll: true });
 }
 
-function openAdd(prefill = '') {
-  $('#add-err').textContent = ''; clearPick();
+/* ---------- rich Add Feed discovery & search ---------- */
+const ADD = { gen: 0, query: '', tab: 'all', topic: 'All', results: [], items: new Map(), pending: new Set(), loading: false };
+let addCatalogCache = null;
+function addCatalog() {
+  if (addCatalogCache) return addCatalogCache;
+  try {
+    addCatalogCache = JSON.parse($('#starter-feeds').textContent).flatMap(t => t.feeds.map(f => ({
+      title: f.title,
+      url: f.url,
+      siteUrl: f.siteUrl || '',
+      desc: f.desc || '',
+      topic: t.topic,
+      kind: f.podcast ? 'podcast' : /^https?:\/\/(?:www\.)?youtube\.com\/feeds\/videos\.xml/i.test(f.url) ? 'youtube' : 'site',
+    })));
+  } catch { addCatalogCache = []; }
+  return addCatalogCache;
+}
+function addSyncActionBtn() {
+  if (!$('#add-pick').hidden) { pickCount(); return; }
+  const q = $('#add-url').value.trim();
+  $('#add-clear').hidden = !q;
+  $('#add-go').textContent = q && !looksLikeUrl(q) ? 'Search' : 'Subscribe';
+}
+function setAddNotice(msg, pairFeedId = '') {
+  const el = $('#add-notice'); if (!el) return;
+  if (!msg) { el.hidden = true; el.innerHTML = ''; return; }
+  el.innerHTML = `<span>${esc(msg)}</span>` + (pairFeedId ? `<button type="button" class="btn" data-apair="${esc(pairFeedId)}">Pair…</button>` : '');
+  el.hidden = false;
+  announce(msg);
+}
+function renderAddFolders() {
+  const wrap = $('#add-fchips'); if (!wrap) return;
+  const cur = $('#add-folder').value.trim();
+  const names = [...new Set(S.feeds.map(f => (f.folder || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  if (!names.length) { wrap.innerHTML = ''; return; }
+  wrap.innerHTML = (cur ? `<button type="button" class="add-chip" data-afolder="">None</button>` : '')
+    + names.map(n => `<button type="button" class="add-chip${n === cur ? ' on' : ''}" data-afolder="${esc(n)}" aria-pressed="${n === cur}">${esc(n)}</button>`).join('');
+}
+function addCardHtml(item, key) {
+  const norm = pairNormFeedUrl(item.feedUrl);
+  const followed = alreadySubscribed(item.feedUrl);
+  const pending = !followed && norm && ADD.pending.has(norm);
+  const kind = item.kind || 'site';
+  const kindLabel = kind === 'podcast' ? 'Podcast' : kind === 'youtube' ? 'YouTube' : 'Articles';
+  const pillCls = kind === 'podcast' ? ' pod' : kind === 'youtube' ? ' yt' : '';
+  const safeArt = toHttps(safeUrl(item.art || ''));
+  const fallbackIcon = kind === 'podcast' ? ic('headphones') : kind === 'youtube' ? ic('tv') : ic('doc');
+  const art = safeArt
+    ? `<img class="add-art${kind === 'youtube' ? ' yt' : ''}" src="${esc(safeArt)}" data-k="${kind}" alt="" loading="lazy" referrerpolicy="no-referrer">`
+    : `<span class="add-art-l${kind === 'youtube' ? ' yt' : ''}" aria-hidden="true">${fallbackIcon}</span>`;
+  const sub = item.subtitle || host(item.siteUrl || item.feedUrl);
+  const extra = item.extra ? `<span>${esc(item.extra)}</span>` : '';
+  const btn = followed
+    ? `<button type="button" class="btn done" data-afollow="${esc(key)}" disabled>${ic('check')}Following</button>`
+    : pending
+      ? `<button type="button" class="btn primary" data-afollow="${esc(key)}" disabled>Adding…</button>`
+      : `<button type="button" class="btn primary" data-afollow="${esc(key)}" aria-label="${esc('Follow ' + item.title)}">Follow</button>`;
+  return `<li class="add-card">${art}<span class="at"><b>${esc(item.title)}</b><small>${esc(sub)}</small><span class="add-meta"><span class="add-pill${pillCls}">${kindLabel}</span>${extra}</span></span>${btn}</li>`;
+}
+function renderAddBrowse() {
+  const cat = addCatalog();
+  const topics = ['All', ...new Set(cat.map(x => x.topic))];
+  if (!topics.includes(ADD.topic)) ADD.topic = 'All';
+  $('#add-topics').innerHTML = topics.map(t => `<button type="button" class="add-chip${t === ADD.topic ? ' on' : ''}" data-atopic="${esc(t)}" aria-pressed="${t === ADD.topic}">${esc(t)}</button>`).join('');
+  let list;
+  if (ADD.topic === 'All') {
+    // Round-robin across topics (starting with News, Podcasts, Videos, Technology…) so all formats show immediately
+    const byTopic = new Map();
+    for (const f of cat) {
+      const arr = byTopic.get(f.topic) || [];
+      if (arr.length < 2) { arr.push(f); byTopic.set(f.topic, arr); }
+    }
+    const order = ['News', 'Podcasts', 'Videos', 'Technology', 'Science', 'Essays', 'Design & Culture', 'Sports'];
+    const ordered = [...order.filter(t => byTopic.has(t)), ...[...byTopic.keys()].filter(t => !order.includes(t))];
+    list = [];
+    for (let round = 0; round < 2; round++) {
+      for (const t of ordered) { const f = byTopic.get(t)?.[round]; if (f) list.push(f); }
+    }
+  } else {
+    list = cat.filter(x => x.topic === ADD.topic);
+  }
+  $('#add-catlist').innerHTML = list.map((f, i) => {
+    const key = 'cat:' + i + ':' + f.url;
+    ADD.items.set(key, { feedUrl: f.url, title: f.title, subtitle: f.desc || host(f.siteUrl || f.url), siteUrl: f.siteUrl, kind: f.kind, defaultFolder: f.topic, extra: ADD.topic === 'All' ? f.topic : '' });
+    return addCardHtml(ADD.items.get(key), key);
+  }).join('');
+}
+function renderAddResults() {
+  const all = ADD.results;
+  const countsByKind = {
+    all: all.length,
+    podcast: all.filter(x => x.kind === 'podcast').length,
+    youtube: all.filter(x => x.kind === 'youtube').length,
+    site: all.filter(x => x.kind === 'site').length,
+  };
+  const tabs = [
+    ['all', 'All'],
+    ['podcast', 'Podcasts'],
+    ['youtube', 'YouTube'],
+    ['site', 'Sites'],
+  ];
+  $('#add-tabs').innerHTML = tabs.map(([id, label]) => {
+    const n = countsByKind[id];
+    const on = ADD.tab === id;
+    return `<button type="button" class="add-chip${on ? ' on' : ''}" role="tab" aria-selected="${on}" data-atab="${id}">${label}${n ? ` (${n})` : ''}</button>`;
+  }).join('');
+  const shown = ADD.tab === 'all' ? all : all.filter(x => x.kind === ADD.tab);
+  if (ADD.loading) {
+    $('#add-status').textContent = all.length ? `Showing ${all.length} match${all.length === 1 ? '' : 'es'} — still searching…` : 'Searching podcasts, YouTube, and sites…';
+  } else if (!shown.length) {
+    $('#add-status').textContent = all.length
+      ? `No ${ADD.tab === 'podcast' ? 'podcasts' : ADD.tab === 'youtube' ? 'YouTube channels' : 'sites'} matched — try All or paste a web address.`
+      : 'No matches found. Try a different name, or paste the website, YouTube, or Apple Podcasts link directly.';
+  } else {
+    $('#add-status').textContent = `${shown.length} match${shown.length === 1 ? '' : 'es'} for “${ADD.query}”`;
+  }
+  $('#add-results').innerHTML = shown.map((item, i) => {
+    const key = 'res:' + i + ':' + item.feedUrl;
+    ADD.items.set(key, item);
+    return addCardHtml(item, key);
+  }).join('');
+}
+async function addSearchWikidata(query) {
+  const u = `https://www.wikidata.org/w/api.php?action=wbsearchentities&language=en&format=json&origin=*&limit=6&search=${encodeURIComponent(query)}`;
+  const { result } = await fetchVia(u, null, t => JSON.parse(t));
+  const ids = (result?.search || []).map(h => h.id).filter(id => /^Q\d+$/.test(id || ''));
+  if (!ids.length) return { ytIds: [], sites: [] };
+  const u2 = `https://www.wikidata.org/w/api.php?action=wbgetentities&ids=${encodeURIComponent(ids.join('|'))}&props=claims|labels|descriptions&languages=en&format=json&origin=*`;
+  const { result: entRes } = await fetchVia(u2, null, t => JSON.parse(t));
+  const ytIds = [], seenYt = new Set(), sites = [], seenSite = new Set();
+  for (const id of ids) {
+    const ent = entRes?.entities?.[id]; if (!ent) continue;
+    const label = ent.labels?.en?.value || '';
+    const desc = ent.descriptions?.en?.value || '';
+    for (const c of ent.claims?.P2397 || []) {
+      const cid = c?.mainsnak?.datavalue?.value;
+      if (/^UC[\w-]{22}$/.test(cid || '') && !seenYt.has(cid)) { seenYt.add(cid); ytIds.push({ cid, label, desc }); }
+    }
+    for (const c of ent.claims?.P856 || []) {
+      const su = safeUrl(c?.mainsnak?.datavalue?.value || '');
+      if (su && isPublicWebUrl(su) && !/youtube\.com|twitter\.com|x\.com|facebook\.com|instagram\.com|tiktok\.com|wikipedia\.org/i.test(su)) {
+        const h = host(su);
+        if (h && !seenSite.has(h)) { seenSite.add(h); sites.push({ url: toHttps(su), label, desc }); }
+      }
+    }
+  }
+  return { ytIds: ytIds.slice(0, 4), sites: sites.slice(0, 3) };
+}
+async function runAddSearch(rawQuery) {
+  const q = rawQuery.trim();
+  if (!q) {
+    ADD.gen++; ADD.query = ''; ADD.results = []; ADD.loading = false; ADD.items.clear();
+    $('#add-search-wrap').hidden = true;
+    $('#add-browse').hidden = false;
+    renderAddBrowse();
+    return;
+  }
+  const gen = ++ADD.gen;
+  ADD.query = q;
+  ADD.tab = 'all';
+  ADD.loading = true;
+  ADD.results = [];
+  ADD.items.clear();
+  $('#add-err').textContent = '';
+  clearPick();
+  $('#add-browse').hidden = true;
+  $('#add-search-wrap').hidden = false;
+
+  const seen = new Map(); // normalized feed URL -> index in ADD.results
+  const addItem = item => {
+    if (gen !== ADD.gen || !item?.feedUrl) return;
+    const norm = pairNormFeedUrl(item.feedUrl);
+    if (!norm) return;
+    if (seen.has(norm)) {
+      const ex = ADD.results[seen.get(norm)];
+      if (!ex.art && item.art) ex.art = item.art;
+      if (!ex.extra && item.extra) ex.extra = item.extra;
+      return;
+    }
+    seen.set(norm, ADD.results.length);
+    ADD.results.push(item);
+  };
+
+  // 1. Instant local match against curated directory
+  const ql = q.toLowerCase();
+  const qTerms = ql.split(/\s+/).filter(Boolean);
+  for (const f of addCatalog()) {
+    const hay = `${f.title} ${f.desc} ${f.topic} ${host(f.siteUrl || f.url)}`.toLowerCase();
+    if (qTerms.every(t => hay.includes(t))) {
+      addItem({ feedUrl: f.url, title: f.title, subtitle: f.desc || host(f.siteUrl || f.url), siteUrl: f.siteUrl, kind: f.kind, defaultFolder: f.topic, extra: f.topic });
+    }
+  }
+  renderAddResults();
+
+  const cleanQ = q.replace(/^@/, '').trim();
+  const tasks = [];
+
+  // 2. Apple Podcasts Search (already in docs/ethos.md)
+  tasks.push(pairItunesSearch(cleanQ, 'podcast', 10).then(rows => {
+    if (gen !== ADD.gen) return;
+    for (const r of rows) {
+      const fu = safeUrl(r.feedUrl || ''); if (!fu || !isPublicWebUrl(fu)) continue;
+      const eps = r.trackCount ? `${r.trackCount} episodes` : (r.primaryGenreName || '');
+      addItem({
+        feedUrl: toHttps(fu),
+        title: r.collectionName || r.trackName || host(fu),
+        subtitle: r.artistName || host(fu),
+        art: pairItunesArt(r),
+        kind: 'podcast',
+        defaultFolder: 'Podcasts',
+        extra: eps,
+      });
+    }
+    renderAddResults();
+  }).catch(() => {}));
+
+  // 3. Explicit YouTube @handle autodiscovery ONLY when the user entered an @handle (never sends general queries to YouTube)
+  const slug = cleanQ.replace(/\s+/g, '');
+  if (q.startsWith('@') && cleanQ.length >= 2 && cleanQ.length <= 32 && /^[a-z0-9._-]+$/i.test(slug)) {
+    tasks.push((async () => {
+      const res = await pairResolveYtChannel('https://www.youtube.com/@' + slug);
+      if (gen !== ADD.gen || !res?.feedUrl) return;
+      const { result: parsed } = await fetchVia(res.feedUrl, null, t => parseFeed(t, res.feedUrl));
+      if (gen !== ADD.gen || !parsed) return;
+      addItem({
+        feedUrl: res.feedUrl,
+        title: parsed.title || '@' + slug,
+        subtitle: '@' + slug + ' · youtube.com',
+        siteUrl: parsed.link || 'https://www.youtube.com/@' + slug,
+        kind: 'youtube',
+        defaultFolder: 'Videos',
+        extra: parsed.items?.length ? `${parsed.items.length} recent videos` : '',
+      });
+      renderAddResults();
+    })().catch(() => {}));
+  }
+
+  // 4. Web-only YouTube channel search
+  if (!IN_APP) {
+    tasks.push(ytSearch(cleanQ).then(list => {
+      if (gen !== ADD.gen) return;
+      for (const c of list.slice(0, 6)) {
+        addItem({
+          feedUrl: ytFeedUrl(c.id),
+          title: c.name,
+          subtitle: [c.handle, c.subs].filter(Boolean).join(' · ') || 'youtube.com',
+          art: c.img,
+          siteUrl: 'https://www.youtube.com/channel/' + c.id,
+          kind: 'youtube',
+          defaultFolder: 'Videos',
+          extra: '',
+        });
+      }
+      renderAddResults();
+    }).catch(() => {}));
+  }
+
+  // 5. Wikidata public API (P2397 YouTube channels + P856 public websites -> direct feed autodiscovery)
+  tasks.push((async () => {
+    const { ytIds, sites } = await addSearchWikidata(cleanQ);
+    if (gen !== ADD.gen) return;
+    await Promise.allSettled([
+      ...ytIds.map(async ({ cid, label, desc }) => {
+        const fu = ytFeedUrl(cid);
+        const { result: parsed } = await fetchVia(fu, null, t => parseFeed(t, fu));
+        if (gen !== ADD.gen || !parsed) return;
+        addItem({
+          feedUrl: fu,
+          title: parsed.title || label || 'YouTube channel',
+          subtitle: desc || 'youtube.com',
+          siteUrl: parsed.link || 'https://www.youtube.com/channel/' + cid,
+          kind: 'youtube',
+          defaultFolder: 'Videos',
+          extra: parsed.items?.length ? `${parsed.items.length} recent videos` : '',
+        });
+        renderAddResults();
+      }),
+      ...sites.map(async ({ url: su, label, desc }) => {
+        const found = await fetchOrDiscoverFeed(su, { publicOnly: true });
+        if (gen !== ADD.gen || !found?.parsed) return;
+        const isPod = found.parsed.items?.some(it => it.audio);
+        addItem({
+          feedUrl: toHttps(found.url),
+          title: found.parsed.title || label || host(su),
+          subtitle: desc || host(su),
+          siteUrl: found.parsed.link || su,
+          art: found.parsed.art || '',
+          kind: isPod ? 'podcast' : 'site',
+          defaultFolder: isPod ? 'Podcasts' : '',
+          extra: host(found.url),
+        });
+        renderAddResults();
+      }),
+    ]);
+  })().catch(() => {}));
+
+  await Promise.allSettled(tasks);
+  if (gen !== ADD.gen) return;
+  ADD.loading = false;
+  renderAddResults();
+}
+function addRefreshCardButtons() {
+  if (!$('#add-search-wrap').hidden) renderAddResults();
+  if (!$('#add-browse').hidden) renderAddBrowse();
+}
+async function followAddCard(key) {
+  const item = ADD.items.get(key);
+  if (!item) return;
+  const norm = pairNormFeedUrl(item.feedUrl);
+  if (!norm || ADD.pending.has(norm) || alreadySubscribed(item.feedUrl)) return;
+  ADD.pending.add(norm);
+  $('#add-err').textContent = '';
+  addRefreshCardButtons();
+  try {
+    const folder = $('#add-folder').value.trim() || item.defaultFolder || '';
+    const { feed, n } = await discoverAndAdd(item.feedUrl, folder);
+    ADD.pending.delete(norm);
+    render();
+    renderAddFolders();
+    addRefreshCardButtons();
+    const isMedia = isYtFeed(feed) || isPodFeed(feed);
+    setAddNotice(`Subscribed to ${feed.title} · ${n} item${n === 1 ? '' : 's'}`, isMedia && !feed.pair ? feed.id : '');
+  } catch (err) {
+    ADD.pending.delete(norm);
+    addRefreshCardButtons();
+    if (!/already subscribed/i.test(err.message || '')) {
+      $('#add-err').textContent = err.message;
+    }
+  }
+}
+
+function openAdd(prefill = '', { folder = '', search = false } = {}) {
+  ADD.gen++;
+  ADD.query = ''; ADD.results = []; ADD.loading = false; ADD.tab = 'all'; ADD.items.clear();
+  $('#add-err').textContent = ''; setAddNotice(''); clearPick();
   $('#add-url').value = prefill;
-  $('#add-folder').value = S.view.type === 'folder' ? S.view.name : '';
-  $('#dlg-add').showModal(); $('#add-url').focus();
+  $('#add-folder').value = folder || (S.view.type === 'folder' ? S.view.name : '');
+  $('#add-search-wrap').hidden = true;
+  $('#add-browse').hidden = false;
+  renderAddFolders();
+  renderAddBrowse();
+  addSyncActionBtn();
+  $('#dlg-add').showModal();
+  if (search && prefill.trim()) {
+    runAddSearch(prefill.trim());
+  } else if (!IN_APP || prefill) {
+    $('#add-url').focus();
+  }
 }
 
 /* ---------- YouTube channel discovery ---------- */
@@ -5302,15 +5789,31 @@ function ytRender(items, status) {
   }).join('');
 }
 
-function clearPick() { const p = $('#add-pick'); p.hidden = true; p.innerHTML = ''; $('#add-go').textContent = 'Subscribe'; }
-function showPick(pubs) {
+function clearPick() {
+  const p = $('#add-pick');
+  p.hidden = true;
+  p.innerHTML = '';
+  if ($('#add-search-wrap')?.hidden) $('#add-browse').hidden = false;
+  addSyncActionBtn();
+}
+function pickUrlHint(url) {
+  try {
+    const u = new URL(url);
+    const h = u.hostname.replace(/^www\./, '');
+    return u.pathname && u.pathname !== '/' ? h + u.pathname : h;
+  } catch { return host(url); }
+}
+function showPick(pubs, { defaultFolder = 'Substack' } = {}) {
   const subbed = new Set(S.feeds.map(f => f.url));
   $('#add-pick').innerHTML = `<div class="flabel">Pick what to follow</div><div class="pick">` + pubs.map(p => {
-    const has = subbed.has(p.url);
-    return `<label${has ? ' class="on"' : ''}><input type="checkbox" value="${esc(p.url)}" data-name="${esc(p.name)}"${has ? ' checked disabled' : p.own ? '' : ' checked'}><span><b>${esc(p.name)}</b><small>${has ? 'Already subscribed' : p.own ? 'Your publication · ' + esc(host(p.url)) : esc(host(p.url))}</small></span></label>`;
+    const has = subbed.has(p.url) || alreadySubscribed(p.url);
+    const hint = pickUrlHint(p.url);
+    return `<label${has ? ' class="on"' : ''}><input type="checkbox" value="${esc(p.url)}" data-name="${esc(p.name)}"${has ? ' checked disabled' : p.own ? '' : ' checked'}><span><b>${esc(p.name)}</b><small>${has ? 'Already subscribed' : p.own ? 'Your publication · ' + esc(hint) : esc(hint)}</small></span></label>`;
   }).join('') + '</div>';
   $('#add-pick').hidden = false;
-  if (!$('#add-folder').value) $('#add-folder').value = 'Substack';
+  $('#add-browse').hidden = true;
+  $('#add-search-wrap').hidden = true;
+  if (defaultFolder && !$('#add-folder').value) { $('#add-folder').value = defaultFolder; renderAddFolders(); }
   pickCount();
 }
 function pickCount() {
@@ -5655,6 +6158,11 @@ function bind() {
     else if (el.classList.contains('pair-art')) {
       el.outerHTML = `<span class="pair-art-l${el.classList.contains('yt') ? ' yt' : ''}" aria-hidden="true">${esc(el.dataset.l || '?')}</span>`;
     }
+    else if (el.classList.contains('add-art')) {
+      const k = el.dataset.k || 'site';
+      const sym = k === 'podcast' ? ic('headphones') : k === 'youtube' ? ic('tv') : ic('doc');
+      el.outerHTML = `<span class="add-art-l${el.classList.contains('yt') ? ' yt' : ''}" aria-hidden="true">${sym}</span>`;
+    }
     else if (el.classList.contains('cimg')) { const it = el.closest('.item'); el.closest('.media')?.remove(); it?.classList.remove('hero'); it?.classList.add('noimg'); }
     else if (el.classList.contains('thumb') || el.closest('figure.hero')) (el.closest('figure.hero') || el).remove();
   }, true);
@@ -5755,14 +6263,28 @@ function bind() {
   // add
   $('#btn-add').onclick = () => openAdd();
   $('#add-import').onclick = () => { $('#dlg-add').close(); pickOpml(); };
+  $('#add-clear').onclick = () => {
+    $('#add-url').value = '';
+    $('#add-err').textContent = '';
+    clearPick();
+    ADD.gen++; ADD.query = ''; ADD.results = []; ADD.loading = false;
+    $('#add-search-wrap').hidden = true;
+    $('#add-browse').hidden = false;
+    renderAddBrowse();
+    addSyncActionBtn();
+    $('#add-url').focus();
+  };
   $('#add-form').addEventListener('submit', async e => {
-    if (e.submitter?.value !== 'go') return;
+    if (e.submitter && e.submitter.value !== 'go') return;
     e.preventDefault();
-    const btn = $('#add-go'); btn.disabled = true; $('#add-err').textContent = '';
+    const raw = $('#add-url').value.trim();
+    if (!raw && $('#add-pick').hidden) return;
+    const submitGen = ADD.gen;
+    const btn = $('#add-go'); btn.disabled = true; $('#add-err').textContent = ''; setAddNotice('');
     const picks = $$('#add-pick input:checked:not(:disabled)');
     try {
       if (!$('#add-pick').hidden) {
-        // subscribe to the ticked publications from a Substack profile
+        // subscribe to the ticked publications or multi-feed choices
         if (!picks.length) throw new Error('Tick at least one');
         let ok = 0; const fails = [];
         for (const [i, c] of picks.entries()) {
@@ -5770,27 +6292,66 @@ function bind() {
           try { await discoverAndAdd(c.value, $('#add-folder').value); ok++; c.disabled = true; } catch (err) { fails.push(`${c.dataset.name}: ${err.message}`); }
         }
         render();
+        if (submitGen !== ADD.gen || !$('#dlg-add').open) return;
         if (fails.length) { $('#add-err').textContent = fails.join(' · '); pickCount(); }
         else { $('#dlg-add').close(); const fo = $('#add-folder').value.trim(); if (fo) setView({ type: 'folder', name: fo }); }
-        if (ok) toast(`Subscribed to ${ok} publication${ok === 1 ? '' : 's'}`);
+        if (ok) toast(`Subscribed to ${ok} feed${ok === 1 ? '' : 's'}`);
         return;
       }
-      const handle = !IN_APP && substackHandle($('#add-url').value.trim()); // the app: not Substack's unpublished API
+      if (!looksLikeUrl(raw)) {
+        btn.disabled = false;
+        $('#add-url').blur();
+        await runAddSearch(raw);
+        return;
+      }
+      const handle = !IN_APP && substackHandle(raw); // the app: not Substack's unpublished API
       if (handle) {
         btn.textContent = 'Reading profile…';
         const pubs = await substackProfile(handle);
+        if (submitGen !== ADD.gen || !$('#dlg-add').open) return;
         if (pubs.length > 1) { showPick(pubs); return; }
         if (!pubs.length) throw new Error("That profile doesn't show any publications or subscriptions");
       }
       btn.textContent = 'Finding feed…';
-      const { feed, n } = await discoverAndAdd($('#add-url').value, $('#add-folder').value);
+      const interactive = !intentAdds[0]?.go;
+      const res = await discoverAndAdd(raw, $('#add-folder').value, { pickMultiple: interactive });
+      if (submitGen !== ADD.gen || !$('#dlg-add').open) return;
+      if (res.multiple) {
+        showPick(res.multiple, { defaultFolder: '' });
+        return;
+      }
+      const { feed, n } = res;
       $('#dlg-add').close();
       setView({ type: 'feed', id: feed.id });
       toast(`Subscribed to ${feed.title} · ${n} article${n === 1 ? '' : 's'}`);
-    } catch (err) { $('#add-err').textContent = err.message; }
-    finally { btn.disabled = false; if ($('#add-pick').hidden) btn.textContent = 'Subscribe'; else pickCount(); }
+    } catch (err) { if (submitGen === ADD.gen && $('#dlg-add').open) $('#add-err').textContent = err.message; }
+    finally { btn.disabled = false; addSyncActionBtn(); }
   });
   $('#add-pick').addEventListener('change', pickCount);
+  $('#add-fchips').addEventListener('click', e => {
+    const b = e.target.closest('[data-afolder]'); if (!b) return;
+    const val = b.dataset.afolder;
+    $('#add-folder').value = ($('#add-folder').value.trim() === val) ? '' : val;
+    renderAddFolders();
+  });
+  $('#add-folder').addEventListener('input', renderAddFolders);
+  $('#add-topics').addEventListener('click', e => {
+    const b = e.target.closest('[data-atopic]'); if (!b) return;
+    ADD.topic = b.dataset.atopic;
+    renderAddBrowse();
+  });
+  $('#add-tabs').addEventListener('click', e => {
+    const b = e.target.closest('[data-atab]'); if (!b) return;
+    ADD.tab = b.dataset.atab;
+    renderAddResults();
+  });
+  $('#dlg-add').addEventListener('click', e => {
+    const pb = e.target.closest('[data-apair]');
+    if (pb) { $('#dlg-add').close(); openPairDialog(pb.dataset.apair); return; }
+    const fb = e.target.closest('[data-afollow]');
+    if (fb && !fb.disabled) followAddCard(fb.dataset.afollow);
+  });
+  $('#dlg-add').addEventListener('close', () => { ADD.gen++; });
   $('#add-yt').onclick = () => { const q = $('#add-url').value.trim(); openYT(q && !/[./]/.test(q) ? { q } : {}); if (q && !/[./]/.test(q)) ytDoSearch(q); };
   $('#yt-form').addEventListener('submit', e => { e.preventDefault(); const q = $('#yt-q').value.trim(); if (q) { $('#yt-q').blur(); ytDoSearch(q); } });
   $('#yt-modes').addEventListener('click', e => { if (e.target.closest('[data-ytmode]')) { $('#yt-q').value = ''; e.target.closest('.chip').classList.add('on'); ytShowSimilar(null); } });
@@ -5808,7 +6369,17 @@ function bind() {
       li.remove();
     }
   });
-  $('#add-url').addEventListener('input', () => { if (!$('#add-pick').hidden) clearPick(); });
+  $('#add-url').addEventListener('input', () => {
+    if (!$('#add-pick').hidden) clearPick();
+    const q = $('#add-url').value.trim();
+    addSyncActionBtn();
+    if (!q) {
+      ADD.gen++; ADD.query = ''; ADD.results = []; ADD.loading = false;
+      $('#add-search-wrap').hidden = true;
+      $('#add-browse').hidden = false;
+      renderAddBrowse();
+    }
+  });
 
   // manage
   $('#btn-manage').onclick = () => { renderManage(); $('#dlg-manage').showModal(); };
@@ -6691,7 +7262,7 @@ function syncSoon(ms = 2000) {
 
 // The first-launch topics away from Home Assistant (#starter-feeds), as a starter list: each topic is a folder, and
 // only the topics marked "on" start ticked.
-const TOPICS = () => JSON.parse($('#starter-feeds').textContent).flatMap(t => t.feeds.map(f => ({ ...f, folder: t.topic, on: !!t.on })));
+const TOPICS = () => JSON.parse($('#starter-feeds').textContent).flatMap(t => t.feeds.filter(f => !f.extra).map(f => ({ ...f, folder: t.topic, on: !!t.on })));
 
 // A new Home Assistant account (or "Use on this device only") picks from the household's starter list an admin set;
 // without one, the web app on HA offers the built-in household list and the app offers the first-launch topics (the
@@ -6815,6 +7386,12 @@ async function accountAction(act) {
 const APP_INTENTS = !!window.native?.caps?.includes('intents');
 const intentAdds = []; // one Add dialog at a time
 function appIntent(x) {
+  if (x.action === 'toast' && x.message) { toast(x.message); return; }
+  if (x.action === 'import' && x.text) {
+    $$('dialog[open]').forEach(d => { if (d.id !== 'dlg-welcome') d.close(); });
+    handleOpmlText(x.text);
+    return;
+  }
   if (x.action === 'add') { intentAdds.push(x); if (intentAdds.length === 1) nextIntentAdd(); return; }
   if (x.action === 'play') { // an episode Siri or the widget started: show it (the app ignores it until the page loads it)
     if (P.id === x.id) return;
@@ -6824,8 +7401,8 @@ function appIntent(x) {
     if (S.articles.get(x.id)?.audio) playEpisode(x.id, { autoplay: false });
     return;
   }
-  // (not the first-launch topics: they wait for a choice)
-  $$('dialog[open]').forEach(d => { if (d.id !== 'dlg-welcome' && (d.id !== 'dlg-add' || !intentAdds.length)) d.close(); });
+  // (not the first-launch topics: they wait for a choice; non-auto Add dialogs yield to Open intents)
+  $$('dialog[open]').forEach(d => { if (d.id !== 'dlg-welcome' && (d.id !== 'dlg-add' || !intentAdds[0]?.go)) d.close(); });
   if (x.action === 'open') {
     closeReader();
     // Unread and All Articles are the two sides of the Unread only switch: they set it as a tap would, and it stays.
@@ -6843,9 +7420,10 @@ function nextIntentAdd() {
   const x = intentAdds[0], d = $('#dlg-add');
   if (!x) return;
   if (d.open) d.close();
-  openAdd(x.url || '');
+  const isSearch = !!(x.isSearch || (x.go && x.url && !looksLikeUrl(x.url)));
+  openAdd(x.url || '', { folder: x.folder || '', search: isSearch });
   d.addEventListener('close', () => { intentAdds.shift(); setTimeout(nextIntentAdd, 300); }, { once: true });
-  if (x.go && x.url) $('#add-form').requestSubmit($('#add-go')); // from Siri or the share sheet: find the feed now
+  if (x.go && x.url && !isSearch) $('#add-form').requestSubmit($('#add-go')); // from Siri or the share sheet: find the feed now
 }
 let snapTimer = 0, snapLast = '';
 function widgetSnapshot() {
@@ -6859,9 +7437,11 @@ function sendSnapshot() {
   const episode = ep => { if (!ep) return null; const f = S.feedMap.get(ep.feedId), art = ep.image || f?.image;
     return { id: ep.id, title: ep.title || '', show: f?.title || '', url: epUrl(ep.audio), art: art ? epUrl(art) : null, position: ep.pos || 0, duration: ep.dur || 0 }; };
   const [ep1, ep2] = arts.filter(a => a.audio && !a.done).slice(0, 2); // `next`: for when the newest ends while this page is frozen
+  const folders = [...new Set(S.feeds.map(f => (f.folder || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  const feedUrls = [...new Set(S.feeds.map(f => f.url).filter(Boolean))];
   const snap = { unread: c.total, starred: c.starred, rate: S.settings.speed || 1,
     headlines: arts.filter(a => !a.read && !a.home).slice(0, 6).map(a => ({ id: a.id, title: a.title || '', source: S.feedMap.get(a.feedId)?.title || '', date: a.date || 0 })),
-    latest: episode(ep1), next: episode(ep2) };
+    latest: episode(ep1), next: episode(ep2), folders, feedUrls };
   const j = JSON.stringify(snap);
   if (j === snapLast) return;
   snapLast = j;

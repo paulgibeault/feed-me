@@ -2,16 +2,27 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<!-- "Add to Feed Me" passes the shared link to the app on the phone; it tracks no one and sends nothing anywhere. -->
+	<!-- "Add to Feed Me" previews the shared site's feed directly over HTTPS (no cookies) and hands the chosen feed
+	     to the app on the phone; it tracks no one and collects no data. -->
 	<key>NSPrivacyTracking</key>
 	<false/>
 	<key>NSPrivacyTrackingDomains</key>
 	<array/>
 	<key>NSPrivacyCollectedDataTypes</key>
 	<array/>
-	<!-- No required-reason APIs: the shared link is a small file in the App Group's folder until the app adds it
-	     (SharedStore); no UserDefaults, no file dates. -->
 	<key>NSPrivacyAccessedAPITypes</key>
-	<array/>
+	<array>
+		<!-- UserDefaults: reads the App Group's defaults (SharedStore.shareMetaKey) so the share sheet can show your
+		     existing Feed Me folders and check whether a feed is already subscribed. Only Feed Me and its extensions
+		     can read them. -->
+		<dict>
+			<key>NSPrivacyAccessedAPIType</key>
+			<string>NSPrivacyAccessedAPICategoryUserDefaults</string>
+			<key>NSPrivacyAccessedAPITypeReasons</key>
+			<array>
+				<string>1C8F.1</string>
+			</array>
+		</dict>
+	</array>
 </dict>
 </plist>

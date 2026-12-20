@@ -69,6 +69,8 @@ final class StreamDoctor: NSObject {
     private var bgTask: UIBackgroundTaskIdentifier = .invalid
     private var bgTaskWork: DispatchWorkItem?
     private var lastPersist = Date.distantPast
+    private var lastIgnoredBgKey: String?
+    private var lastIgnoredBgAt = Date.distantPast
     private var sessionObservers: [NSObjectProtocol] = []
 
     private static let checkpointKey = "feedme.doctor.checkpoint"
@@ -146,6 +148,8 @@ final class StreamDoctor: NSObject {
         interrupted = false
         handoffPrepared = false
         handoffInterruptRecovered = false
+        lastIgnoredBgKey = nil
+        lastIgnoredBgAt = .distantPast
         checkpoint = Checkpoint()
         checkpoint.lastNetKind = NetState.shared.interfaceKind
         checkpoint.lastRoute = currentRouteSummary()
@@ -215,9 +219,16 @@ final class StreamDoctor: NSObject {
             // Never let a late/rogue YouTube state=1 message while backgrounded, resigning, or in Pocket Handoff kill the podcast!
             if checkpoint.handoffActive || handoffPrepared || UIApplication.shared.applicationState == .background {
                 checkpoint.ytPlaying = false
-                record("yt", "ignored-bg-playing v=\(checkpoint.ytVideoId ?? "-") t=\(Int(checkpoint.ytTime))s handoffActive=\(checkpoint.handoffActive) prep=\(handoffPrepared)")
+                let key = "\(checkpoint.ytVideoId ?? "-")|\(checkpoint.handoffActive)|\(handoffPrepared)"
+                let now = Date()
+                if key != lastIgnoredBgKey || now.timeIntervalSince(lastIgnoredBgAt) >= 15.0 {
+                    lastIgnoredBgKey = key
+                    lastIgnoredBgAt = now
+                    record("yt", "ignored-bg-playing v=\(checkpoint.ytVideoId ?? "-") t=\(Int(checkpoint.ytTime))s handoffActive=\(checkpoint.handoffActive) prep=\(handoffPrepared)")
+                }
                 return
             }
+            lastIgnoredBgKey = nil
             checkpoint.engine = "yt"
             checkpoint.intent = "playing"
             checkpoint.handoffActive = false
@@ -479,6 +490,7 @@ final class StreamDoctor: NSObject {
         handoffSeq += 1
         let seq = handoffSeq
         endBgTask()
+        lastIgnoredBgKey = nil
         let wasPreparedOnly = handoffPrepared && !checkpoint.handoffActive
         record("app", "fg seq=\(seq) handoffActive=\(checkpoint.handoffActive) prepOnly=\(wasPreparedOnly) intent=\(checkpoint.intent) nativePaused=\(AudioEngine.shared.isPaused) webReady=\(canResumeWeb)")
         if wasPreparedOnly {

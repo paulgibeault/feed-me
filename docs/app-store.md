@@ -231,12 +231,12 @@ item, with what the app really does:
 | Location | Not used. Publishers see the phone's IP address, as with any web request | The request goes straight to the site the person subscribed to; nothing reaches us |
 | User content (subscriptions, stars, read state) | On the device; optionally in the person's **own** Home Assistant | Their own server, which we can't reach, not a partner of ours |
 | Browsing history (what is read) | On the device only; the widgets' summary is in the App Group, also on the device | Never transmitted |
-| Search history | In-app list search is local-only; the app doesn't search YouTube. On-demand show pairing sends only the selected show's name/title/host (or a term the user types in the Pair sheet) to Apple iTunes Search (for podcasts) or Wikidata's public API (as a fallback for YouTube channel IDs) | Real-time public lookups only when the user opens Pair or searches there; never logged or linked to a user |
+| Search history | In-app list search is local-only; the app never scrapes YouTube search. When you explicitly search by name in Add Feed or Pair, only the term you enter (or the show's title/host when pairing) goes to Apple iTunes Search (podcasts) or Wikidata's public API (`P2397` YouTube channel / `P856` official website) | Real-time public lookups only when the user searches in Add Feed or Pair; never logged or linked to a user |
 | Identifiers (user ID, device ID, advertising ID) | None: no accounts with us, no advertising identifier | n/a |
 | Usage data, diagnostics | No analytics, crash-reporting or advertising code (every privacy manifest: no tracking, no collected types) | Apple's own opt-in crash reports are Apple's, not an SDK of ours |
-| Siri requests | Voice handled by Apple; the app gets the action (and an address, for Add Feed) | Apple's service |
-| Apple Podcasts links & pairing | The podcast's ID (or show/episode title, podcast vanity domain, or user-entered query when pairing) goes to Apple's public iTunes API to find its RSS feed | A real-time request to Apple; nothing kept by us |
-| YouTube | Videos play through `yt.html` on GitHub Pages, which embeds youtube-nocookie.com and stores nothing; pairing may query YouTube's public oEmbed endpoint and read `<link rel="alternate">` on channel URLs linked from a podcast's show notes or homepage | GitHub's ordinary server logs aren't something the app or we use; YouTube is the publisher being watched |
+| Siri requests | Voice handled by Apple; the app gets the action (and an address or search term, for Add Feed) | Apple's service |
+| Apple Podcasts links, search & pairing | The podcast's ID (or user-entered search term / show metadata when adding or pairing) goes to Apple's public iTunes API to find its RSS feed | A real-time request to Apple; nothing kept by us |
+| YouTube | Videos play through `yt.html` on GitHub Pages, which embeds youtube-nocookie.com and stores nothing; adding, sharing, or pairing a YouTube link may query YouTube's public oEmbed endpoint and read `<link rel="alternate">` on channel URLs | GitHub's ordinary server logs aren't something the app or we use; YouTube is the publisher being watched |
 
 Tracking: **No** (no data linked with other companies' data, no advertising identifier, no tracking domains).
 
@@ -377,8 +377,10 @@ only by Apple). **Notes**:
 >   medium and large sizes each headline opens its article. Open the app once first so they have data.
 > - Siri and Shortcuts: "Resume my podcast in Feed Me", "Play the latest episode in Feed Me", "Pause my podcast in
 >   Feed Me", "Show my unread articles in Feed Me", "Add a feed to Feed Me". The same actions are in the Shortcuts app.
-> - Share sheet: in Safari, open a site (for example a news site's home page) and tap Share → Feed Me. The next time
->   Feed Me comes to the front it finds the site's feed and subscribes.
+> - Share sheet: in Safari, YouTube, or Apple Podcasts, tap Share → Feed Me. The share extension previews the site's
+>   feed directly over HTTPS and lets you pick a folder; the next time Feed Me comes to the front it subscribes.
+> - Home Screen Quick Actions & OPML import: long-press the Feed Me icon for Add Feed / Unread / Podcasts, or open
+>   any `.opml` file in Feed Me from Files or Mail.
 >
 > "Home Assistant" in Settings is optional and off by default. Home Assistant is open-source home automation software
 > that people run on their own server at home; Feed Me can use the person's own server to sync subscriptions and
@@ -387,8 +389,9 @@ only by Apple). **Notes**:
 >
 > Articles and episodes are fetched directly from the publishers' public feeds, over HTTPS only. YouTube videos in
 > feeds play in YouTube's own embedded player (privacy-enhanced mode) through a small page on our GitHub Pages site;
-> the app doesn't search YouTube or scrape its pages beyond standard `<link rel="alternate">` feed autodiscovery on a
-> channel page and YouTube's public oEmbed endpoint when a person asks to pair a podcast whose show notes link to YouTube.
+> the app never scrapes YouTube search or internal page data — only standard `<link rel="alternate">` feed
+> autodiscovery on channel pages and YouTube's public oEmbed endpoint for video links. When a person searches by name
+> in Add Feed or Pair, only their search term goes to Apple's public iTunes API (podcasts) and Wikidata's public API.
 
 **Attach a screen recording** (under a minute; on the phone via Control Center → Screen Recording, or on a Mac with
 `Cmd+Shift+5` showing your mirrored iPhone next to Feed Me in Safari): Settings → Home Assistant → enter the address →
