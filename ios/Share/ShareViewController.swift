@@ -65,20 +65,20 @@ final class ShareModel: ObservableObject {
     }
 
     var isAlreadySubscribed: Bool {
-        if let c = selectedCandidate, subscribedNormalized.contains(FeedDiscovery.normalizedURLString(c.feedURL.absoluteString)) {
-            return true
+        if let c = selectedCandidate {
+            return subscribedNormalized.contains(FeedDiscovery.normalizedURLString(c.feedURL.absoluteString))
         }
-        if let u = sharedURL, subscribedNormalized.contains(FeedDiscovery.normalizedURLString(u.absoluteString)) {
-            return true
+        if let u = sharedURL {
+            return subscribedNormalized.contains(FeedDiscovery.normalizedURLString(u.absoluteString))
         }
         return false
     }
 
     func load(_ items: [NSExtensionItem]) async {
-        // Load user's folders and subscribed URLs from App Group snapshot
-        if let snap = SharedStore.read(PageSnapshot.self, SharedStore.pageKey) {
-            existingFolders = snap.folders
-            subscribedNormalized = Set(snap.subscribedUrls.map(FeedDiscovery.normalizedURLString).filter { !$0.isEmpty })
+        // Load user's folders and subscribed feed URLs from ShareMeta (separate from PageSnapshot)
+        if let meta = SharedStore.read(ShareMeta.self, SharedStore.shareMetaKey) {
+            existingFolders = meta.folders
+            subscribedNormalized = Set(meta.feedUrls.map(FeedDiscovery.normalizedURLString).filter { !$0.isEmpty })
         }
 
         var foundURL: URL?
@@ -140,8 +140,9 @@ final class ShareModel: ObservableObject {
                     selectedFolder = match
                 }
             }
-            if let artURL = found[0].artworkURL, let data = await FeedDiscovery.fetchArtwork(artURL),
-               !Task.isCancelled, let img = UIImage(data: data) {
+            if let artURL = found[0].artworkURL,
+               let img = await FeedDiscovery.fetchArtworkImage(artURL),
+               !Task.isCancelled, selectedID == found[0].id {
                 artwork = img
             }
         }
@@ -152,7 +153,7 @@ final class ShareModel: ObservableObject {
         artwork = nil
         if let artURL = c.artworkURL {
             Task {
-                if let data = await FeedDiscovery.fetchArtwork(artURL), selectedID == c.id, let img = UIImage(data: data) {
+                if let img = await FeedDiscovery.fetchArtworkImage(artURL), selectedID == c.id {
                     artwork = img
                 }
             }
@@ -354,13 +355,19 @@ struct ShareView: View {
     }
 
     private var savedBody: some View {
-        let title = model.phase == .saved && !model.searchQuery.isEmpty ? "Ready to search" : "Added to Feed Me"
+        let title = !model.searchQuery.isEmpty ? "Ready to search" : "Added to Feed Me"
         let sub: String = {
             if !model.searchQuery.isEmpty { return "Open Feed Me to browse matches for “\(model.searchQuery)”." }
             let f = model.effectiveFolder
             return f.isEmpty ? "Open Feed Me to finish subscribing." : "Will subscribe into “\(f)” when you open Feed Me."
         }()
-        return message("checkmark.circle.fill", LocalizedStringKey(title), LocalizedStringKey(sub))
+        return VStack(spacing: 8) {
+            Image(systemName: "checkmark.circle.fill").font(.system(size: 44)).foregroundStyle(accent)
+                .accessibilityHidden(true)
+            Text(verbatim: title).font(.title3.weight(.semibold))
+            Text(verbatim: sub).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+        }
+        .padding(.top, 16)
     }
 
     private func feedPreviewCard(_ c: FeedDiscovery.Candidate) -> some View {

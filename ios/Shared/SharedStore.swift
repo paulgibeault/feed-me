@@ -23,6 +23,7 @@ enum SharedStore {
 
     static let pageKey = "feedme.shared.page"       // PageSnapshot: what the page knows (counts, headlines, newest episode)
     static let playerKey = "feedme.shared.player"   // PlayerSnapshot: the episode in the player
+    static let shareMetaKey = "feedme.shared.share" // ShareMeta: folder names & subscribed feed URLs for the share sheet
 
     static func read<T: Decodable>(_ type: T.Type, _ key: String, from d: UserDefaults = defaults) -> T? {
         guard let data = d.data(forKey: key) else { return nil }
@@ -72,10 +73,15 @@ enum SharedStore {
         guard let dir = inbox else { return false }
         let fm = FileManager.default
         try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
-        // shared twice before the app took it: once is enough (update if folder changed)
-        let pending = inboxFiles(dir).compactMap { decodeInboxFile($0) }
-        if pending.contains(where: { $0.url == item.url && $0.folder == item.folder && $0.isSearch == item.isSearch }) {
-            notifyShared(); return true
+        // If already queued with identical folder/mode, just re-notify; if folder changed, replace the prior entry
+        // so Feed Me doesn't attempt to subscribe twice and show a duplicate error.
+        let existing = inboxFiles(dir)
+        for file in existing {
+            guard let prev = decodeInboxFile(file), prev.url == item.url, prev.isSearch == item.isSearch else { continue }
+            if prev.folder == item.folder {
+                notifyShared(); return true
+            }
+            try? fm.removeItem(at: file)
         }
         let name = String(format: "%013.0f-%@.json", Date().timeIntervalSince1970 * 1000, UUID().uuidString)
         guard let data = try? encoder.encode(item),
@@ -149,6 +155,7 @@ struct Headline: Codable, Hashable, Sendable, Identifiable {
 }
 
 /// What the page tells the app after its lists change (`widget.snapshot` in the bridge).
+/// Kept lean for the memory-constrained Widget Extension; share-sheet metadata lives in `ShareMeta`.
 struct PageSnapshot: Codable, Equatable, Sendable {
     var unread = 0
     var starred = 0
@@ -161,29 +168,16 @@ struct PageSnapshot: Codable, Equatable, Sendable {
     var next: EpisodeInfo?
     /// The page's playback speed.
     var rate: Double = 1
+}
+
+/// Stored separately from `PageSnapshot` so folder/subscription updates never burn WidgetKit reload budget or bloat
+/// widget memory.
+struct ShareMeta: Codable, Equatable, Sendable {
     /// Existing folder names, for the "Add to Feed Me" share extension's folder picker.
     var folders: [String] = []
-    /// Subscribed feed and site URLs, so the share extension can show "Already subscribed".
-    var subscribedUrls: [String] = []
-
-    init(unread: Int = 0, starred: Int = 0, headlines: [Headline] = [], latest: EpisodeInfo? = nil, next: EpisodeInfo? = nil,
-         rate: Double = 1, folders: [String] = [], subscribedUrls: [String] = []) {
-        self.unread = unread; self.starred = starred; self.headlines = headlines
-        self.latest = latest; self.next = next; self.rate = rate
-        self.folders = folders; self.subscribedUrls = subscribedUrls
-    }
-
-    init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        unread = try c.decodeIfPresent(Int.self, forKey: .unread) ?? 0
-        starred = try c.decodeIfPresent(Int.self, forKey: .starred) ?? 0
-        headlines = try c.decodeIfPresent([Headline].self, forKey: .headlines) ?? []
-        latest = try c.decodeIfPresent(EpisodeInfo.self, forKey: .latest)
-        next = try c.decodeIfPresent(EpisodeInfo.self, forKey: .next)
-        rate = try c.decodeIfPresent(Double.self, forKey: .rate) ?? 1
-        folders = try c.decodeIfPresent([String].self, forKey: .folders) ?? []
-        subscribedUrls = try c.decodeIfPresent([String].self, forKey: .subscribedUrls) ?? []
-    }
+    /// Subscribed feed URLs only (not root site URLs), so the share sheet can detect already-followed feeds without
+    /// blocking a second feed on the same domain.
+    var feedUrls: [String] = []
 }
 
 /// The episode in the app's player (AudioEngine), kept after the app quits so Siri and the widget can resume it.

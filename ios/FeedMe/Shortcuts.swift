@@ -214,14 +214,36 @@ enum Shortcuts {
     }
 
     /// Reads an OPML (or YouTube subscriptions.csv) file opened in Feed Me from Files, Mail, Safari, or Overcast.
+    /// Removes the copy iOS placed in Documents/Inbox after reading so imports never accumulate on disk.
     private static func openImportFile(_ url: URL) {
         let scoped = url.startAccessingSecurityScopedResource()
-        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        defer {
+            if scoped { url.stopAccessingSecurityScopedResource() }
+            if let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
+                let inbox = docs.appendingPathComponent("Inbox", isDirectory: true).standardizedFileURL.path
+                if url.standardizedFileURL.path.hasPrefix(inbox + "/") {
+                    try? FileManager.default.removeItem(at: url)
+                }
+            }
+        }
         guard let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
-              let size = attrs[.size] as? Int, size > 0, size <= 10 * 1024 * 1024,
-              let data = try? Data(contentsOf: url),
-              let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .utf16),
-              !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+              let size = attrs[.size] as? Int, size > 0 else {
+            IntentInbox.shared.send(["action": "toast", "message": "Couldn’t read that file."])
+            return
+        }
+        guard size <= 10 * 1024 * 1024 else {
+            IntentInbox.shared.send(["action": "toast", "message": "That file is too large to import (limit 10 MB)."])
+            return
+        }
+        guard let data = try? Data(contentsOf: url),
+              let text = String(data: data, encoding: .utf8)
+                ?? String(data: data, encoding: .utf16)
+                ?? String(data: data, encoding: .windowsCP1252)
+                ?? String(data: data, encoding: .isoLatin1),
+              !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            IntentInbox.shared.send(["action": "toast", "message": "Couldn’t read text from that OPML file."])
+            return
+        }
         IntentInbox.shared.send(["action": "import", "text": text, "name": url.lastPathComponent])
     }
 
@@ -275,6 +297,9 @@ enum Shortcuts {
             guard let data = try? JSONSerialization.data(withJSONObject: args),
                   let snap = try? SharedStore.decoder.decode(PageSnapshot.self, from: data) else { reply(nil, "Bad snapshot"); return true }
             if SharedStore.write(snap, SharedStore.pageKey) { reloadWidgets(WidgetKind.unread, WidgetKind.listening) }
+            if let folders = args["folders"] as? [String], let feedUrls = args["feedUrls"] as? [String] {
+                SharedStore.write(ShareMeta(folders: folders, feedUrls: feedUrls), SharedStore.shareMetaKey)
+            }
             reply(true, nil)
         default:
             return false

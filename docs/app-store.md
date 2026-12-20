@@ -377,8 +377,10 @@ only by Apple). **Notes**:
 >   medium and large sizes each headline opens its article. Open the app once first so they have data.
 > - Siri and Shortcuts: "Resume my podcast in Feed Me", "Play the latest episode in Feed Me", "Pause my podcast in
 >   Feed Me", "Show my unread articles in Feed Me", "Add a feed to Feed Me". The same actions are in the Shortcuts app.
-> - Share sheet: in Safari, open a site (for example a news site's home page) and tap Share → Feed Me. The next time
->   Feed Me comes to the front it finds the site's feed and subscribes.
+> - Share sheet: in Safari, YouTube, or Apple Podcasts, tap Share → Feed Me. The share extension previews the site's
+>   feed directly over HTTPS and lets you pick a folder; the next time Feed Me comes to the front it subscribes.
+> - Home Screen Quick Actions & OPML import: long-press the Feed Me icon for Add Feed / Unread / Podcasts, or open
+>   any `.opml` file in Feed Me from Files or Mail.
 >
 > "Home Assistant" in Settings is optional and off by default. Home Assistant is open-source home automation software
 > that people run on their own server at home; Feed Me can use the person's own server to sync subscriptions and
@@ -387,8 +389,9 @@ only by Apple). **Notes**:
 >
 > Articles and episodes are fetched directly from the publishers' public feeds, over HTTPS only. YouTube videos in
 > feeds play in YouTube's own embedded player (privacy-enhanced mode) through a small page on our GitHub Pages site;
-> the app doesn't search YouTube or scrape its pages beyond standard `<link rel="alternate">` feed autodiscovery on a
-> channel page and YouTube's public oEmbed endpoint when a person asks to pair a podcast whose show notes link to YouTube.
+> the app never scrapes YouTube search or internal page data — only standard `<link rel="alternate">` feed
+> autodiscovery on channel pages and YouTube's public oEmbed endpoint for video links. When a person searches by name
+> in Add Feed or Pair, only their search term goes to Apple's public iTunes API (podcasts) and Wikidata's public API.
 
 **Attach a screen recording** (under a minute; on the phone via Control Center → Screen Recording, or on a Mac with
 `Cmd+Shift+5` showing your mirrored iPhone next to Feed Me in Safari): Settings → Home Assistant → enter the address →
