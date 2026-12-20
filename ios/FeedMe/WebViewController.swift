@@ -15,6 +15,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
     private var webMediaToken = 0
     /// Foreground handoff payload held while WebContent reloads after a background process termination.
     private var pendingForegroundPayload: (payload: [String: Any], at: Date)?
+    private var pendingForegroundUnsuspended = false // the pending payload's suspendWebMedia(false) has completed
     private let home: URL = {
         #if DEBUG
         // a launch argument (-FeedMeURL http://mac.local:8080/index.html) points a development build at a served copy
@@ -184,14 +185,22 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
             if hasPage { emit("app", payload) }
             return
         }
-        if payload["handoff"] != nil {
+        let isHandoff = payload["handoff"] != nil
+        if isHandoff {
             pendingForegroundPayload = (payload, Date())
+            pendingForegroundUnsuspended = false
         }
         let resumingVideo = (payload["handoff"] as? String == "to-video") && (payload["resume"] as? Bool == true)
         suspendWebMedia(false, pauseIfUnsuspending: !resumingVideo) { [weak self] in
-            guard let self, self.hasPage, self.playerReady else { return }
-            self.pendingForegroundPayload = nil
-            self.emit("app", payload)
+            guard let self else { return }
+            guard isHandoff else {
+                if self.hasPage { self.emit("app", payload) }
+                return
+            }
+            // Media is unsuspended. Deliver now if the page's player is listening; otherwise leave it pending
+            // for the page's first audio.state / doctor.sync (after a WebContent reload) to flush exactly once.
+            self.pendingForegroundUnsuspended = true
+            if self.hasPage, self.playerReady { self.flushPendingForegroundPayload(afterReload: false) }
         }
     }
 
@@ -529,20 +538,25 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         }
     }
 
-    private func flushPendingForegroundPayload() {
-        guard let entry = pendingForegroundPayload else { return }
+    /// Delivers the pending foreground handoff payload at most once, and only after WebKit media has finished
+    /// unsuspending (so a `to-video` seek+play is never swallowed). Re-reads native state so a listener who paused
+    /// from AirPods while WebContent reloaded gets `sync-paused` rather than a stale `kept-audio`.
+    /// `afterReload`: the page reloaded while the payload waited, so drop it unless it is recent and native still
+    /// holds that handoff episode.
+    private func flushPendingForegroundPayload(afterReload: Bool = true) {
+        guard pendingForegroundUnsuspended, let entry = pendingForegroundPayload else { return }
         pendingForegroundPayload = nil
         var pending = entry.payload
         let audioId = pending["audioId"] as? String ?? ""
-        if Date().timeIntervalSince(entry.at) <= 30, !audioId.isEmpty, AudioEngine.shared.currentKey == audioId {
-            if pending["handoff"] as? String == "kept-audio" {
-                pending["audioT"] = AudioEngine.shared.currentPosition
-                if AudioEngine.shared.isPaused {
-                    pending["handoff"] = "sync-paused"
-                }
+        let stillHeld = !audioId.isEmpty && AudioEngine.shared.currentKey == audioId
+        if afterReload, !(Date().timeIntervalSince(entry.at) <= 30 && stillHeld) { return }
+        if stillHeld, pending["handoff"] as? String == "kept-audio" {
+            pending["audioT"] = AudioEngine.shared.currentPosition
+            if AudioEngine.shared.isPaused {
+                pending["handoff"] = "sync-paused"
             }
-            emit("app", pending)
         }
+        emit("app", pending)
     }
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {

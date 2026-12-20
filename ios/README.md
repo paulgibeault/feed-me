@@ -291,7 +291,8 @@ ios/scripts/testflight.sh --export-only   # archive and export an .ipa locally, 
 - The simulator needs no provisioning, so the self-tests build with the extensions on (`FEEDME_EXTENSIONS=YES` on the
   command line) and check they're registered; a device build with them on needs the paid team.
 - A Debug build can load another copy of the page instead of the bundled one: launch with
-  `-FeedMeURL http://localhost:8080/index.html` (`python3 ios/scripts/range_serve.py . 8080` serves one on localhost;
+  `-FeedMeURL http://localhost:8080/index.html` (`python3 ios/scripts/range_serve.py . 8080` serves one on localhost
+  for the simulator; on an iPhone use `range_serve.py . 8080 0.0.0.0` and `-FeedMeURL http://<mac>.local:8080/index.html`;
   plain http is allowed only for local-network names). The self-test uses this for its audio run. Release builds always
   load the bundled page and ignore the argument.
 - Debug builds are inspectable from Safari → Develop → *iPhone* → Feed Me.
@@ -312,5 +313,10 @@ only after the password (`POST /auth/login_flow` answers every client_id with th
 "Invalid redirect URI". So when the sheet is cancelled the app offers "Try the other sign-in method", and remembers
 the one that signs in for that HA (`haClientIDWorked`). Existing sign-ins keep their own client_id
 (`https://homeassistant.local/`), which HA checks on every refresh.
+
+**Setting up the HA-local client_id page** (only needed when HA can't reach GitHub Pages): copy the public page into
+HA's `www` folder, e.g. `scp site/index.html root@homeassistant.local:/config/www/feed-me/index.html`. Any page works as
+long as `<link rel="redirect_uri" href="feedme://auth-callback">` is within its first 10 kB; HA serves it at
+`<ha>/local/feed-me/`.
 
 The plan for later milestones (sign-in, direct fetching, home AI) is in `../docs/ios-app-plan.md`.
