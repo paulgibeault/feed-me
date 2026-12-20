@@ -59,7 +59,7 @@ enum Tour {
         out.ytChannel = await resolveSpecial('https://www.youtube.com/channel/UCHnyfMqiRRG1u-2MsSQLbXA').catch(err);
         out.ytVideo = await resolveSpecial('https://www.youtube.com/watch?v=dQw4w9WgXcQ').catch(err);
         out.ytList = await resolveSpecial('https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PLtest').catch(err);
-        out.ytBar = ytBar() === '';
+        out.ytBar = typeof ytBar === 'undefined' || ytBar() === '';
         out.ytIconSkipped = siteIcon('youtube.com', {}) === '' && !iconWant.has('youtube.com') && !iconAsked.has('youtube.com');
         out.substackProfile = await resolveSpecial('https://substack.com/@example').catch(err);
         out.substackPub = await resolveSpecial('https://example.substack.com/p/a-post').catch(err);
@@ -67,9 +67,10 @@ enum Tour {
         out.unreachableIcon = await findIcon('feedme-selftest.invalid', { siteUrl: 'https://feedme-selftest.invalid' });
         out.share = await window.native.call('share', { url: 'javascript:alert(1)' }).then(() => 'shown', e => 'refused: ' + e);
         // proxies: none in the app, whatever the settings say
-        const keep = S.settings.proxies; S.settings.proxies = ['https://api.rss2json.com/v1/api.json?rss_url={url}'];
+        const hasProxies = 'proxies' in S.settings, keep = S.settings.proxies;
+        S.settings.proxies = ['https://api.rss2json.com/v1/api.json?rss_url={url}'];
         out.viaWithRss2json = await fetchVia('https://feeds.npr.org/1001/rss.xml', null, t => t.length).then(r => r.via, err);
-        S.settings.proxies = keep;
+        if (hasProxies) S.settings.proxies = keep; else delete S.settings.proxies;
         // Home Assistant: a new account without an admin's list gets the topics, never the household list
         const st = AC.starter, w = AC.welcome; AC.starter = null; welcomeStarter(); out.haStarterTopics = !!AC.welcome?.topics;
         $('#dlg-welcome').close(); AC.welcome = w; AC.starter = st;

@@ -107,7 +107,7 @@
 		<!-- No exception for the internet: every remote load is https. Feeds, pictures and episodes named with
 		     http:// addresses are asked for over https instead (HTTPS.swift natively, toHttps() in index.html);
 		     nearly every site serves the same thing there. Local-network names (unqualified, *.local, IP addresses)
-		     may still use plain http: serve.py on the LAN while developing, and the self-test's localhost servers. -->
+		     may still use plain http: a local dev server while developing, and the self-test's localhost servers. -->
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>

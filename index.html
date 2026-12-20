@@ -40,13 +40,7 @@ if (window.native?.caps?.includes('auth')) {
 <meta name="theme-color" content="#fbfaf7">
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="object-src 'none'; base-uri 'none'">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="default">
-<meta name="apple-mobile-web-app-title" content="Feed Me">
-<link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="icon-180.png">
 <style>
 :root{
   --bg:#fbfaf7;--bg2:#f4f2ed;--bg3:#ebe8e1;--text:#1c1b19;--muted:#67635b;--faint:#8a857b;
@@ -71,10 +65,9 @@ html,body{height:100%;margin:0;overscroll-behavior:none}
 body{background:var(--bg);color:var(--text);font:calc(15px + var(--fa))/1.45 var(--ui);-webkit-font-smoothing:antialiased;overflow:hidden;-webkit-tap-highlight-color:transparent}
 button,input,select,textarea{font:inherit;color:inherit}
 /* the app: no text selection, callouts or tap flashes on buttons, lists and toolbars; article text and fields stay
-   selectable. Things that only make sense in a browser (proxies, keyboard shortcuts, drag and drop) are hidden. */
+   selectable. */
 .app body{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 .app :is(#rbody,input,textarea,[contenteditable]){-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}
-.app .web-only{display:none!important}
 .app-only{display:none!important}
 .app .app-only{display:flex!important}
 button{cursor:pointer;background:none;border:0;padding:0}
@@ -130,8 +123,6 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .sr{display:inline-block;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0;vertical-align:top}
 .nav-item .err{color:var(--warn);font-weight:700;font-size:calc(12px + var(--fa))}
 .fav{width:calc(16px*var(--sc));height:calc(16px*var(--sc));border-radius:4px;flex:none;object-fit:contain}
-.fav-l.home{background:none;font-size:calc(13px + var(--fa));text-transform:none}
-.homeacts{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0 4px}
 .fav-l{display:inline-grid;place-items:center;width:calc(16px*var(--sc));height:calc(16px*var(--sc));border-radius:4px;flex:none;background:var(--bg3);color:var(--muted);font-size:calc(10px*var(--sc));font-weight:700;text-transform:uppercase}
 
 /* bars */
@@ -379,8 +370,6 @@ body.has-mini #toast{bottom:calc(var(--mini) + 14px)}
 #mini .iconbtn small{position:absolute;font-size:calc(8px*var(--sc));font-weight:700;top:50%;left:50%;transform:translate(-50%,-38%)}
 #mini .iconbtn.skip .ic{width:calc(24px*var(--sc));height:calc(24px*var(--sc))}
 #mini .speed{font-size:calc(13px + var(--fc));font-weight:600;min-width:44px;height:36px;border-radius:9px;font-variant-numeric:tabular-nums;color:var(--muted)}
-.tvrow{display:flex;align-items:center;gap:12px;margin:-.6em 0 1.6em;font-family:var(--ui);flex-wrap:wrap}
-.tvrow .hint{font-size:calc(13px + var(--fa))}
 #mini-seek{-webkit-appearance:none;appearance:none;position:absolute;left:0;right:0;top:-6px;width:100%;height:12px;margin:0;background:transparent;cursor:pointer;--p:0%}
 #mini-seek::-webkit-slider-runnable-track{height:3px;background:linear-gradient(var(--accent),var(--accent)) 0/var(--p) 100% no-repeat,var(--border)}
 #mini-seek::-moz-range-track{height:3px;background:linear-gradient(var(--accent),var(--accent)) 0/var(--p) 100% no-repeat,var(--border)}
@@ -492,8 +481,6 @@ body.np-open #toast{bottom:auto!important;top:calc(var(--st) + 56px);transform:t
 .welcome{max-width:460px;margin:12vh auto 0;padding:24px;text-align:center;font-family:var(--ui);color:var(--muted)}
 .welcome h2{color:var(--text);font-size:calc(22px + var(--fa));margin:16px 0 6px;letter-spacing:-.01em}
 .welcome img{width:64px;height:64px;border-radius:16px}
-.kbd-hint{margin-top:22px;font-size:calc(13px + var(--fa));line-height:2}
-kbd{font-family:var(--mono);font-size:calc(11.5px + var(--fa));background:var(--bg2);border:1px solid var(--border);border-bottom-width:2px;border-radius:5px;padding:1px 6px;color:var(--text)}
 
 /* dialogs */
 dialog{border:1px solid var(--border);border-radius:16px;background:var(--bg);color:var(--text);padding:0;width:min(560px,calc(100vw - 24px));max-height:calc(100dvh - 40px);box-shadow:var(--shadow)}
@@ -594,23 +581,6 @@ textarea.input{font-family:var(--mono);font-size:calc(12.5px + var(--fa));min-he
 .linkbtn{color:var(--accent);font:inherit;padding:0;text-decoration:underline;text-underline-offset:2px;cursor:pointer}
 .ytsearch{display:flex;gap:8px;margin:2px 0 10px}
 .ytsearch .input{flex:1}
-.ytlist{list-style:none;margin:0;padding:0}
-.ytc{display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--border)}
-.ytc:last-child{border-bottom:0}
-.ytc>img{width:48px;height:48px;border-radius:50%;object-fit:cover;flex:none;background:var(--bg3)}
-.ytc .t{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
-.ytc .t a{color:inherit;text-decoration:none;font-weight:600;font-size:calc(15px + var(--fa))}
-.ytc .t a:hover{text-decoration:underline}
-.ytc small{color:var(--muted);font-size:calc(12.5px + var(--fa))}
-.ytc p{margin:2px 0 0;font-size:calc(12.5px + var(--fa));color:var(--muted);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.ytc .btn{padding:7px 12px;font-size:calc(13px + var(--fa));flex:none}
-.ytc .btn.done{color:var(--muted)}
-.ytc .iconbtn{width:calc(30px*var(--sc));height:calc(30px*var(--sc));flex:none}
-.ytc .iconbtn .ic{width:calc(15px*var(--sc));height:calc(15px*var(--sc))}
-.ytmodes{display:flex;gap:6px;margin:0 0 12px;flex-wrap:wrap}
-.ytbar{display:flex;gap:8px;padding:10px 16px 2px;flex-wrap:wrap}
-.ytbar .btn{padding:6px 12px;font-size:calc(13px + var(--fa))}
-.ytbar .btn .ic{width:calc(15px*var(--sc));height:calc(15px*var(--sc))}
 .pick{display:flex;flex-direction:column;gap:2px;margin:4px 0 10px;max-height:46dvh;overflow:auto}
 .pick label{display:flex;align-items:center;gap:10px;padding:8px 6px;border-radius:9px;font-size:calc(14px + var(--fa));cursor:pointer}
 .pick label:hover{background:var(--bg2)}
@@ -666,15 +636,12 @@ dialog.fmenu.at{position:fixed;margin:0;right:auto;bottom:auto}
 #rn-note.warn{color:var(--text)}
 #rn-name::-webkit-list-button,#rn-name::-webkit-calendar-picker-indicator,#add-folder::-webkit-list-button,#add-folder::-webkit-calendar-picker-indicator{display:none!important;opacity:0}
 #nav .nav-item.folder,#nav .nav-item.feed,#chips .chip[data-view=folder]{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
-.keys{display:grid;grid-template-columns:auto 1fr;gap:9px 18px;font-size:calc(14px + var(--fa));align-items:center}
 
 #toast{position:fixed;left:50%;bottom:calc(22px + var(--sb));transform:translate(-50%,20px);opacity:0;pointer-events:none;background:var(--text);color:var(--bg);padding:10px 14px;border-radius:11px;font-size:calc(14px + var(--fc));display:flex;gap:14px;align-items:center;box-shadow:var(--shadow);transition:.2s;z-index:100;width:max-content;max-width:calc(100vw - 30px)}
 #toast{visibility:hidden}
 #toast.show{opacity:1;transform:translate(-50%,0);visibility:visible}
 #toast.show button{pointer-events:auto}
 #toast button{color:var(--accent-inv);font-weight:700}
-#drop{position:fixed;inset:12px;border:3px dashed var(--accent);border-radius:20px;background:var(--accent-soft);display:none;place-items:center;font-size:calc(20px + var(--fa));font-weight:600;color:var(--accent);z-index:200;pointer-events:none}
-body.dragging #drop{display:grid}
 
 /* responsive */
 @media (max-width:1180px){
@@ -928,21 +895,10 @@ body.dragging #drop{display:grid}
       <div class="add-foot">
         <div class="row2">
           <button type="button" class="btn" id="add-import" data-ic="upload">Import OPML / CSV…</button>
-          <button type="button" class="btn web-only" id="add-yt" data-ic="search">YouTube…</button>
         </div>
       </div>
     </div>
   </form>
-</dialog>
-
-<dialog id="dlg-yt" class="sheet">
-  <div class="dh"><h2 id="yt-title">Find YouTube channels</h2><button class="iconbtn" data-close data-ic="x" aria-label="Close"></button></div>
-  <div class="db">
-    <form id="yt-form" class="ytsearch"><input class="input" id="yt-q" type="search" placeholder="Channel name or topic, e.g. woodworking" autocomplete="off" autocapitalize="off" enterkeyhint="search" aria-label="Search YouTube channels"><button class="btn primary">Search</button></form>
-    <div class="ytmodes" id="yt-modes"></div>
-    <div class="hint" id="yt-status"></div>
-    <ul class="ytlist" id="yt-results"></ul>
-  </div>
 </dialog>
 
 <dialog id="dlg-manage" class="wide">
@@ -1107,20 +1063,13 @@ body.dragging #drop{display:grid}
       <summary>Advanced &amp; data</summary>
       <div class="sadv-body">
         <div class="setrow" id="s-doctor-row" hidden><span>Stream Doctor</span><button type="button" class="btn" id="s-doctor" data-ic="pulse">Flight recorder…</button></div>
-        <div class="web-only">
-          <div class="field" style="margin:10px 0 4px">
-            <label for="s-proxies">CORS proxies</label>
-            <textarea class="input" id="s-proxies" spellcheck="false"></textarea>
-            <span class="hint">One proxy URL per line using <code>{url}</code> or <code>{target}</code>; tried after direct fetch.</span>
-          </div>
-        </div>
         <div class="row2" style="margin-top:12px">
           <button type="button" class="btn" id="s-clear">Clear cached articles</button>
           <button type="button" class="btn danger" id="s-reset">Reset everything</button>
         </div>
       </div>
     </details>
-    <p class="hint" style="margin:14px 4px 0"><span class="web-only">Press <kbd>?</kbd> anytime for keyboard shortcuts. </span><span id="s-local">Everything is stored on this device only.</span></p>
+    <p class="hint" style="margin:14px 4px 0"><span id="s-local">Everything is stored on this device only.</span></p>
     <p class="hint" id="s-version" style="margin:6px 4px 0"></p>
     <div id="s-about" hidden>
       <div class="sect">About</div>
@@ -1239,68 +1188,18 @@ body.dragging #drop{display:grid}
  {"title":"BBC Sport","url":"https://feeds.bbci.co.uk/sport/rss.xml","siteUrl":"https://www.bbc.co.uk/sport","desc":"Global football, tennis, F1, and more"}]}
 ]</script>
 
-<dialog id="dlg-help">
-  <div class="dh"><h2>Keyboard shortcuts</h2><button class="iconbtn" data-close data-ic="x" aria-label="Close"></button></div>
-  <div class="db"><div class="keys">
-    <span><kbd>j</kbd> <kbd>k</kbd></span><span>Next / previous article</span>
-    <span><kbd>space</kbd></span><span>Scroll article, then jump to next</span>
-    <span><kbd>n</kbd></span><span>Next unread article</span>
-    <span><kbd>o</kbd> <kbd>enter</kbd></span><span>Open original in new tab</span>
-    <span><kbd>m</kbd></span><span>Toggle read / unread</span>
-    <span><kbd>s</kbd></span><span>Toggle star</span>
-    <span><kbd>t</kbd></span><span>Load full article text</span>
-    <span><kbd>p</kbd></span><span>Play / pause podcast episode</span>
-    <span><kbd>u</kbd></span><span>Toggle unread-only filter</span>
-    <span><kbd>g</kbd></span><span>Group by day · feed · folder · none</span>
-    <span><kbd>r</kbd></span><span>Refresh all feeds</span>
-    <span><kbd>shift</kbd> <kbd>a</kbd></span><span>Mark everything in view as read</span>
-    <span><kbd>/</kbd></span><span>Search</span>
-    <span><kbd>a</kbd></span><span>Add a feed</span>
-    <span><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd></span><span>All · Today · Starred</span>
-    <span><kbd>[</kbd> <kbd>]</kbd></span><span>Previous / next feed with unread</span>
-  </div></div>
-</dialog>
-
 <datalist id="folders"></datalist>
 <!-- no accept=: iOS greys out .opml files (it has no type for them); the importer checks the contents -->
 <input type="file" id="file-opml" hidden>
 <div id="toast"></div>
 <div id="announce" class="sr" role="status" aria-live="polite"></div>
-<div id="drop" class="web-only">Drop an OPML file (Feedly, Overcast…) or YouTube subscriptions.csv to import</div>
 
 <script>
 'use strict';
 
-/* ---------- the household starter list on Home Assistant, until an admin offers their own (welcomeOpen); everywhere else a
-   first launch picks from the topics in #starter-feeds ---------- */
-const DEFAULT_OPML = `<?xml version="1.0" encoding="UTF-8"?>
-<opml version="1.0"><head><title>Feed Me household starter feeds</title></head><body>
-<outline text="Gaming" title="Gaming">
-  <outline type="rss" text="GameSpot" title="GameSpot" xmlUrl="http://www.gamespot.com/rss/game_updates.php" htmlUrl="https://www.gamespot.com/feeds/mashup"/>
-  <outline type="rss" text="IGN" title="IGN" xmlUrl="http://feeds.ign.com/ign/games-all" htmlUrl="https://www.ign.com/articles"/>
-  <outline type="rss" text="PlayStation.Blog" title="PlayStation.Blog" xmlUrl="http://feeds.feedburner.com/PSBlog" htmlUrl="https://blog.playstation.com"/>
-</outline>
-<outline text="Science &amp; News" title="Science &amp; News">
-  <outline type="rss" text="NPR News" title="NPR News" xmlUrl="http://www.npr.org/rss/rss.php?id=1001" htmlUrl="https://www.npr.org"/>
-  <outline type="rss" text="Idaho Press · Eye on Boise" title="Idaho Press · Eye on Boise" xmlUrl="http://www.idahopress.com/search/?f=rss&amp;t=article&amp;c=eyeonboise&amp;l=50&amp;s=start_time&amp;sd=desc" htmlUrl="https://www.idahopress.com"/>
-  <outline type="rss" text="Wired" title="Wired" xmlUrl="http://feeds.wired.com/wired/index" htmlUrl="https://www.wired.com"/>
-</outline>
-<outline text="Tech" title="Tech">
-  <outline type="rss" text="Giant Robots Smashing Into Other Giant Robots" title="Giant Robots Smashing Into Other Giant Robots" xmlUrl="http://feeds.feedburner.com/GiantRobotsSmashingIntoOtherGiantRobots" htmlUrl="https://thoughtbot.com/blog"/>
-  <outline type="rss" text="The Verge" title="The Verge" xmlUrl="https://www.theverge.com/rss/partner/subscriber-only-full-feed/rss.xml" htmlUrl="https://www.theverge.com"/>
-  <outline type="rss" text="Hackaday" title="Hackaday" xmlUrl="http://www.hackaday.com/rss.xml" htmlUrl="https://hackaday.com"/>
-</outline>
-</body></opml>`;
-
 const DEFAULTS = {
   theme: 'auto', readerFont: 'serif', fontSize: 19, width: 'normal',
   filter: 'unread', sort: 'newest', groupBy: 'day', layout: 'auto', markOnOpen: true, refreshMins: 30, keepDays: 30,
-  // ./proxy/ is same-origin and private: the NGINX add-on on Home Assistant (nginx/) or serve.py locally.
-  // rss2json is a public last resort (feeds only, ~10 items).
-  proxies: [
-    './proxy/{target}',
-    'https://api.rss2json.com/v1/api.json?rss_url={url}',
-  ],
   collapsed: {}, view: { type: 'all' },
   // the iPhone app only: auto-downloads and articles saved for offline reading
   dlAuto: 2, dlWifi: true, dlKeepDays: 14, dlMaxGB: 5, offlineDays: 3,
@@ -1406,7 +1305,6 @@ const ICONS = {
 const ic = (n, c = '') => `<svg class="ic ${c}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n] || ''}</svg>`;
 
 function favicon(feed, cls = 'fav') {
-  if (feed?.home) return '<span class="fav-l home" aria-hidden="true">🏠</span>';
   const h = host(feed?.siteUrl || feed?.url || '');
   const letter = esc((feed?.title || h || '?').trim()[0] || '?');
   if (!h) return `<span class="fav-l" aria-hidden="true">${letter}</span>`;
@@ -1414,15 +1312,14 @@ function favicon(feed, cls = 'fav') {
     const u = siteIcon(h, feed);
     return u ? `<img class="${cls}" data-l="${letter}" data-fh="${esc(h)}" src="${esc(u)}" alt="">` : `<span class="fav-l" aria-hidden="true" data-fh="${esc(h)}">${letter}</span>`;
   }
-  return `<img class="${cls}" data-l="${letter}" src="https://www.google.com/s2/favicons?sz=64&domain=${encodeURIComponent(h)}" alt="" loading="lazy">`;
+  return `<span class="fav-l" aria-hidden="true">${letter}</span>`;
 }
-// In the app, a feed's icon comes from the publisher's own site, not a third party: its apple-touch-icon or
+// A feed's icon comes from the publisher's own site, not a third party: its apple-touch-icon or
 // <link rel=icon>, else /favicon.ico. It's looked up once per site (three at a time, after the list has drawn), and
 // the app keeps a small copy (icon.save), so lists only read feedme.icons; until then, and for sites with no icon, the
 // letter shows. "No icon" is remembered only when the site answered (asked again after a week); a network failure is
 // tried again later. A found icon is fetched afresh after a month. YouTube channels keep the letter: the app reads
-// youtube.com only for the feed of a channel that's pasted. (The web app can't read other sites' pages without a
-// proxy, so it keeps using Google's favicon service.)
+// youtube.com only for the feed of a channel that's pasted.
 let iconMap = null;
 const iconWant = new Map(), iconAsked = new Set(), iconFails = new Map();
 let iconBusy = 0;
@@ -1557,7 +1454,6 @@ const S = {
 function loadSettings() {
   try { S.settings = { ...DEFAULTS, ...JSON.parse(localStorage.getItem('feedme.settings') || '{}') }; }
   catch { S.settings = { ...DEFAULTS }; }
-  if (!S.settings.customProxies) S.settings.proxies = DEFAULTS.proxies; // pick up improved defaults unless user edited them
   S.view = S.settings.view || { type: 'all' };
 }
 function saveSettings() { S.settings.view = S.view; localStorage.setItem('feedme.settings', JSON.stringify(S.settings)); }
@@ -1570,9 +1466,7 @@ function saveFeeds() {
   localStorage.setItem('feedme.feeds', JSON.stringify(S.feeds));
   buildFeedMap(); invalidatePairs();
 }
-// The built-in Home feed is in the map (so it shows, counts and filters like any feed) but never in S.feeds, so it
-// isn't synced, exported, offered as a starter feed, or removable.
-function buildFeedMap() { S.feedMap = new Map([...(homeOn() ? [HOME] : []), ...(S.feeds || [])].map(f => [f.id, f])); }
+function buildFeedMap() { S.feedMap = new Map((S.feeds || []).map(f => [f.id, f])); }
 let flushTimer;
 function markDirty(a) { S.dirty.add(a.id); clearTimeout(flushTimer); flushTimer = setTimeout(flush, 400); }
 function flush() {
@@ -1583,17 +1477,7 @@ addEventListener('pagehide', () => { flush(); savePlace(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden) { flush(); savePlace(); } });
 
 /* ---------- networking ---------- */
-// {target} = path form (https/example.com/feed.xml?x=1), used by the HA NGINX proxy and serve.py; {url} = encoded URL.
-function proxyUrl(tpl, url) {
-  if (tpl.includes('{target}')) { const u = new URL(url); return tpl.replace('{target}', u.protocol.slice(0, -1) + '/' + u.host + u.pathname + u.search); }
-  return tpl.includes('{url}') ? tpl.replace('{url}', encodeURIComponent(url)) : tpl + encodeURIComponent(url);
-}
-
-// Tries direct, then each proxy. `accept` validates/transforms the body (throw to try the next route).
-// feedOnly proxies (rss2json) turn any URL into feed JSON, so web pages must never go through them.
-const feedOnlyProxy = p => /rss2json/i.test(p || '');
-// Inside the Feed Me iPhone app the app fetches first: it isn't bound by CORS, so it needs no proxy and works away
-// from home. The usual routes stay behind it.
+// Inside the Feed Me iPhone app the app fetches directly via NativeFetch (no CORS, no proxies).
 const APP_FETCH = !!window.native?.caps?.includes('fetch');
 async function appFetch(url) {
   // the app's timeout only counts idle time: a server that trickles bytes mustn't hold up the other routes
@@ -1734,7 +1618,7 @@ async function saveRecent() {
   const pictures = APP_IMAGES && (!S.settings.dlWifi || !!NET.unmetered);
   const since = Date.now() - S.settings.offlineDays * 864e5;
   const todo = [...S.articles.values()].filter(a => a.date >= since && !a.read && a.link && !a.full && !a.audio && !a.video
-    && !a.home && (a.words || 0) < 150 && Date.now() - (a.fullTried || 0) > 864e5).sort((x, y) => y.date - x.date).slice(0, 40);
+    && (a.words || 0) < 150 && Date.now() - (a.fullTried || 0) > 864e5).sort((x, y) => y.date - x.date).slice(0, 40);
   const work = async () => {
     for (let a; (a = todo.shift());) {
       try {
@@ -1765,28 +1649,19 @@ async function keepPictures(html) {
 }
 async function fetchVia(url, prefer, accept = t => t, { page = false } = {}) {
   const direct = location.protocol === 'https:' ? url.replace(/^http:/i, 'https:') : toHttps(url);
-  // The app reads every site itself through NativeFetch: no proxies and no WKWebView direct fetch fallback
-  // (which would send duplicate requests and leak Origin: feedme-app://app on errors).
-  let routes = IN_APP && APP_FETCH ? [{ via: 'app', u: url }]
-    : [{ via: 'direct', u: direct }, ...S.settings.proxies.filter(p => p && !(page && feedOnlyProxy(p)) && (WEB_PAGE || /^https?:/i.test(p))).map(p => ({ via: p, u: proxyUrl(p, url) }))];
-  if (feedOnlyProxy(prefer)) prefer = null; // a last resort stays last, even after it once worked
-  if (prefer && routes.length > 1) routes.sort((a, b) => (b.via === prefer) - (a.via === prefer));
-  if (!IN_APP && APP_FETCH) routes.unshift({ via: 'app', u: url });
-  let lastErr; const errs = [];
+  // The app reads every site itself through NativeFetch (no proxies); direct fetch stays as a fallback for local tests.
+  const routes = APP_FETCH ? [{ via: 'app', u: url }] : [{ via: 'direct', u: direct }];
+  let lastErr;
   for (const r of routes) {
     try {
       const res = r.via === 'app' ? await appFetch(r.u)
-        : await fetch(r.u, { signal: AbortSignal.timeout(r.via === 'direct' ? 8000 : 15000), cache: 'no-cache', credentials: 'omit' });
+        : await fetch(r.u, { signal: AbortSignal.timeout(8000), cache: 'no-cache', credentials: 'omit' });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      // a relative proxy only counts if it's really serve.py (static hosts may answer with index.html)
-      if (!/^https?:/i.test(r.via) && r.via !== 'direct' && r.via !== 'app' && !res.headers.get('X-FeedMe-Proxy')) throw new Error('No local proxy');
       const text = await res.text();
       if (!text.trim()) throw new Error('Empty response');
       return { result: accept(text), via: r.via };
-    } catch (e) { lastErr = e; errs.push(e); }
+    } catch (e) { lastErr = e; }
   }
-  // report the most informative failure (e.g. "HTTP 403" from the real fetcher, not a CORS rejection)
-  lastErr = errs.find(e => /^HTTP 4/.test(e.message)) || errs.find(e => !/fetch|Load failed|No local proxy/i.test(e.message)) || lastErr;
   const m = lastErr?.name === 'TimeoutError' ? 'Timed out' : (lastErr?.message || 'Network error');
   throw new Error(m === 'Failed to fetch' || m === 'Load failed' ? 'Network error' : m);
 }
@@ -1811,10 +1686,7 @@ function decodeText(s) { const t = document.createElement('textarea'); t.innerHT
 
 function parseFeed(text, baseUrl) {
   text = text.replace(/^﻿/, '').trim();
-  if (text[0] === '{') {
-    const j = JSON.parse(text);
-    return j.status && j.feed && Array.isArray(j.items) ? parseRss2Json(j, baseUrl) : parseJsonFeed(j, baseUrl);
-  }
+  if (text[0] === '{') return parseJsonFeed(JSON.parse(text), baseUrl);
   let doc = new DOMParser().parseFromString(text, 'application/xml');
   if (doc.querySelector('parsererror')) doc = new DOMParser().parseFromString(repairXml(text), 'application/xml');
   if (doc.querySelector('parsererror')) throw new Error('Not a valid feed');
@@ -1913,13 +1785,13 @@ const YTW = {
 const PAIR = { byId: new Map(), dirty: true, syncing: false, modal: null, run: 0, busy: false, cache: new Map(), cands: new Map() };
 const invalidatePairs = () => { PAIR.dirty = true; };
 const isYtFeed = f => {
-  if (!f || f.home) return false;
+  if (!f) return false;
   if (/^https:\/\/www\.youtube\.com\/feeds\//.test(f.url || '')) return true;
   for (const a of S.articles.values()) if (a.feedId === f.id && a.video) return true;
   return false;
 };
 const isPodFeed = f => {
-  if (!f || f.home || isYtFeed(f)) return false;
+  if (!f || isYtFeed(f)) return false;
   for (const a of S.articles.values()) if (a.feedId === f.id && a.audio && !a.mediaVideo) return true;
   return false;
 };
@@ -2347,12 +2219,6 @@ async function pairResolveYtChannel(rawUrl, depth = 0) {
     const cid = /channel_id=(UC[\w-]{22})/.exec(feed)[1];
     return { channelId: cid, feedUrl: feed };
   }
-  if (!IN_APP) {
-    const m = html.match(/<link rel="canonical" href="https?:\/\/www\.youtube\.com\/channel\/(UC[\w-]{22})"/)
-      || html.match(/itemprop="channelId" content="(UC[\w-]{22})"/)
-      || html.match(/"externalId":"(UC[\w-]{22})"/);
-    if (m) return { channelId: m[1], feedUrl: ytFeedUrl(m[1]) };
-  }
   return null;
 }
 
@@ -2654,7 +2520,7 @@ async function discoverYoutubeCandidates(podFeed, { query = '', onProgress } = {
 
   const scoreYtTier = ({ ov, showSim, sources, epCount, forceInclude }) => {
     const boilerplate = epCount >= 3 || sources.has('rss-channel') || sources.has('homepage') || sources.has('oembed(homepage)');
-    if (ov.total >= 2 || (ov.total >= 1 && (boilerplate || showSim >= 0.4 || sources.has('wikidata') || sources.has('yt-search')))) return 'verified';
+    if (ov.total >= 2 || (ov.total >= 1 && (boilerplate || showSim >= 0.4 || sources.has('wikidata')))) return 'verified';
     if (boilerplate && showSim >= 0.4) return 'likely';
     if (epCount >= 4 && (sources.has('rss-ep-notes') || sources.has('oembed(rss-ep-notes)'))) return 'likely';
     if (sources.has('wikidata') && showSim >= 0.5) return 'likely';
@@ -2712,18 +2578,10 @@ async function discoverYoutubeCandidates(podFeed, { query = '', onProgress } = {
       if (r) await verifyChannel({ ...r, sources: new Set(['manual']), forceInclude: true });
     } else {
       onProgress?.(`Searching for “${manual}”…`);
-      if (!IN_APP) {
-        const hits = await ytSearch(manual).catch(() => []);
-        await pairMapLimit(hits.slice(0, 5), 4, c => verifyChannel({
-          channelId: c.id, feedUrl: ytFeedUrl(c.id), sources: new Set(['yt-search']),
-          img: c.img, handle: c.handle, forceInclude: true,
-        }));
-      } else {
-        const cids = await pairWikidataYt(manual, '').catch(() => []);
-        await pairMapLimit(cids.slice(0, 4), 4, cid => verifyChannel({
-          channelId: cid, feedUrl: ytFeedUrl(cid), sources: new Set(['wikidata']), forceInclude: true,
-        }));
-      }
+      const cids = await pairWikidataYt(manual, '').catch(() => []);
+      await pairMapLimit(cids.slice(0, 4), 4, cid => verifyChannel({
+        channelId: cid, feedUrl: ytFeedUrl(cid), sources: new Set(['wikidata']), forceInclude: true,
+      }));
     }
   } else {
     onProgress?.('Scanning show notes and website for YouTube links…');
@@ -2776,23 +2634,12 @@ async function discoverYoutubeCandidates(podFeed, { query = '', onProgress } = {
       });
     }
 
-    // 4. Fallback when first-party signals didn't yield a verified match: Wikidata Action API (+ ytSearch on Web)
+    // 4. Fallback when first-party signals didn't yield a verified match: Wikidata Action API
     const hasVerified = [...resolvedByCid.values()].some(x => x.tier === 'verified');
     if (!hasVerified) {
       onProgress?.('Checking public show directory…');
-      const fallbackTasks = [
-        async () => {
-          const cids = await pairWikidataYt(podFeed.title, podAuthor);
-          await pairMapLimit(cids.slice(0, 4), 4, cid => verifyChannel({ channelId: cid, feedUrl: ytFeedUrl(cid), sources: new Set(['wikidata']) }));
-        },
-      ];
-      if (!IN_APP) {
-        fallbackTasks.push(async () => {
-          const hits = await ytSearch(podFeed.title);
-          await pairMapLimit(hits.slice(0, 4), 4, c => verifyChannel({ channelId: c.id, feedUrl: ytFeedUrl(c.id), sources: new Set(['yt-search']), img: c.img, handle: c.handle }));
-        });
-      }
-      await pairMapLimit(fallbackTasks, 2, fn => fn());
+      const cids = await pairWikidataYt(podFeed.title, podAuthor).catch(() => []);
+      await pairMapLimit(cids.slice(0, 4), 4, cid => verifyChannel({ channelId: cid, feedUrl: ytFeedUrl(cid), sources: new Set(['wikidata']) }));
     }
   }
 
@@ -3013,8 +2860,7 @@ async function runPairDiscovery(f, { query = '', fresh = false } = {}) {
     if (!manual && (items.length || hasSrcItems)) pairCacheSet(cacheKey, items);
     const emptyMsg = manual
       ? (yt ? `No podcasts found for “${manual}”. Try another term or paste an RSS / Apple Podcasts link.`
-        : IN_APP ? `No YouTube channel found for “${manual}”. Paste a channel address like youtube.com/@name or @handle.`
-        : `No YouTube channels found for “${manual}”. Try another term or paste a channel URL.`)
+        : `No YouTube channel found for “${manual}”. Paste a channel address like youtube.com/@name or @handle.`)
       : `No strong ${yt ? 'podcast' : 'YouTube'} match found automatically. Search by name or paste a link above.`;
     renderPairFound(f, items, items.length ? '' : emptyMsg, { manual: !!manual, loading: false });
     if (items.length) announce(`Found ${items.length} ${items.length === 1 ? 'match' : 'matches'} for ${f.title}.`);
@@ -3046,7 +2892,7 @@ function openPairDialog(feedId) {
   q.value = '';
   q.placeholder = yt
     ? 'Search podcasts or paste RSS / Apple link'
-    : (IN_APP ? 'Search show name or paste youtube.com/@channel' : 'Search YouTube channels or paste channel URL');
+    : 'Search show name or paste youtube.com/@channel';
   $('#pair-auto-wrap').hidden = false;
   renderPairSubscribed(f);
   $('#pair-add').hidden = false;
@@ -3514,24 +3360,6 @@ function mediaImage(el, base) {
   scan(el);
   return cands[0] ? safeUrl(cands[0], base) : '';
 }
-function parseRss2Json(j, base) {
-  if (j.status !== 'ok') throw new Error(j.message || 'Feed service error');
-  return {
-    title: j.feed.title || '', link: safeUrl(j.feed.link || '', base),
-    desc: j.feed.description || '', author: j.feed.author || '', art: safeUrl(j.feed.image || '', base),
-    items: j.items.map(i => {
-      const link = safeUrl(i.link || '', base);
-      const e = i.enclosure, elink = e?.link ? safeUrl(e.link, base) : '';
-      return {
-        guid: i.guid || i.link || '', title: i.title || '', link, author: i.author || '',
-        date: parseDate(i.pubDate && /^\d{4}-\d\d-\d\d \d/.test(i.pubDate) ? i.pubDate.replace(' ', 'T') + 'Z' : i.pubDate),
-        html: i.content || i.description || '', image: safeUrl(i.thumbnail || (/^image/.test(e?.type || '') ? elink : ''), base),
-        video: ytId(link),
-        ...(elink ? (/^audio/.test(e.type || '') ? { audio: elink, dur: parseDur(e.duration) } : isDirectVideo((e.type || '').toLowerCase(), elink) ? { audio: elink, mediaVideo: true, dur: parseDur(e.duration) } : {}) : {}),
-      };
-    }),
-  };
-}
 function parseJsonFeed(j, base) {
   if (!j || !Array.isArray(j.items)) throw new Error('Not a valid feed');
   return {
@@ -3626,7 +3454,7 @@ const P = { el: null, id: null, pending: 0, lastSave: 0, lastPlayed: 0, restorin
 // audio pauses, so AirPods could pause but never resume. The app injects window.native; NativeAudio stands in for
 // the <audio> element with the parts of it the player uses. Everywhere else NATIVE is null and nothing changes.
 const NATIVE = window.native?.caps?.includes('audio') ? window.native : null;
-const MS = !NATIVE && 'mediaSession' in navigator; // the app owns the lock screen itself
+const MS = false; // native audio owns the lock screen (kept for SelfTest.swift)
 class NativeAudio extends EventTarget {
   constructor() {
     super();
@@ -3828,36 +3656,11 @@ function playerInit() {
   const seek = $('#mini-seek');
   seek.addEventListener('input', () => { if (isFinite(au.duration)) { au.currentTime = seek.value / 1000 * au.duration; tick(); } });
 
-  // Safari (all iPhone browsers): leave the remote controls to WebKit. Once a page sets any action handler, WebKit
-  // stops offering iOS the toggle play/pause command, the only one AirPods (and headphone remotes) send, so their
-  // taps were dropped. Without handlers WebKit drives the <audio> itself: play, pause, toggle, ±15 s skip, scrubbing.
-  if (MS && !/Apple/.test(navigator.vendor)) {
-    const set = (k, fn) => { try { navigator.mediaSession.setActionHandler(k, fn); } catch {} };
-    set('play', () => au.play());
-    set('pause', () => au.pause());
-    set('seekbackward', d => skip(-(d.seekOffset || 15)));
-    set('seekforward', d => skip(d.seekOffset || 30));
-    set('seekto', d => { au.currentTime = d.seekTime; tick(); });
-  } else if (MS) {
-    // …but the YouTube player in a video article sets its own handlers each time it plays or pauses, and WebKit keeps
-    // one command list for the whole page that a closed frame never takes back: after any video, AirPods stopped
-    // working for videos and podcasts alike until the app restarted. Clearing a handler from this page drops that
-    // command from the shared list whoever added it; an empty list means WebKit's defaults, toggle included. The
-    // frame's handlers stay put, so a tap while a video plays still reaches YouTube's play/pause.
-    for (const ev of ['play', 'playing', 'pause']) au.addEventListener(ev, remoteToggle);
-    setInterval(() => { if (document.querySelector('iframe')) remoteToggle(); }, 1000);
-    addEventListener('blur', () => setTimeout(remoteToggle, 500)); // a tap into the video frame, which is when it starts
-  }
   // come back to the episode you were listening to, paused where you left it
   if (S.settings.playing && S.articles.get(S.settings.playing)?.audio) {
     P.restoring = true; try { playEpisode(S.settings.playing, { autoplay: false }); } finally { P.restoring = false; }
   }
   dlInit();
-}
-
-const MS_ACTIONS = ['play', 'pause', 'stop', 'seekbackward', 'seekforward', 'seekto', 'previoustrack', 'nexttrack', 'skipad'];
-function remoteToggle() {
-  for (const k of MS_ACTIONS) try { navigator.mediaSession.setActionHandler(k, null); } catch {}
 }
 
 function playEpisode(id, { at = null, autoplay = true } = {}) {
@@ -3872,9 +3675,6 @@ function playEpisode(id, { at = null, autoplay = true } = {}) {
     au.playbackRate = au.defaultPlaybackRate = S.settings.speed || 1;
     const f = S.feedMap.get(a.feedId);
     if (NATIVE) au.setMeta({ title: a.title, artist: f?.title || '', art: a.image || f?.image || '' });
-    else if (MS) {
-      try { navigator.mediaSession.metadata = new MediaMetadata({ title: a.title, artist: f?.title || '', album: f?.title || '', artwork: a.image ? [{ src: a.image, sizes: '512x512' }] : [] }); } catch {}
-    }
   } else if (at != null) { if (au.readyState) au.currentTime = at; else P.pending = at; }
   if (autoplay) au.play().catch(e => { if (e.name !== 'AbortError') toast("Couldn't play this episode"); });
   updateMini(); updateEpisodeUI();
@@ -3966,9 +3766,6 @@ function tick() {
   $('#mini-sub').textContent = `${fmtTime(t)}${known ? ' / ' + fmtTime(d) : ''}${f ? ' · ' + f.title : ''}`;
   if (S.selectedId === P.id || pairRole(S.articles.get(S.selectedId)).pod?.id === P.id) updateEpisodeUI();
   npTick();
-  if (known && MS && navigator.mediaSession.setPositionState) {
-    try { navigator.mediaSession.setPositionState({ duration: d, position: Math.min(t, d), playbackRate: au.playbackRate }); } catch {}
-  }
 }
 function updateMini() {
   const a = S.articles.get(P.id);
@@ -3982,7 +3779,6 @@ function updateMini() {
   $('#mini-speed').textContent = (S.settings.speed || 1) + '×';
   $('#mini-speed').setAttribute('aria-label', `Playback speed, ${S.settings.speed || 1} times`);
   $('#mini-open').setAttribute('aria-label', `${a.title}. Open the player`);
-  if (MS) navigator.mediaSession.playbackState = on ? 'playing' : 'paused';
   tick(); npSync();
 }
 function updateEpisodeUI() {
@@ -4237,14 +4033,8 @@ function npInit() {
   }
 }
 
-/* ---------- Family Room TV ----------
-   Play on TV hands the videos to the Home View hub (~/work/home-view, /local/hub/ on Home Assistant). Its link
-   #theater?from=…&v=<video id>:<title>&v=… opens the Family Room TV's controls, starts the videos there one after
-   another (script.feedme_tv_queue in HA, so a locked phone doesn't stop it) and shows how each start is going:
-   play/pause, next, stop and the volume all live there now. What has played the hub notes in this origin's storage
-   (hv-yt-played: [{ id, at }]); when that's shared with this page (same browser), those videos are marked read here. */
-const HUB = '/local/hub/index.html';
-// This video, then the unread videos after it in the list as it's shown.
+/* ---------- video queue ---------- */
+// This video, then the unread videos after it in the list as it's shown (used by ytNextItem & Queue in YouTube).
 function tvQueueFrom(id) {
   const ids = [id];
   const seenVid = new Set();
@@ -4256,26 +4046,6 @@ function tvQueueFrom(id) {
     if (ids.length >= 25) break;
   }
   return ids;
-}
-function playOnTv(ids) {
-  const q = new URLSearchParams({ from: 'Feed Me' });
-  for (const id of ids) { const v = pairRole(S.articles.get(id)).vid; if (v?.video) q.append('v', `${v.video}:${(v.title || '').slice(0, 100)}`); }
-  if (!q.has('v')) return;
-  const url = `${HUB}#theater?${q}`;
-  flush(); savePlace();
-  // A tab of its own (the same one each time, so a second Play on TV lands in the hub already open); where that's
-  // refused, go there in this one.
-  if (!window.open(url, 'home-view')) location.href = url;
-}
-function tvSynced() {
-  let list; try { list = JSON.parse(localStorage.getItem('hv-yt-played') || '[]'); } catch { return; }
-  const since = +localStorage.getItem('feedme.tvseen') || 0, ids = new Set();
-  for (const x of Array.isArray(list) ? list : []) if (x?.at > since) ids.add(x.id);
-  if (!ids.size) return;
-  localStorage.setItem('feedme.tvseen', Math.max(...list.map(x => x?.at || 0)));
-  let changed = false;
-  for (const a of S.articles.values()) if (a.video && !a.read && ids.has(a.video)) { a.read = true; markDirty(a); updateItem(a); changed = true; }
-  if (changed) scheduleNavOnly();
 }
 
 /* ---------- feeds & articles ---------- */
@@ -4316,7 +4086,6 @@ function mergeItems(feed, items) {
 }
 
 async function refreshFeed(feed) {
-  if (feed.home) return refreshHome();
   // YouTube's feed server answers a share of requests with a spurious 404/500; a retry usually works
   const yt = /^https:\/\/www\.youtube\.com\/feeds\//.test(feed.url);
   let r;
@@ -4333,7 +4102,6 @@ async function refreshFeed(feed) {
 }
 
 async function refreshAll(feeds = S.feeds, { quiet = false } = {}) {
-  if (feeds === S.feeds && homeOn()) feeds = [HOME, ...feeds];
   if (!feeds.length) return;
   if (S.refreshing) { S.refreshAgain = true; return; } // e.g. an import during the launch refresh: picked up when it ends
   if (navigator.onLine === false) { if (!quiet) toast("You're offline — showing saved articles"); return; }
@@ -4372,7 +4140,7 @@ function offerOld() {
   if (!localStorage.getItem('feedme.offerOld') || !S.feeds.length) return;
   localStorage.removeItem('feedme.offerOld');
   const today = new Date().setHours(0, 0, 0, 0);
-  const old = [...S.articles.values()].filter(a => !a.read && !a.home && (a.date || 0) < today);
+  const old = [...S.articles.values()].filter(a => !a.read && (a.date || 0) < today);
   if (old.length >= 10) toast(`Mark ${old.length} articles from before today as read?`, 'Mark read', () => markRead(old));
 }
 
@@ -4386,17 +4154,6 @@ function prune() {
   DB.write([], dels);
 }
 
-const substackHandle = input => { try { const u = new URL(/^https?:/i.test(input) ? input : 'https://' + input); return /^(www\.)?substack\.com$/.test(u.hostname) && u.pathname.match(/^\/@([\w.-]+)\/?$/)?.[1]; } catch { return null; } };
-// A Substack profile's own publications and the ones it subscribes to (when the profile shows them)
-async function substackProfile(handle) {
-  const { result: j } = await fetchVia(`https://substack.com/api/v1/user/${encodeURIComponent(handle)}/public_profile`, null, t => JSON.parse(t));
-  const feed = p => p.custom_domain ? `https://${p.custom_domain}/feed` : `https://${p.subdomain}.substack.com/feed`;
-  const out = new Map();
-  const own = [j.primaryPublication, ...(j.publicationUsers || []).map(x => x.publication)].filter(p => p && (p.subdomain || p.custom_domain));
-  for (const p of own) out.set(feed(p), { name: p.name || p.subdomain, url: feed(p), own: true });
-  for (const x of j.subscriptions || []) { const p = x.publication; if (p && (p.subdomain || p.custom_domain) && !out.has(feed(p))) out.set(feed(p), { name: p.name || p.subdomain, url: feed(p), own: false }); }
-  return [...out.values()];
-}
 function looksLikeUrl(raw) {
   const s = (raw || '').trim();
   if (!s || /\s/.test(s)) return false;
@@ -4425,39 +4182,21 @@ async function resolveSpecial(url) {
     if (path.startsWith('/feeds/')) return null;
     const list = u.searchParams.get('list');
     if (path === '/playlist' && list) return yt('playlist_id=' + encodeURIComponent(list));
-    let m = path.match(/^\/channel\/(UC[\w-]{22})/);
+    const m = path.match(/^\/channel\/(UC[\w-]{22})/);
     if (m) return yt('channel_id=' + m[1]);
-    if (IN_APP) {
-      // App-Store-safe resolution: public playlists map directly (skipping auto-generated Mix RD…/WL/LL so videos
-      // inside a Mix resolve to their channel); videos use YouTube's official public oEmbed API + <link rel="alternate">.
-      if (isPublicYtPlaylist(list)) return yt('playlist_id=' + encodeURIComponent(list));
-      const resolved = await pairResolveYtChannel(url).catch(() => null);
-      if (resolved?.feedUrl) return resolved.feedUrl;
-      if (ytId(url) || h === 'youtu.be') throw new Error("Couldn't find the channel for that video. Try pasting the channel's page (youtube.com/@name) instead.");
-      throw new Error("YouTube didn't offer a feed for that page. Try the channel's address (youtube.com/@name).");
-    }
-    // @handles, /c/ and /user/ names, and videos: read the page for the channel id
-    const vid = ytId(url) || (h === 'youtu.be' ? path.slice(1, 12) : '');
-    const page = vid ? 'https://www.youtube.com/watch?v=' + vid : url;
-    const { result } = await fetchVia(page, null, undefined, { page: true });
-    m = result.match(/<link rel="canonical" href="https?:\/\/www\.youtube\.com\/channel\/(UC[\w-]{22})"/)
-      || result.match(/itemprop="channelId" content="(UC[\w-]{22})"/)
-      || result.match(/"externalId":"(UC[\w-]{22})"/)
-      || result.match(/"channelId":"(UC[\w-]{22})"/);
-    if (m) return yt('channel_id=' + m[1]);
-    throw new Error("Couldn't find that YouTube channel");
+    // Public playlists map directly (skipping auto-generated Mix RD…/WL/LL so videos inside a Mix resolve to their
+    // channel); videos use YouTube's official public oEmbed API + <link rel="alternate"> feed autodiscovery.
+    if (isPublicYtPlaylist(list)) return yt('playlist_id=' + encodeURIComponent(list));
+    const resolved = await pairResolveYtChannel(url).catch(() => null);
+    if (resolved?.feedUrl) return resolved.feedUrl;
+    if (ytId(url) || h === 'youtu.be') throw new Error("Couldn't find the channel for that video. Try pasting the channel's page (youtube.com/@name) instead.");
+    throw new Error("YouTube didn't offer a feed for that page. Try the channel's address (youtube.com/@name).");
   }
   if (h === 'substack.com' || h === 'open.substack.com') {
-    let m = path.match(/^\/pub\/([\w-]+)/);
+    const m = path.match(/^\/pub\/([\w-]+)/);
     if (m) return `https://${m[1]}.substack.com/feed`;
-    m = path.match(/^\/@([\w.-]+)/);
-    if (!m) return null;
-    // a profile is read through Substack's unpublished API: the web app only
-    if (IN_APP) throw new Error("Paste the publication's own address (name.substack.com) or one of its posts.");
-    const pubs = await substackProfile(m[1]);
-    const p = pubs.find(x => x.own);
-    if (!p) throw new Error("That Substack profile doesn't have a publication");
-    return p.url;
+    if (/^\/@[\w.-]+/.test(path)) throw new Error("Paste the publication's own address (name.substack.com) or one of its posts.");
+    return null;
   }
   if (h === 'podcasts.apple.com' || h === 'itunes.apple.com') {
     const id = path.match(/\/id(\d+)/)?.[1];
@@ -4533,7 +4272,7 @@ async function discoverAndAdd(input, folder, { pickMultiple = false } = {}) {
 }
 
 function removeFeed(id) {
-  const f = S.feedMap.get(id); if (!f || f.home) return;
+  const f = S.feedMap.get(id); if (!f) return;
   const now = Date.now();
   for (const x of S.feeds) if (x.pair === id) { x.pair = ''; x.pat = x.at = now; }
   PAIR.cache.delete(id);
@@ -4546,7 +4285,7 @@ function removeFeed(id) {
   render();
 }
 function removeFeedWithUndo(id) {
-  const f = S.feedMap.get(id); if (!f || f.home) return;
+  const f = S.feedMap.get(id); if (!f) return;
   const idx = S.feeds.findIndex(x => x.id === id);
   const snapFeed = { ...f };
   const partnerId = f.pair || '';
@@ -4895,12 +4634,11 @@ function renderNav() {
     ${c.hasVideo ? `<button class="nav-item${act('video')}" data-view="video">${ic('play')}<span class="name">Videos</span>${num(c.video)}</button>` : ''}
     ${c.hasAudio ? `<button class="nav-item${act('audio')}" data-view="audio">${ic('headphones')}<span class="name">Podcasts</span>${num(c.audio)}</button>` : ''}
     <div class="nav-head"><span class="nav-label">Subscriptions</span><span class="nav-acts"><button id="btn-manage" class="nav-act" title="Manage feeds" aria-label="Feeds">Manage</button><button id="btn-add" class="nav-act primary" title="Add a feed" aria-label="Add">${ic('plus')}Add</button></span></div>`;
-  if (!S.feeds.length) h += `<p class="hint" style="padding:0 10px">No feeds yet. Tap Add above or drop in an OPML file.</p>`;
+  if (!S.feeds.length) h += `<p class="hint" style="padding:0 10px">No feeds yet. Tap Add above to get started.</p>`;
   const feedRow = (f, top) => {
     const n = c.byFeed.get(f.id) || 0;
     return `<button class="nav-item feed${top ? ' top' : ''}${act('feed', f.id)}" data-view="feed" data-id="${esc(f.id)}" title="${esc(f.title)}${f.error ? ' — ' + esc(f.error) : ''}">${favicon(f)}<span class="name">${esc(f.title)}</span>${f.error ? '<span class="err" title="' + esc(f.error) + '">!</span>' : ''}${num(n)}</button>`;
   };
-  if (homeOn()) h += feedRow(HOME, true);
   for (const [folder, feeds] of groupFeeds()) {
     if (!folder) { h += feeds.map(f => feedRow(f, true)).join(''); continue; }
     const open = !S.settings.collapsed[folder];
@@ -4915,16 +4653,14 @@ function renderNav() {
   let ch = `<button class="chip ftog only-phone${uo ? ' on' : ''}" data-filter="${uo ? 'all' : 'unread'}" aria-pressed="${uo}">${ic(uo ? 'check' : 'dot')}Unread only</button><span class="sep only-phone"></span>`
     + chip('All', 'data-view="all"', c.total, v.type === 'all')
     + chip('Today', 'data-view="today"', c.today, v.type === 'today')
-    + (homeOn() ? chip(favicon(HOME) + 'Home', `data-view="feed" data-id="${HOME.id}"`, c.byFeed.get(HOME.id), v.type === 'feed' && v.id === HOME.id) : '')
     + chip(ic('star') + 'Starred', 'data-view="starred"', c.starred, v.type === 'starred')
     + (c.hasVideo ? chip(ic('play') + 'Videos', 'data-view="video"', c.video, v.type === 'video') : '')
     + (c.hasAudio ? chip(ic('headphones') + 'Podcasts', 'data-view="audio"', c.audio, v.type === 'audio') : '');
   for (const [folder] of groupFeeds()) if (folder) ch += chip(esc(folder) + srText(' folder'), `data-view="folder" data-name="${esc(folder)}"`, c.byFolder.get(folder) || 0, v.type === 'folder' && v.name === folder);
-  if (v.type === 'feed' && v.id !== HOME.id) { const f = S.feedMap.get(v.id); ch += chip(favicon(f) + esc(f?.title || 'Feed'), `data-view="feed" data-id="${esc(v.id)}"`, c.byFeed.get(v.id), true); }
+  if (v.type === 'feed') { const f = S.feedMap.get(v.id); ch += chip(favicon(f) + esc(f?.title || 'Feed'), `data-view="feed" data-id="${esc(v.id)}"`, c.byFeed.get(v.id), true); }
   patchHTML($('#chips'), ch);
   $('#view-title').textContent = viewTitle();
   document.title = c.total ? `(${c.total}) Feed Me` : 'Feed Me';
-  if (navigator.setAppBadge) (c.total ? navigator.setAppBadge(c.total) : navigator.clearAppBadge()).catch(() => {});
   widgetSnapshot();
   $$('.seg[aria-label=Filter] button').forEach(b => { b.classList.toggle('on', b.dataset.filter === S.settings.filter); b.setAttribute('aria-pressed', b.classList.contains('on')); });
   patchHTML($('#folders'), [...new Set(S.feeds.map(f => f.folder).filter(Boolean))].map(f => `<option value="${esc(f)}"></option>`).join(''));
@@ -5002,7 +4738,7 @@ function buildList() {
     else if (!S.feeds.length && AC.busy) msg = `<div class="big">⏳</div><b>Getting your feeds…</b>`;
     else if (!S.feeds.length) msg = `<div class="big">🍽️</div><b>Nothing on the menu yet</b><p>Add a feed to get started.</p><button class="btn primary" data-act="add">${ic('plus')} Add a feed</button>`;
     else if (q) msg = `<div class="big">🔎</div><b>No matches for “${esc(q)}”</b>`;
-    else if (S.view.type === 'starred') msg = `<div class="big">⭐</div><b>No starred articles</b><p>${IN_APP ? 'Swipe an article left, or tap the star, to keep it here.' : 'Press <kbd>s</kbd> or swipe left on anything worth keeping.'}</p>`;
+    else if (S.view.type === 'starred') msg = `<div class="big">⭐</div><b>No starred articles</b><p>Swipe an article left, or tap the star, to keep it here.</p>`;
     else if (S.refreshing) msg = `<div class="big">⏳</div><b>Fetching your feeds…</b>`;
     // nothing to show yet because nothing could be fetched: say why, and that it comes back by itself
     else if (!S.query && !S.feeds.some(f => f.lastFetched) && navigator.onLine === false) msg = `<div class="big">📡</div><b>You're offline</b><p>Your feeds will load as soon as you're back online.</p><button class="btn" data-act="refreshall">${ic('refresh')} Try again</button>`;
@@ -5016,7 +4752,7 @@ function buildList() {
   const shelves = lay === 'cards' && (g === 'feed' || g === 'folder');
   ul.classList.toggle('shelves', shelves);
   S.groups = new Map(groups.map(x => [x.key, x]));
-  const ids = []; let h = ytBar(), shown = 0, total = 0;
+  const ids = []; let h = '', shown = 0, total = 0;
   for (const grp of groups) {
     const collapsed = S.collapsedGroups.has(grp.key);
     if (!shelves && shown >= S.listLimit) { if (!collapsed) total += grp.items.length; continue; }
@@ -5067,8 +4803,7 @@ function renderReader() {
     const c = counts();
     body.innerHTML = `<div class="welcome"><img src="icon.svg" alt="">
       <h2>${S.feeds.length ? (c.total ? `${c.total} unread article${c.total === 1 ? '' : 's'}` : "You're all caught up") : 'Welcome to Feed Me'}</h2>
-      <p>${S.feeds.length ? `from ${S.feeds.length} feed${S.feeds.length === 1 ? '' : 's'}. Pick something to read${IN_APP ? '.' : ', or press <kbd>j</kbd> to start at the top.'}` : 'Add a website or import an OPML file to begin.'}</p>
-      <div class="kbd-hint hide-phone web-only"><kbd>j</kbd>/<kbd>k</kbd> move · <kbd>space</kbd> read on · <kbd>s</kbd> star · <kbd>o</kbd> open · <kbd>?</kbd> all shortcuts</div></div>`;
+      <p>${S.feeds.length ? `from ${S.feeds.length} feed${S.feeds.length === 1 ? '' : 's'}. Pick something to read.` : 'Add a website or import an OPML file to begin.'}</p></div>`;
     doctorSync(true);
     return;
   }
@@ -5088,8 +4823,7 @@ function renderReader() {
   const heroNeeded = !vid && !a.audio && !pPod && a.image && !content.includes(a.image.split('?')[0].split('/').pop());
   const audArt = offlinePaired ? pPod : (!vid && a.audio && (!directVid || !!NATIVE) ? a : null);
   const aud = !!audArt;
-  const hm = a.home;
-  const thin = !hm && !vid && !aud && !showFull && a.link && (a.words || 0) < 150;
+  const thin = !vid && !aud && !showFull && a.link && (a.words || 0) < 150;
   // YouTube refuses to embed in a page with no web address (the app's bundled page: error 153): there it plays in our
   // player page (YT_WRAP), or else the picture opens the video in a browser sheet
   const ytStart = vidArt && !vidArt.done && (vidArt.pos || 0) >= 5 ? Math.floor(vidArt.pos) : 0;
@@ -5113,8 +4847,8 @@ function renderReader() {
   const artLink = safeUrl(a.link), kickerLink = safeUrl(f?.siteUrl) || artLink;
   const durVal = (audArt?.dur || pPod?.dur || vidArt?.dur || 0);
   body.innerHTML = `<article class="post">
-    ${hm || !kickerLink ? `<span class="kicker">${favicon(f)} ${esc(f?.title || '')}</span>` : `<a class="kicker" href="${esc(kickerLink)}" target="_blank" rel="noopener noreferrer">${favicon(f)} ${esc(f?.title || '')}</a>`}
-    <h1 tabindex="-1">${hm || !artLink ? esc(a.title) : `<a href="${esc(artLink)}" target="_blank" rel="noopener noreferrer">${esc(a.title)}</a>`}</h1>
+    ${!kickerLink ? `<span class="kicker">${favicon(f)} ${esc(f?.title || '')}</span>` : `<a class="kicker" href="${esc(kickerLink)}" target="_blank" rel="noopener noreferrer">${favicon(f)} ${esc(f?.title || '')}</a>`}
+    <h1 tabindex="-1">${!artLink ? esc(a.title) : `<a href="${esc(artLink)}" target="_blank" rel="noopener noreferrer">${esc(a.title)}</a>`}</h1>
     <div class="byline">${a.author ? `<span>${esc(a.author)}</span>` : ''}<span title="${esc(fullDate(a.date))}">${esc(shortDate(a.date))}</span>${durVal ? `<span>${fmtDur(durVal)}</span>` : words && !vid ? `<span>${mins} min read</span>` : ''}</div>
     ${offlinePaired ? `<div class="notice">${ic('headphones')}<span>Offline — playing the paired podcast audio.</span></div>` : ''}
     ${player}${vid ? videoBar(vidArt, pPod) : ''}${aud ? `<div class="episode" data-aid="${esc(audArt.id)}">${audArt.image ? `<img class="ep-art" src="${esc(audArt.image)}" alt="" referrerpolicy="no-referrer">` : ''}<div class="ep-ctl">${epBtns}<span class="ep-time"></span><div class="ep-bar"><i></i></div></div></div>` : ''}${heroNeeded ? `<figure class="hero"><img src="${esc(a.image)}" alt="" referrerpolicy="no-referrer"></figure>` : ''}
@@ -5122,7 +4856,7 @@ function renderReader() {
     ${showFull ? `<div class="notice">${ic('doc')}<span>Showing text extracted from the original page.</span><button class="btn" data-act="full">Show feed version</button></div>` : ''}
     <div class="content">${content || `<p>${esc(notesArt.text || a.text)}</p>`}</div>
     <div class="post-foot">
-      ${hm ? `<div class="homeacts">${(hm.actions || []).map((x, i) => `<button class="btn${i ? '' : ' primary'}" data-act="haction" data-i="${i}">${esc(x.label)}</button>`).join('')}${artLink ? `<button class="btn" data-act="hopen">${ic('external')} Open ${esc(hm.srcName || 'app')}</button>` : ''}</div>` : `<div class="row2">${vid ? `<button type="button" class="btn" data-act="ytopen">${ic('external')} Watch on YouTube</button>` : artLink ? `<a class="btn" href="${esc(artLink)}" target="_blank" rel="noopener noreferrer">${ic('external')} ${a.audio ? 'Episode page on' : 'Read on'} ${esc(host(artLink) || 'site')}</a>` : ''}</div>`}
+      <div class="row2">${vid ? `<button type="button" class="btn" data-act="ytopen">${ic('external')} Watch on YouTube</button>` : artLink ? `<a class="btn" href="${esc(artLink)}" target="_blank" rel="noopener noreferrer">${ic('external')} ${a.audio ? 'Episode page on' : 'Read on'} ${esc(host(artLink) || 'site')}</a>` : ''}</div>
       ${nx ? `<button class="next" data-act="next" data-id="${esc(nx.id)}"><small>Up next</small><b>${esc(nx.title)}</b><span>${esc(S.feedMap.get(nx.feedId)?.title || '')} · ${ago(nx.date)}</span></button>` : `<p class="hint">That's the end of this list. ✨</p>`}
     </div>
   </article>`;
@@ -5159,7 +4893,6 @@ function wireToolbar(bar) {
 function videoBar(a, pod = null) {
   const nx = ytNextItem(S.selectedId);
   const qn = tvQueueFrom(S.selectedId).length;
-  const tv = !IN_APP && location.pathname.startsWith('/local/');
   const hasApp = nativeHas('openApp');
   const t = a.pos || 0, d = a.dur || pod?.dur || 0, cont = t >= 5 && !a.done;
   const playLabel = a.done ? 'Play again' : cont ? 'Resume' : 'Play';
@@ -5200,7 +4933,6 @@ function videoBar(a, pod = null) {
       <button type="button" class="btn" data-act="ytopen" aria-label="${cont ? `Continue in YouTube at ${fmtTime(t)}` : 'Open in YouTube'}">${ic('external')}${cont ? `Continue in YouTube · ${fmtTime(t)}` : 'Open in YouTube'}</button>
       ${hasApp && qn > 1 ? `<button type="button" class="btn" data-act="ytqueue" aria-label="Queue ${qn} in YouTube, unread videos">${ic('list')}Queue ${qn} in YouTube</button>` : ''}
       ${pairFeedBtn}
-      ${tv ? `<button type="button" class="btn" data-act="tv">${ic('tv')}Play on TV</button>${qn > 1 ? `<span class="hint">then ${qn - 1} more unread video${qn - 1 === 1 ? '' : 's'}</span>` : ''}` : ''}
     </div>
   </div>`;
 }
@@ -5211,7 +4943,7 @@ function updateReaderBar() {
   rb.setAttribute('aria-label', a.read ? 'Mark as unread' : 'Mark as read');
   sb.innerHTML = ic('star', a.starred ? 'fill' : ''); sb.classList.toggle('on', a.starred); sb.title = a.starred ? 'Unstar (s)' : 'Star (s)';
   sb.setAttribute('aria-pressed', !!a.starred);
-  fb.classList.toggle('on', fullShown(a)); fb.disabled = !a.link || !!a.home; fb.setAttribute('aria-pressed', fullShown(a));
+  fb.classList.toggle('on', fullShown(a)); fb.disabled = !a.link; fb.setAttribute('aria-pressed', fullShown(a));
   $('#btn-prev').disabled = !nextIn(-1); $('#btn-next').disabled = !nextIn(1);
 }
 
@@ -5303,12 +5035,11 @@ function markRead(items) {
   toast(`Marked ${items.length} as read`, 'Undo', () => { items.forEach(a => { a.read = false; markDirty(a); syncPairedState(a, { read: false }); }); renderNav(); renderList(); updateReaderBar(); });
 }
 const markAllRead = () => markRead(visibleArticles());
-function openOriginal(a = S.articles.get(S.selectedId)) { if (a?.home) homeOpen(a.link); else if (pairRole(a).vid) ytOpenApp(a); else if (safeUrl(a?.link)) window.open(safeUrl(a.link), '_blank', 'noopener'); }
+function openOriginal(a = S.articles.get(S.selectedId)) { if (pairRole(a).vid) ytOpenApp(a); else if (safeUrl(a?.link)) window.open(safeUrl(a.link), '_blank', 'noopener'); }
 async function share(a = S.articles.get(S.selectedId)) {
   if (!a?.link) return;
   // in the app: the system share sheet, shown by the app (the same one as everywhere else on the iPhone)
   if (nativeHas('share') && /^https?:/i.test(a.link)) return window.native.call('share', { url: a.link, title: a.title || '' }).catch(() => {});
-  if (navigator.share && !IN_APP) { try { await navigator.share({ title: a.title, url: a.link }); } catch {} return; }
   try { await navigator.clipboard.writeText(a.link); toast('Link copied'); } catch { toast(a.link); }
 }
 
@@ -5325,7 +5056,7 @@ async function loadFull(a) {
   return ex;
 }
 async function toggleFull(a = S.articles.get(S.selectedId)) {
-  if (!a?.link || a.home) return;
+  if (!a?.link) return;
   if (a.full) { a.showFull = !fullShown(a); renderReader(); updateReaderBar(); return; }
   const fb = $('#btn-full'); fb.classList.add('spin');
   $$('[data-act=full]').forEach(b => { b.disabled = true; b.textContent = 'Loading…'; });
@@ -5664,27 +5395,7 @@ async function runAddSearch(rawQuery) {
     })().catch(() => {}));
   }
 
-  // 4. Web-only YouTube channel search
-  if (!IN_APP) {
-    tasks.push(ytSearch(cleanQ).then(list => {
-      if (gen !== ADD.gen) return;
-      for (const c of list.slice(0, 6)) {
-        addItem({
-          feedUrl: ytFeedUrl(c.id),
-          title: c.name,
-          subtitle: [c.handle, c.subs].filter(Boolean).join(' · ') || 'youtube.com',
-          art: c.img,
-          siteUrl: 'https://www.youtube.com/channel/' + c.id,
-          kind: 'youtube',
-          defaultFolder: 'Videos',
-          extra: '',
-        });
-      }
-      renderAddResults();
-    }).catch(() => {}));
-  }
-
-  // 5. Wikidata public API (P2397 YouTube channels + P856 public websites -> direct feed autodiscovery)
+  // 4. Wikidata public API (P2397 YouTube channels + P856 public websites -> direct feed autodiscovery)
   tasks.push((async () => {
     const { ytIds, sites } = await addSearchWikidata(cleanQ);
     if (gen !== ADD.gen) return;
@@ -5778,160 +5489,10 @@ function openAdd(prefill = '', { folder = '', search = false } = {}) {
   }
 }
 
-/* ---------- YouTube channel discovery ---------- */
-// Reads YouTube's public pages through the feed proxy (no account or API key). Shorts never come into it.
+/* ---------- YouTube feed helpers ---------- */
 const ytChan = f => /^https:\/\/www\.youtube\.com\/feeds\/videos\.xml\?channel_id=(UC[\w-]{22})$/.exec(f?.url || '')?.[1];
 const ytFeedUrl = id => 'https://www.youtube.com/feeds/videos.xml?channel_id=' + id;
-function ytData(html) {
-  const m = html.match(/var ytInitialData = ({.*?});<\/script>/s) || html.match(/ytInitialData"\]\s*=\s*({.*?});<\/script>/s);
-  if (!m) throw new Error("YouTube's page didn't include any results");
-  return JSON.parse(m[1]);
-}
-function ytWalk(root, key) {
-  const out = [], stack = [root];
-  while (stack.length) {
-    const o = stack.pop();
-    // children are pushed in reverse so matches come out in page order (search ranking matters)
-    if (Array.isArray(o)) { for (let i = o.length - 1; i >= 0; i--) if (o[i] && typeof o[i] === 'object') stack.push(o[i]); }
-    else if (o && typeof o === 'object') {
-      if (key in o) out.push(o[key]);
-      const ks = Object.keys(o);
-      for (let i = ks.length - 1; i >= 0; i--) { const v = o[ks[i]]; if (v && typeof v === 'object') stack.push(v); }
-    }
-  }
-  return out;
-}
-const ytText = x => !x ? '' : x.simpleText ?? x.content ?? (x.runs || []).map(r => r.text).join('');
-const ytImg = u => safeUrl(!u ? '' : u.startsWith('//') ? 'https:' + u : u);
-async function ytSearch(q) {
-  const { result } = await fetchVia(`https://www.youtube.com/results?search_query=${encodeURIComponent(q)}&sp=EgIQAg%3D%3D`, null, ytData, { page: true });
-  const seen = new Set();
-  return ytWalk(result, 'channelRenderer').map(r => {
-    const t = [ytText(r.subscriberCountText), ytText(r.videoCountText)];
-    return { id: r.channelId, name: ytText(r.title), handle: t.find(x => x.startsWith('@')) || '', subs: t.find(x => /subscriber/i.test(x)) || '', desc: ytText(r.descriptionSnippet), img: ytImg(r.thumbnail?.thumbnails?.at(-1)?.url) };
-  }).filter(c => /^UC[\w-]{22}$/.test(c.id) && !seen.has(c.id) && seen.add(c.id));
-}
-// channels of the videos YouTube recommends next to one video (Shorts shelves use a different renderer and are skipped)
-async function ytRelated(videoId) {
-  const { result } = await fetchVia('https://www.youtube.com/watch?v=' + videoId, null, ytData, { page: true });
-  const out = [];
-  for (const l of ytWalk(result, 'lockupViewModel')) {
-    const av = ytWalk(l, 'decoratedAvatarViewModel')[0];
-    const be = av && ytWalk(av, 'browseEndpoint')[0];
-    if (!/^UC[\w-]{22}$/.test(be?.browseId || '')) continue;
-    // first metadata row is the channel name (later rows are views and dates); the avatar label is the fallback
-    const name = ytText(ytWalk(l, 'metadataRows')[0]?.[0]?.metadataParts?.[0]?.text) || (av.a11yLabel || '').replace(/^Go to channel /i, '');
-    out.push({ id: be.browseId, name, handle: be.canonicalBaseUrl?.startsWith('/@') ? be.canonicalBaseUrl.slice(1) : '', img: ytImg(ytWalk(av, 'sources')[0]?.[0]?.url) });
-  }
-  return out;
-}
-const ytFollowed = () => new Set(S.feeds.map(ytChan).filter(Boolean));
-// Channels that keep turning up beside your channels' videos, ranked by how many of your channels lead to them
-async function ytSimilar(seeds, perSeed, onProgress) {
-  const followed = ytFollowed(), hidden = new Set(S.settings.ytHidden || []);
-  const jobs = [];
-  for (const f of seeds) {
-    const vids = [...S.articles.values()].filter(a => a.feedId === f.id && a.video).sort((a, b) => b.date - a.date).slice(0, perSeed);
-    vids.forEach(v => jobs.push({ f, v: v.video }));
-  }
-  if (!jobs.length) throw new Error('No videos to go on yet. Refresh your YouTube channels first.');
-  const score = new Map(), total = jobs.length; let done = 0;
-  const worker = async () => {
-    while (jobs.length) {
-      const { f, v } = jobs.shift();
-      try {
-        for (const c of await ytRelated(v)) {
-          if (followed.has(c.id) || hidden.has(c.id)) continue;
-          const e = score.get(c.id) || { ...c, from: new Set(), hits: 0 };
-          e.from.add(f.title); e.hits++; score.set(c.id, e);
-        }
-      } catch {}
-      onProgress?.(++done, total);
-    }
-  };
-  onProgress?.(0, total);
-  await Promise.all(Array.from({ length: 3 }, worker));
-  return [...score.values()].sort((a, b) => b.from.size - a.from.size || b.hits - a.hits).slice(0, 30)
-    .map(e => ({ ...e, from: [...e.from], why: `Because you follow ${[...e.from].slice(0, 2).join(', ')}${e.from.size > 2 ? ` and ${e.from.size - 2} more` : ''}` }));
-}
-function ytFollow(c) {
-  const url = ytFeedUrl(c.id);
-  if (S.feeds.some(f => f.url === url)) return;
-  const feed = { id: hash(url), url, title: c.name || 'YouTube channel', siteUrl: 'https://www.youtube.com/channel/' + c.id, folder: 'YouTube', error: '' };
-  S.feeds.push(feed); saveFeeds(); renderNav();
-  refreshAll([feed], { quiet: true }).then(() => renderNav());
-}
-function ytUnfollow(id) { const f = S.feeds.find(x => ytChan(x) === id); if (f) removeFeed(f.id); }
-
-const YT = { list: new Map(), run: 0 };
-function ytBar() {
-  const v = S.view, f = v.type === 'feed' && S.feedMap.get(v.id);
-  const yt = v.type === 'video' || (v.type === 'folder' && v.name === 'YouTube') || ytChan(f);
-  // not in the app: finding channels reads YouTube's own pages, which App Review counts as using YouTube's content without permission (5.2.2)
-  if (!yt || S.query || IN_APP) return '';
-  return `<li class="ytbar"><button class="btn" data-act="ytfind">${ic('search')}Find channels</button>`
-    + (ytChan(f) ? `<button class="btn" data-act="ytlike">${ic('play')}More like this</button>` : `<button class="btn" data-act="ytsuggest">${ic('star')}Suggested for you</button>`) + '</li>';
-}
-function openYT({ mode = 'search', feed = null, q = '' } = {}) {
-  $('#dlg-add').open && $('#dlg-add').close();
-  const d = $('#dlg-yt');
-  if (!d.open) d.showModal();
-  $('#yt-q').value = q;
-  const chans = S.feeds.filter(ytChan);
-  $('#yt-modes').innerHTML = chans.length ? `<button class="chip${mode === 'suggest' ? ' on' : ''}" data-ytmode="suggest">${ic('star')}Suggested for you</button>` : '';
-  if (mode === 'suggest') ytShowSimilar(null);
-  else if (mode === 'like' && feed) ytShowSimilar(feed);
-  else { $('#yt-title').textContent = 'Find YouTube channels'; ytRender([], ''); if (!isPhone()) $('#yt-q').focus(); }
-}
-async function ytShowSimilar(feed, { fresh = false } = {}) {
-  const run = ++YT.run;
-  $('#yt-title').textContent = feed ? `Channels like ${feed.title}` : 'Suggested for you';
-  const followed = ytFollowed(), hidden = new Set(S.settings.ytHidden || []);
-  const key = feed ? feed.id : 'all';
-  let cache = {}; try { cache = JSON.parse(localStorage.getItem('feedme.ytsimilar') || '{}'); } catch {}
-  const hit = cache[key];
-  if (!fresh && hit && Date.now() - hit.at < 3 * 864e5) {
-    return ytRender(hit.items.filter(c => !hidden.has(c.id) && !followed.has(c.id)), `Based on ${hit.n} of your channels · <button class="linkbtn" data-ytfresh>Look again</button>`);
-  }
-  let seeds = feed ? [feed] : S.feeds.filter(ytChan);
-  if (!seeds.length) return ytRender([], 'Follow a few YouTube channels first, then suggestions show up here.');
-  if (!feed) {
-    // the channels you actually watch count most; cap the work at 12 channels × 1 video
-    const read = new Map();
-    for (const a of S.articles.values()) if (a.video && a.read) read.set(a.feedId, (read.get(a.feedId) || 0) + 1);
-    seeds = seeds.map(f => ({ f, r: (read.get(f.id) || 0) + Math.random() })).sort((a, b) => b.r - a.r).slice(0, 12).map(x => x.f);
-  }
-  ytRender([], 'Looking at what YouTube recommends next to your channels’ videos…');
-  try {
-    const items = await ytSimilar(seeds, feed ? 4 : 1, (d, t) => { if (run === YT.run) $('#yt-status').textContent = `Checking ${t} video${t === 1 ? '' : 's'}… ${d} done`; });
-    if (run !== YT.run) return;
-    cache[key] = { at: Date.now(), n: seeds.length, items: items.map(({ id, name, handle, img, why }) => ({ id, name, handle, img, why })) };
-    try { localStorage.setItem('feedme.ytsimilar', JSON.stringify(cache)); } catch {}
-    ytRender(cache[key].items, items.length ? `Based on ${seeds.length} of your channels` : 'Nothing new turned up. Try again after a refresh, or search by topic.');
-  } catch (e) { if (run === YT.run) ytRender([], esc(e.message)); }
-}
-async function ytDoSearch(q) {
-  const run = ++YT.run;
-  $('#yt-title').textContent = 'Find YouTube channels';
-  $$('#yt-modes .chip').forEach(c => c.classList.remove('on'));
-  ytRender([], 'Searching…');
-  try {
-    const items = await ytSearch(q);
-    if (run === YT.run) ytRender(items, items.length ? '' : `No channels found for “${esc(q)}”`);
-  } catch (e) { if (run === YT.run) ytRender([], esc(e.message)); }
-}
-function ytRender(items, status) {
-  YT.list = new Map(items.map(c => [c.id, c]));
-  $('#yt-status').innerHTML = status;
-  const followed = ytFollowed();
-  $('#yt-results').innerHTML = items.map(c => {
-    const on = followed.has(c.id), meta = [c.handle, c.subs].filter(Boolean).join(' · ');
-    return `<li class="ytc" data-id="${esc(c.id)}">${c.img ? `<img src="${esc(c.img)}" alt="" loading="lazy">` : '<img alt="">'}
-      <div class="t"><a href="https://www.youtube.com/channel/${esc(c.id)}" target="_blank" rel="noopener">${esc(c.name)}</a>${meta ? `<small>${esc(meta)}</small>` : ''}${c.why ? `<p>${esc(c.why)}</p>` : c.desc ? `<p>${esc(c.desc)}</p>` : ''}</div>
-      <button class="btn${on ? ' done' : ' primary'}" data-ytfollow>${on ? ic('check') + 'Following' : 'Follow'}</button>
-      ${c.why ? `<button class="iconbtn" data-ythide title="Not interested" aria-label="Not interested">${ic('x')}</button>` : ''}</li>`;
-  }).join('');
-}
+const ytBar = () => ''; // kept for Tour.swift appcheck
 
 function clearPick() {
   const p = $('#add-pick');
@@ -5947,7 +5508,7 @@ function pickUrlHint(url) {
     return u.pathname && u.pathname !== '/' ? h + u.pathname : h;
   } catch { return host(url); }
 }
-function showPick(pubs, { defaultFolder = 'Substack' } = {}) {
+function showPick(pubs, { defaultFolder = '' } = {}) {
   const subbed = new Set(S.feeds.map(f => f.url));
   $('#add-pick').innerHTML = `<div class="flabel">Pick what to follow</div><div class="pick">` + pubs.map(p => {
     const has = subbed.has(p.url) || alreadySubscribed(p.url);
@@ -6108,7 +5669,7 @@ function folderMenu(name, from, pt) {
   $('#fm-rename').focus();
 }
 function feedMenu(feedId, from, pt) {
-  const f = S.feedMap.get(feedId); if (!f || f.home) return;
+  const f = S.feedMap.get(feedId); if (!f) return;
   const d = $('#dlg-fmenu');
   if (d.open) d.close();
   fmName = ''; fmFeedId = feedId; fmFrom = from;
@@ -6127,7 +5688,7 @@ function feedMenu(feedId, from, pt) {
 }
 let mvFeedId = '';
 function openMoveFeed(feedId) {
-  const f = S.feedMap.get(feedId); if (!f || f.home) return;
+  const f = S.feedMap.get(feedId); if (!f) return;
   mvFeedId = feedId;
   $('#mv-title').textContent = `Move “${f.title}”`;
   const cur = f.folder || '';
@@ -6139,7 +5700,7 @@ function openMoveFeed(feedId) {
   if (!touchy()) $('#mv-input').focus();
 }
 function applyMoveFeed(feedId, folder) {
-  const f = S.feedMap.get(feedId); if (!f || f.home) return;
+  const f = S.feedMap.get(feedId); if (!f) return;
   const prev = f.folder || '', next = cleanName(folder);
   $('#dlg-move').close();
   if (prev === next) return;
@@ -6180,10 +5741,7 @@ function askConfirm({ title = 'Confirm', body = '', confirmLabel = 'Confirm', ca
 let pressed = 0; // when a long-press opened the menu: the finger lifting isn't also a tap
 function folderPress(root) {
   let timer = null, sx = 0, sy = 0;
-  const hit = e => {
-    const b = e.target.closest?.('.nav-item.folder, .nav-item.feed, .chip[data-view=folder]');
-    return b && b.dataset.id === HOME.id ? null : b;
-  };
+  const hit = e => e.target.closest?.('.nav-item.folder, .nav-item.feed, .chip[data-view=folder]') || null;
   const openFor = (b, pt) => b.matches('.nav-item.feed') ? feedMenu(b.dataset.id, b, pt) : folderMenu(b.dataset.name, b, pt);
   const cancel = () => { clearTimeout(timer); timer = null; };
   root.addEventListener('pointerdown', e => {
@@ -6270,14 +5828,13 @@ function syncSettingsUI() {
   $$('dialog input[type=range][data-set=fontSize]').forEach(r => r.setAttribute('aria-valuetext', s.fontSize + ' points'));
   if ($('#aa-fs-dec')) $('#aa-fs-dec').disabled = s.fontSize <= 15;
   if ($('#aa-fs-inc')) $('#aa-fs-inc').disabled = s.fontSize >= 25;
-  $('#s-version').textContent = 'Version ' + $('meta[name=feedme-version]').content + (window.native ? ' · iPhone app' : matchMedia('(display-mode: standalone)').matches ? ' · installed app' : ' · browser');
+  $('#s-version').textContent = 'Version ' + $('meta[name=feedme-version]').content + (window.native ? ' · iPhone app' : '');
   if (IN_APP && $('#s-about').hidden) {
     // the app: an About section instead of the version line, and Home Assistant (optional) further down, not first
     $('#s-about').hidden = false; $('#s-version').hidden = true;
     $('#s-about-ver').textContent = $('meta[name=feedme-version]').content;
     $('#s-about').before($('#s-account'));
   }
-  $('#s-proxies').value = s.proxies.join('\n');
   if ($('#s-doctor-row')) $('#s-doctor-row').hidden = !nativeHas('doctor');
 }
 function setSetting(k, v) {
@@ -6357,9 +5914,6 @@ function bind() {
     if (act === 'welcome') return welcomeOpen(AC.welcome);
     if (act === 'signin') return haLogin();
     if (act === 'local') return welcomeStarter();
-    if (act === 'ytfind') return openYT();
-    if (act === 'ytsuggest') return openYT({ mode: 'suggest' });
-    if (act === 'ytlike') return openYT({ mode: 'like', feed: S.feedMap.get(S.view.id) });
     if (act === 'retry') {
       const f = S.feedMap.get(S.view.id); if (!f) return;
       e.target.closest('button').disabled = true;
@@ -6434,7 +5988,6 @@ function bind() {
     if (b.dataset.act === 'linkep') openEpLinkDialog(b.dataset.aid);
     if (b.dataset.act === 'ytopen') { e.preventDefault(); ytOpenApp(); }
     if (b.dataset.act === 'ytqueue') ytOpenApp(S.articles.get(S.selectedId), { queue: true });
-    if (b.dataset.act === 'tv') playOnTv(tvQueueFrom(S.selectedId));
     if (b.dataset.act === 'seek') {
       const cur = S.articles.get(S.selectedId);
       const { vid, pod } = pairRole(cur);
@@ -6442,8 +5995,6 @@ function bind() {
       else if (cur?.mediaVideo && !NATIVE) { const v = $('#rbody .player video'); if (v) { v.currentTime = +b.dataset.t; v.play().catch(() => {}); } }
       else playEpisode((pod || cur)?.id, { at: +b.dataset.t });
     }
-    if (b.dataset.act === 'hopen') openOriginal();
-    if (b.dataset.act === 'haction') homeAction(S.articles.get(S.selectedId), +b.dataset.i);
   });
   const rs = $('#rscroll');
   rs.addEventListener('scroll', () => {
@@ -6555,14 +6106,6 @@ function bind() {
         await runAddSearch(raw);
         return;
       }
-      const handle = !IN_APP && substackHandle(raw); // the app: not Substack's unpublished API
-      if (handle) {
-        btn.textContent = 'Reading profile…';
-        const pubs = await substackProfile(handle);
-        if (submitGen !== ADD.gen || !$('#dlg-add').open) return;
-        if (pubs.length > 1) { showPick(pubs); return; }
-        if (!pubs.length) throw new Error("That profile doesn't show any publications or subscriptions");
-      }
       btn.textContent = 'Finding feed…';
       const interactive = !intentAdds[0]?.go;
       const res = await discoverAndAdd(raw, $('#add-folder').value, { pickMultiple: interactive });
@@ -6603,23 +6146,6 @@ function bind() {
     if (fb && !fb.disabled) followAddCard(fb.dataset.afollow);
   });
   $('#dlg-add').addEventListener('close', () => { ADD.gen++; });
-  $('#add-yt').onclick = () => { const q = $('#add-url').value.trim(); openYT(q && !/[./]/.test(q) ? { q } : {}); if (q && !/[./]/.test(q)) ytDoSearch(q); };
-  $('#yt-form').addEventListener('submit', e => { e.preventDefault(); const q = $('#yt-q').value.trim(); if (q) { $('#yt-q').blur(); ytDoSearch(q); } });
-  $('#yt-modes').addEventListener('click', e => { if (e.target.closest('[data-ytmode]')) { $('#yt-q').value = ''; e.target.closest('.chip').classList.add('on'); ytShowSimilar(null); } });
-  $('#dlg-yt').addEventListener('click', e => {
-    if (e.target.closest('[data-ytfresh]')) { const t = $('#yt-title').textContent; return ytShowSimilar(t.startsWith('Channels like') ? S.feeds.find(f => t === 'Channels like ' + f.title) : null, { fresh: true }); }
-    const li = e.target.closest('.ytc'); if (!li) return;
-    const c = YT.list.get(li.dataset.id); if (!c) return;
-    const fb = e.target.closest('[data-ytfollow]');
-    if (fb) {
-      if (ytFollowed().has(c.id)) { ytUnfollow(c.id); fb.className = 'btn primary'; fb.textContent = 'Follow'; }
-      else { ytFollow(c); fb.className = 'btn done'; fb.innerHTML = ic('check') + 'Following'; toast(`Following ${c.name}`); }
-    }
-    if (e.target.closest('[data-ythide]')) {
-      S.settings.ytHidden = [...new Set([...(S.settings.ytHidden || []), c.id])].slice(-500); saveSettings();
-      li.remove();
-    }
-  });
   $('#add-url').addEventListener('input', () => {
     if (!$('#add-pick').hidden) clearPick();
     const q = $('#add-url').value.trim();
@@ -6803,7 +6329,6 @@ function bind() {
     const k = el.dataset.set;
     setSetting(k, el.type === 'checkbox' ? el.checked : el.type === 'range' || el.tagName === 'SELECT' ? +el.value : el.value);
   }));
-  $('#s-proxies').addEventListener('change', e => { S.settings.proxies = e.target.value.split('\n').map(s => s.trim()).filter(Boolean); S.settings.customProxies = true; S.feeds.forEach(f => delete f.via); saveSettings(); saveFeeds(); toast('Proxies saved'); });
   $('#s-clear').onclick = async () => {
     if (!await askConfirm({
       title: 'Clear cached articles?',
@@ -6842,24 +6367,8 @@ function bind() {
     d.addEventListener('pointercancel', () => { downOut = false; });
   });
 
-  // OPML file input / drag-drop / launch from OS
+  // OPML / YouTube CSV file input
   $('#file-opml').addEventListener('change', async e => { const f = e.target.files[0]; if (f) handleOpmlText(await f.text()); });
-  let dragDepth = 0;
-  addEventListener('dragenter', e => { if (e.dataTransfer?.types.includes('Files')) { dragDepth++; document.body.classList.add('dragging'); } });
-  addEventListener('dragleave', () => { if (--dragDepth <= 0) { dragDepth = 0; document.body.classList.remove('dragging'); } });
-  addEventListener('dragover', e => e.preventDefault());
-  addEventListener('drop', async e => {
-    e.preventDefault(); dragDepth = 0; document.body.classList.remove('dragging');
-    const f = e.dataTransfer?.files?.[0]; if (f) handleOpmlText(await f.text());
-  });
-  if ('launchQueue' in window) launchQueue.setConsumer(async p => { for (const h of p.files || []) handleOpmlText(await (await h.getFile()).text()); });
-
-  // paste a URL anywhere → add feed
-  addEventListener('paste', e => {
-    if (typing() || $('dialog[open]')) return;
-    const t = e.clipboardData?.getData('text')?.trim();
-    if (t && /^https?:\/\/\S+$/.test(t)) openAdd(t);
-  });
 
   addEventListener('online', () => {
     renderList();
@@ -6977,181 +6486,50 @@ function bindTouch() {
 }
 
 function onKey(e) {
-  if ($('dialog[open]')) return;
-  if (NP.open) {
-    if (e.metaKey || e.ctrlKey || e.altKey) return;
-    const keys = { Escape: () => npHide(), ' ': () => togglePlay(P.id), p: () => togglePlay(P.id), ArrowLeft: () => skip(-15), ArrowRight: () => skip(30), a: adSkip, z: adUndo, n: playNextEpisode };
-    if (keys[e.key]) { e.preventDefault(); keys[e.key](); }
-    return;
-  }
-  if (e.key === 'Escape') {
-    if (typing()) { document.activeElement.blur(); return; }
-    if (document.body.classList.contains('drawer-open')) return closeDrawer();
-    if (document.body.classList.contains('reading')) return goBack();
-    return;
-  }
-  if (typing() || e.metaKey || e.ctrlKey || e.altKey) return;
-  const rs = $('#rscroll');
-  const k = e.key;
-  const go = fn => { e.preventDefault(); fn(); };
-  switch (k) {
-    case 'j': case 'ArrowRight': return go(() => move(1));
-    case 'k': case 'ArrowLeft': return go(() => move(-1));
-    case 'n': return go(() => move(1, true));
-    case ' ': return go(() => {
-      if (!S.selectedId) return move(1);
-      const atEnd = e.shiftKey ? rs.scrollTop <= 0 : rs.scrollTop + rs.clientHeight >= rs.scrollHeight - 4;
-      if (atEnd) move(e.shiftKey ? -1 : 1);
-      else rs.scrollBy({ top: (e.shiftKey ? -1 : 1) * rs.clientHeight * 0.85, behavior: smooth() });
-    });
-    case 'o': case 'Enter': case 'v': return go(() => openOriginal());
-    case 'm': return go(() => toggleRead());
-    case 's': case 'f': return go(() => toggleStar());
-    case 't': return go(() => toggleFull());
-    case 'p': return go(() => { const cur = S.articles.get(S.selectedId), { vid } = pairRole(cur); if (vid && !playing() && $('#rbody .post > .player iframe[data-ytw], #rbody .post > .player iframe[data-ytd]')) ytToggle(); else togglePlay(cur?.audio ? S.selectedId : P.id); });
-    case 'r': return go(() => refreshAll());
-    case 'u': return go(() => setFilter(S.settings.filter === 'unread' ? 'all' : 'unread'));
-    case 'g': return go(() => {
-      const order = ['day', 'feed', 'folder', 'none'], next = order[(order.indexOf(S.settings.groupBy) + 1) % order.length];
-      setSetting('groupBy', next); toast('Grouped by ' + (next === 'none' ? 'nothing' : next));
-    });
-    case 'A': return go(markAllRead);
-    case 'a': return go(() => openAdd());
-    case '/': return go(() => $('#search').focus());
-    case '?': return IN_APP ? undefined : go(() => $('#dlg-help').showModal());
-    case '1': return go(() => setView({ type: 'all' }));
-    case '2': return go(() => setView({ type: 'today' }));
-    case '3': return go(() => setView({ type: 'starred' }));
-    case '[': case ']': return go(() => {
-      const c = counts().byFeed;
-      const ids = S.feeds.map(f => f.id);
-      const cur = S.view.type === 'feed' ? ids.indexOf(S.view.id) : -1;
-      const d = k === ']' ? 1 : -1;
-      for (let i = 1; i <= ids.length; i++) {
-        const id = ids[(cur + d * i + ids.length * 2) % ids.length];
-        if (c.get(id)) return setView({ type: 'feed', id });
-      }
-      toast('No unread feeds');
-    });
-  }
+  if ($('dialog[open]') || e.key !== 'Escape') return;
+  if (NP.open) return npHide();
+  if (typing()) { document.activeElement.blur(); return; }
+  if (document.body.classList.contains('drawer-open')) return closeDrawer();
+  if (document.body.classList.contains('reading')) return goBack();
 }
 
 /* ---------- your account (Home Assistant) ---------- */
-// Served from Home Assistant (/local/feed-me/), Feed Me signs in as the person using it and keeps their subscriptions
-// and starred articles in their HA profile (frontend user data, key feed_me), so those follow them to every device
-// and each person's stay their own. Read state, settings, feed routes and the article cache stay on the device.
-// Sign-in, in order: Home View's Apps tile (#hv-signin=…: the hub hands over its own session on tap, so there's
-// nothing to type), Feed Me's own earlier sign-in (feedme.ha), a session already in this storage (the hub's hv-auth,
-// HA's hassTokens), else HA's sign-in page.
+// Optional sync with the user's own Home Assistant server: keeps subscriptions and starred articles in their HA
+// profile (frontend user data, key feed_me). Read state, settings and the article cache stay on this device.
 // Merging: every feed and star carries the time it last changed, removed feeds and unstars leave a dated tombstone,
-// and the newest change wins, so two phones never undo each other. Each write reads the profile first.
+// and the newest change wins, so two devices never undo each other. Each write reads the profile first.
 const AC = { auth: null, user: null, starter: null, sig: null, applying: false, busy: null, again: false, last: 0, err: '', welcome: null };
 const SYNC_KEY = 'feed_me';
-// Where Home Assistant is: the page's own origin when HA serves it; in the iOS app (bundled page) the address the
-// app reports as native.ha, or none (no HA features). Every HA request goes through haBase().
 const haBase = () => window.native?.ha || location.origin;
-const haHosted = () => location.pathname.startsWith('/local/') || !!window.native?.ha;
-const haClientId = () => location.origin + '/';
+const haHosted = () => !!window.native?.ha;
+const homeOn = () => false; // kept for AuthSelfTest.swift
 const lsGet = (k, d) => { try { return JSON.parse(localStorage.getItem(k) || 'null') ?? d; } catch { return d; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
 const authErr = msg => Object.assign(new Error(msg), { auth: true });
 // In the iOS app (caps 'auth') the app holds the session: it signs in with a system sheet, keeps the refresh token in
 // the Keychain and hands this page a current access token for the sync WebSocket (strictly subscriptions and stars).
-// The hub hand-over and HA's stored tokens stay web-only.
 // "Don't sync on this phone" is feedme.local ("Use on this device only").
 const NAUTH = window.native?.caps?.includes('auth') ? window.native : null;
 const nCall = (m, a) => NAUTH.call(m, a).catch(e => { const t = String(e?.message || e); throw t.startsWith('AUTH: ') ? authErr(t.slice(6)) : new Error(t); });
 const noSync = () => !!NAUTH && !!localStorage.getItem('feedme.local');
 
-function haSave(d) { AC.auth = d; if (!NAUTH) d ? lsSet('feedme.ha', d) : localStorage.removeItem('feedme.ha'); if (!d) homeUser = null; buildFeedMap(); }
-function haLoad() {
-  if (!haHosted() || NAUTH) return; // the app: haNativeLoad
-  const m = location.hash.match(/[#&]hv-signin=([^&]+)/);
-  if (m) {
-    const rest = location.hash.replace(m[0], '').replace(/^&/, '#');
-    history.replaceState(history.state, '', location.pathname + location.search + (rest.length > 1 ? rest : ''));
-    try {
-      const t = JSON.parse(atob(decodeURIComponent(m[1])));
-      if (t?.access_token) { localStorage.removeItem('feedme.signedout'); return haSave({ access_token: t.access_token, refresh_token: t.refresh_token || null, expires: t.expires || 0, llat: !!t.llat, clientId: t.clientId || haClientId(), from: 'hub' }); }
-    } catch {}
-  }
-  AC.auth = lsGet('feedme.ha', null);
-  if (AC.auth?.access_token || localStorage.getItem('feedme.signedout')) return;
-  for (const k of ['hv-auth', 'hassTokens']) {
-    const t = lsGet(k, null);
-    try {
-      if ((t?.refresh_token || t?.llat) && t.access_token && (!t.hassUrl || new URL(t.hassUrl).origin === location.origin))
-        return haSave({ access_token: t.access_token, refresh_token: t.refresh_token || null, llat: !!t.llat, expires: t.expires || 0, clientId: t.clientId || haClientId(), from: k });
-    } catch {}
-  }
-  AC.auth = null;
-}
-function b64url(bytes) {
-  let s = ''; for (const b of bytes) s += String.fromCharCode(b);
-  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-}
+function haSave(d) { AC.auth = d; buildFeedMap(); }
+async function haLoad() { if (NAUTH) return haNativeLoad(); }
 async function haLogin() {
-  if (NAUTH) { flush(); savePlace(); localStorage.removeItem('feedme.signedout'); return haNativeSignIn(); }
-  try { sessionStorage.setItem('feedme.resume', JSON.stringify({ sel: S.selectedId, reading: document.body.classList.contains('reading'), rs: $('#rscroll').scrollTop })); } catch {}
+  if (!NAUTH) return;
   flush(); savePlace(); localStorage.removeItem('feedme.signedout');
-  const state = b64url(crypto.getRandomValues(new Uint8Array(24)));
-  let verifier = '', pkce = '';
-  if (crypto.subtle) {
-    verifier = b64url(crypto.getRandomValues(new Uint8Array(48)));
-    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
-    pkce = `&code_challenge=${encodeURIComponent(b64url(new Uint8Array(digest)))}&code_challenge_method=S256`;
-  }
-  try { sessionStorage.setItem('feedme.oauth', JSON.stringify({ state, verifier })); } catch {}
-  location.href = `/auth/authorize?response_type=code&client_id=${encodeURIComponent(haClientId())}`
-    + `&redirect_uri=${encodeURIComponent(location.origin + location.pathname + '?auth_callback=1')}&state=${encodeURIComponent(state)}${pkce}`;
-}
-async function haTokenRequest(body) {
-  const r = await fetch(haBase() + '/auth/token', { method: 'POST', body: new URLSearchParams(body) });
-  if (r.status === 400 || r.status === 403) {
-    const j = await r.json().catch(() => ({}));
-    throw Object.assign(authErr('Your Home Assistant sign-in expired'), { status: r.status, desc: j.error_description || '' });
-  }
-  if (!r.ok) throw new Error(`Home Assistant answered ${r.status}`);
-  const t = await r.json();
-  return { access_token: t.access_token, refresh_token: t.refresh_token ?? body.refresh_token, expires: Date.now() + t.expires_in * 1000 };
-}
-// Back from HA's sign-in page with ?auth_callback=1&code=…
-async function haCallback() {
-  if (NAUTH) return haNativeLoad();
-  const q = new URLSearchParams(location.search);
-  if (!q.has('auth_callback') || !haHosted()) return;
-  history.replaceState(history.state, '', location.pathname);
-  let saved = null;
-  try { saved = JSON.parse(sessionStorage.getItem('feedme.oauth') || 'null'); sessionStorage.removeItem('feedme.oauth'); } catch {}
-  if (!saved?.state || q.get('state') !== saved.state) return toast("Sign-in didn't come back from Home Assistant");
-  if (!q.get('code')) return toast('Sign-in was cancelled');
-  const req = { grant_type: 'authorization_code', code: q.get('code'), client_id: haClientId(), ...(saved.verifier ? { code_verifier: saved.verifier } : {}) };
-  try {
-    let tok;
-    try { tok = await haTokenRequest(req); }
-    catch (e) {
-      if (req.code_verifier && e.status === 400 && /no code challenge/i.test(e.desc || '')) {
-        delete req.code_verifier; tok = await haTokenRequest(req);
-      } else throw e;
-    }
-    haSave({ ...tok, clientId: haClientId(), from: 'feedme' });
-  } catch (e) { toast(e.message); }
+  return haNativeSignIn();
 }
 async function haToken(force) {
-  const d = AC.auth; if (!d) throw authErr('Not signed in');
-  // Signed out while a token request was out: its answer must not sign this page back in. (Not an auth error: nothing
-  // to tell the person, they signed out.)
+  if (!AC.auth || !NAUTH) throw authErr('Not signed in');
+  // Signed out while a token request was out: its answer must not sign this page back in.
   const gone = () => { if (!AC.auth) throw new Error('Signed out'); };
-  if (NAUTH) { const t = await nCall('auth.token', { force: !!force }); gone(); AC.auth = { ...AC.auth, access_token: t.access_token, expires: t.expires }; return t.access_token; }
-  if (d.llat) return d.access_token;
-  if (force || Date.now() > (d.expires || 0) - 60e3) {
-    if (!d.refresh_token) throw authErr('Your Home Assistant sign-in expired');
-    const t = await haTokenRequest({ grant_type: 'refresh_token', refresh_token: d.refresh_token, client_id: d.clientId || haClientId() });
-    gone(); if (AC.auth.refresh_token === d.refresh_token) haSave({ ...AC.auth, ...t }); // else someone signed in meanwhile
-  }
-  return AC.auth.access_token;
+  const t = await nCall('auth.token', { force: !!force });
+  gone();
+  AC.auth = { ...AC.auth, access_token: t.access_token, expires: t.expires };
+  return t.access_token;
 }
-// The app: the session it already holds, else the web app's own earlier sign-in (feedme.ha, copied over with the rest
+// The app: the session it already holds, else an earlier sign-in (feedme.ha, copied over with the rest
 // of this storage), handed to the app once and removed from here. Refreshes keep using the client_id it was issued to.
 async function haNativeLoad() {
   const old = lsGet('feedme.ha', null);
@@ -7159,15 +6537,11 @@ async function haNativeLoad() {
     let st = await nCall('auth.state');
     if (st.signedIn) localStorage.removeItem('feedme.ha'); // the app's own sign-in wins
     if (!st.signedIn && old?.refresh_token) {
-      // An entry without clientId was issued to the page's own origin, which the migrated data came from (the web
-      // app's haClientId() fallback); hassUrl, when present, says the same.
       let clientId = old.clientId; try { clientId ||= new URL(old.hassUrl || 'https://homeassistant.local').origin + '/'; } catch {}
       let ha = haBase(); try { ha = old.hassUrl || new URL(clientId).origin; } catch {}
       const r = await nCall('auth.adopt', { refresh_token: old.refresh_token, access_token: old.access_token || '', expires: old.expires || 0,
         clientId, ha, revoke: old.from === 'feedme' }).catch(() => ({}));
       if (r.adopted) {
-        // Kept until it's safely in the Keychain. A web "Use on this device only" from before that sign-in isn't the
-        // app's "Don't sync on this phone": the account was syncing.
         localStorage.removeItem('feedme.ha'); localStorage.removeItem('feedme.local');
       }
       if (r.reload) return new Promise(() => {}); // the app reloads this page with Home Assistant's address
@@ -7215,141 +6589,8 @@ async function haCall(msg) {
       const r = await c.send(msg);
       wsIdle = setTimeout(() => c.close(), 20e3);
       return r;
-    } catch (e) { if (e.auth && i === 0 && !AC.auth?.llat) continue; throw e; }
+    } catch (e) { if (e.auth && i === 0) continue; throw e; }
   }
-}
-
-// --- Home: the household's event stream, a built-in feed for everyone signed in ---
-// Apps publish events onto a Local To-do list in HA (todo.home_feed; format and publisher library in ~/work/home-feed):
-// one item per event, the event as JSON in an HTML comment in its description. Items added by hand in HA (or with
-// Assist: "add … to Home Feed") show too, as notes from Home Assistant. Read state stays on the device, like any feed.
-const HOME_ENTITY = 'todo.home_feed', HOME_MARK = '<!--home-feed ', HOME_END = ' -->';
-const HOME = { id: 'home', url: 'ha:' + HOME_ENTITY, title: 'Home', folder: '', siteUrl: '', home: true, error: '' };
-// Home feed is HA-hosted web only; the iPhone app uses Home Assistant strictly for sync.
-const homeOn = () => !NAUTH && haHosted() && !!AC.auth;
-let homeUser = null, homePruned = 0, homeCreated = 0;
-function homeDecode(it) {
-  const d = it.description || '', i = d.indexOf(HOME_MARK);
-  if (i < 0) return it.status === 'completed' ? null : { src: 'ha', srcName: 'Home Assistant', key: 'item:' + it.uid, kind: 'activity', title: it.summary || '', body: d, hand: true };
-  try {
-    const ev = JSON.parse(d.slice(i + HOME_MARK.length, d.lastIndexOf(HOME_END)));
-    return ev?.v === 1 && ev.src && ev.key && ev.title ? { ...ev, done: it.status === 'completed' } : null;
-  } catch { return null; }
-}
-function homeVisible(ev, now, user) {
-  if (ev.done || (ev.from && ev.from > now) || (ev.until && ev.until <= now)) return false;
-  if (!Array.isArray(ev.to) || !ev.to.length) return true;
-  const me = [user?.id, user?.name].filter(Boolean).map(x => String(x).toLowerCase());
-  return ev.to.some(x => me.includes(String(x).toLowerCase()));
-}
-// Plain text: "- " lines become a list, other lines paragraphs.
-function homeHtml(body) {
-  let h = '', ul = false;
-  for (const line of String(body || '').split('\n')) {
-    const li = /^\s*[-•]\s+(.*)$/.exec(line);
-    if (li && !ul) { h += '<ul>'; ul = true; } else if (!li && ul) { h += '</ul>'; ul = false; }
-    if (li) h += `<li>${esc(li[1])}</li>`; else if (line.trim()) h += `<p>${esc(line)}</p>`;
-  }
-  return h + (ul ? '</ul>' : '');
-}
-// An admin's Feed Me makes the list the first time (a Local To-do named "Home Feed" → todo.home_feed).
-async function homeCreate() {
-  if (Date.now() - homeCreated < 6e4) return; homeCreated = Date.now();
-  const token = await haToken();
-  const api = (path, body) => fetch(haBase() + path, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
-    .then(r => { if (!r.ok) throw new Error(`Home Assistant answered ${r.status}`); return r.json(); });
-  const flow = await api('/api/config/config_entries/flow', { handler: 'local_todo' });
-  const done = await api(`/api/config/config_entries/flow/${flow.flow_id}`, { todo_list_name: 'Home Feed' });
-  if (done.type !== 'create_entry') throw new Error("Home Assistant didn't create the Home Feed list");
-}
-async function refreshHome() {
-  homeUser ||= await haCall({ type: 'auth/current_user' });
-  let r;
-  try { r = await haCall({ type: 'todo/item/list', entity_id: HOME_ENTITY }); }
-  catch (e) {
-    if (!/not found/i.test(e.message)) throw e;
-    if (!homeUser.is_admin) throw new Error("Not set up yet: it starts when an admin opens Feed Me");
-    await homeCreate();
-    await new Promise(ok => setTimeout(ok, 2500));
-    r = await haCall({ type: 'todo/item/list', entity_id: HOME_ENTITY });
-  }
-  const now = Date.now(), me = homeUser, seen = new Set(), items = r?.items || [];
-  let added = 0;
-  for (const it of items) {
-    const ev = homeDecode(it);
-    if (!ev || !homeVisible(ev, now, me)) continue;
-    const id = 'home:' + hash(ev.src + '|' + ev.key);
-    if (seen.has(id)) continue;
-    seen.add(id);
-    const mine = !!(ev.by && me?.name && ev.by.toLowerCase() === me.name.toLowerCase());
-    let a = S.articles.get(id);
-    if (!a) {
-      // Your own doings arrive read: the feed is for what the rest of the house did.
-      // A nudge is dated when it turns up here (its day starts at midnight); activity when it happened.
-      a = { id, feedId: HOME.id, read: mine, starred: false, added: now, raw: '', video: '', audio: '', dur: 0, date: ev.kind === 'nudge' || ev.hand ? now : Math.min(now, ev.t || now) };
-      S.articles.set(id, a); if (!mine) added++;
-    }
-    const sig = JSON.stringify(ev);
-    if (a.hsig !== sig) {
-      const c = sanitize(homeHtml(ev.body), location.href);
-      Object.assign(a, {
-        hsig: sig, title: (ev.icon ? ev.icon + ' ' : '') + ev.title, link: ev.link ? safeUrl(ev.link, location.href) : '',
-        author: ev.srcName + (ev.by ? ' · ' + ev.by : ''), html: c.html, words: 0,
-        text: String(ev.body || '').split('\n').map(l => l.replace(/^\s*[-•]\s+/, '').trim()).filter(Boolean).join('; ').slice(0, 400),
-        image: ev.image ? safeUrl(ev.image, location.href) : '', home: { src: ev.src, srcName: ev.srcName, kind: ev.kind, actions: ev.actions || [] },
-      });
-      if (!ev.hand && ev.kind !== 'nudge') a.date = Math.min(now, ev.t || a.date);
-      markDirty(a);
-      if (S.selectedId === id) renderReader();
-    }
-    a.lastSeen = now;
-  }
-  // Resolved, expired or taken back: gone from the feed (unless starred, or open right now).
-  const dels = [];
-  for (const a of S.articles.values()) if (a.feedId === HOME.id && !seen.has(a.id) && !a.starred && a.id !== S.selectedId) dels.push(a.id);
-  dels.forEach(id => S.articles.delete(id)); DB.write([], dels);
-  HOME.error = ''; HOME.lastFetched = now;
-  // Tidy the list: anything past its time (an hour's grace) or ticked off in HA. Any device may; at most hourly.
-  if (now - homePruned > 36e5) {
-    homePruned = now;
-    const old = items.filter(it => { const ev = homeDecode(it); return ev && !ev.hand && (ev.done || (ev.until && ev.until < now - 36e5)); }).map(it => it.uid);
-    if (old.length) haCall({ type: 'call_service', domain: 'todo', service: 'remove_item', service_data: { item: old }, target: { entity_id: HOME_ENTITY } }).catch(() => {});
-  }
-  return added;
-}
-// Between full refreshes: Home every minute while Feed Me is on screen, and when it comes back.
-let homeBusy = false;
-async function homeTick() {
-  if (!homeOn() || document.hidden || homeBusy || S.refreshing) return;
-  homeBusy = true;
-  try { await refreshHome(); } catch (e) { HOME.error = e.message; }
-  finally { homeBusy = false; renderNav(); renderList({ bg: true }); }
-}
-// Links into the other apps on this HA carry this sign-in (the hub's hand-over, #hv-signin=…): iOS opens them in a
-// browser view that doesn't share Feed Me's storage. Only on the link that's opened, never stored.
-function homeOpen(url) {
-  if (!url) return;
-  let u; try { u = new URL(url, location.href); } catch { return; }
-  if (u.protocol !== 'http:' && u.protocol !== 'https:') return;
-  const d = AC.auth;
-  if (!NAUTH && u.origin === new URL(haBase()).origin && u.pathname.startsWith('/local/') && d?.access_token) {
-    const t = { access_token: d.access_token, refresh_token: d.refresh_token || null, expires: d.expires || 0, llat: !!d.llat, clientId: d.clientId || haClientId() };
-    u.hash = (u.hash.length > 1 ? u.hash + '&' : '#') + 'hv-signin=' + encodeURIComponent(btoa(JSON.stringify(t)));
-  }
-  flush(); savePlace();
-  const w = window.open(u.href, '_blank');
-  if (w) w.opener = null; else location.href = u.href;
-}
-async function homeAction(a, i) {
-  const x = a?.home?.actions?.[i]; if (!x) return;
-  if (!a.read) { a.read = true; markDirty(a); updateItem(a); scheduleNavOnly(); updateReaderBar(); }
-  if (x.url) return homeOpen(x.url);
-  const c = x.call; if (!c?.domain || !c.service) return;
-  if (x.confirm && !await askConfirm({ title: x.label || 'Confirm action', body: x.confirm, confirmLabel: x.label || 'Continue' })) return;
-  try {
-    await haCall({ type: 'call_service', domain: c.domain, service: c.service, service_data: c.data || {}, ...(c.target ? { target: c.target } : {}) });
-    toast(`${x.label}: done`); setTimeout(homeTick, 1500);
-  } catch (e) { toast(e.message); }
 }
 
 // --- what follows the person ---
@@ -7453,26 +6694,19 @@ function applySync(v) {
   lsSet('feedme.stars', v.stars);
   return added;
 }
-// The built-in household list (DEFAULT_OPML), for new Home Assistant accounts until an admin offers their own.
-const SEED = () => $$('outline[xmlUrl]', new DOMParser().parseFromString(DEFAULT_OPML, 'application/xml')).map(o => {
-  const p = o.parentElement;
-  return { title: o.getAttribute('title') || o.getAttribute('text') || '', url: o.getAttribute('xmlUrl'), siteUrl: o.getAttribute('htmlUrl') || '', folder: p.localName === 'outline' ? p.getAttribute('title') || p.getAttribute('text') || '' : '' };
-});
 // The subscriptions a device had before accounts (or that someone set up by hand) count as theirs.
 function customized() {
   if (!S.feeds.length) return false;
   if ([...S.articles.values()].some(a => a.starred)) return true;
   // feeds only ticked from the first-launch topics aren't a choice worth keeping over an account's own
   const topics = new Set(TOPICS().map(f => f.url));
-  if (S.feeds.every(f => topics.has(f.url))) return false;
-  const seed = new Set(SEED().map(f => f.url));
-  return S.feeds.length !== seed.size || S.feeds.some(f => !seed.has(f.url));
+  return !S.feeds.every(f => topics.has(f.url));
 }
 function forgetLocal() {
   AC.applying = true; S.feeds = []; saveFeeds(); AC.applying = false;
   PAIR.cache.clear(); PAIR.cands.clear(); PAIR.run++;
   S.articles.clear(); DB.clear(); S.selectedId = null; S.view = { type: 'all' };
-  ['feedme.gone', 'feedme.stars', 'feedme.place', 'feedme.podmarks', 'feedme.ytsimilar', 'feedme.tvseen'].forEach(k => localStorage.removeItem(k));
+  ['feedme.gone', 'feedme.stars', 'feedme.place', 'feedme.podmarks'].forEach(k => localStorage.removeItem(k));
   podMarks = null;
 }
 async function loadStarter() {
@@ -7540,10 +6774,9 @@ function syncSoon(ms = 2000) {
 // only the topics marked "on" start ticked.
 const TOPICS = () => JSON.parse($('#starter-feeds').textContent).flatMap(t => t.feeds.filter(f => !f.extra).map(f => ({ ...f, folder: t.topic, on: !!t.on })));
 
-// A new Home Assistant account (or "Use on this device only") picks from the household's starter list an admin set;
-// without one, the web app on HA offers the built-in household list and the app offers the first-launch topics (the
-// app never shows the built-in household list).
-const welcomeStarter = () => AC.starter?.starter ? welcomeOpen(AC.starter.starter) : IN_APP ? welcomeOpen(TOPICS(), { topics: true }) : welcomeOpen(SEED());
+// A new Home Assistant account (or "Use on this device only") picks from the household's starter list an admin set,
+// or from the first-launch topics.
+const welcomeStarter = () => AC.starter?.starter ? welcomeOpen(AC.starter.starter) : welcomeOpen(TOPICS(), { topics: true });
 
 // --- first start on an empty profile: pick from the starter feeds, all ticked (or, with topics, the topics marked on) ---
 function welcomeOpen(list, { topics = !!list.topics } = {}) {
@@ -7596,18 +6829,13 @@ function welcomeDone() {
 
 function renderAccount() {
   const el = $('#s-account'); if (!el) return;
-  if (NAUTH) { renderAppAccount(el); return labelControls(el); }
-  if (!haHosted()) { el.innerHTML = ''; return; }
-  const u = AC.user;
-  el.innerHTML = `<div class="sect">Account</div><div class="sgroup">` + (AC.auth
-    ? `<div class="setrow"><span>${u ? `Signed in as <b>${esc(u.name)}</b>` : 'Signed in'}<br><span class="hint">${AC.err ? `Couldn't sync: ${esc(AC.err)}` : AC.last ? `Synced ${AC.last > Date.now() - 60e3 ? 'just now' : ago(AC.last) + ' ago'}` : 'Syncing…'}</span></span><button class="btn" data-acct="signout">Sign out</button></div>`
-      + (u?.is_admin ? `<div class="setrow"><span>Starter feeds for new accounts<br><span class="hint">${AC.starter ? `${AC.starter.starter.length} feeds from ${esc(AC.starter.by || 'an admin')}` : 'Not set (using built-in list)'}</span></span><button class="btn" data-acct="starter">Use my ${S.feeds.length}</button></div>` : '')
-    : `<div class="setrow"><span>Not signed in<br><span class="hint">Sign in with Home Assistant to sync feeds and stars across devices.</span></span><button class="btn primary" data-acct="signin">Sign in</button></div>`) + `</div>`;
-  $('#s-local').textContent = AC.auth ? 'Subscriptions and starred articles are kept in your Home Assistant profile; everything else stays on this device.' : 'Everything is stored on this device only.';
+  if (!NAUTH) { el.innerHTML = ''; return; }
+  renderAppAccount(el);
+  labelControls(el);
 }
 // The app: Home Assistant is optional (address, sign-in, or keep this phone to itself); without it nothing asks for it.
 function renderAppAccount(el) {
-  const ha = window.native.ha || (haHosted() ? location.origin : ''), u = AC.user, off = noSync();
+  const ha = window.native.ha || '', u = AC.user, off = noSync();
   const sect = `<div class="sect">Home Assistant</div>`;
   if (!ha) {
     el.innerHTML = sect + `<div class="sgroup"><div class="setrow"><span>Not connected<br><span class="hint">Optional — sync feeds and stars through your own Home Assistant server.</span></span></div>
@@ -7643,9 +6871,8 @@ async function accountAction(act) {
   }
   if (act === 'signout') {
     if (!await askConfirm({ title: 'Sign out of Feed Me?', body: 'Your feeds stay on this device, and stay in your Home Assistant profile.', confirmLabel: 'Sign out', danger: true })) return;
-    const d = AC.auth; haSave(null); AC.user = null; AC.last = 0; localStorage.setItem('feedme.signedout', '1');
+    haSave(null); AC.user = null; AC.last = 0; localStorage.setItem('feedme.signedout', '1');
     if (NAUTH) nCall('auth.signOut').catch(() => {});
-    else if (d?.from === 'feedme' && d.refresh_token) fetch(haBase() + '/auth/revoke', { method: 'POST', body: new URLSearchParams({ token: d.refresh_token }) }).catch(() => {});
     return renderAccount();
   }
   if (act === 'starter') {
@@ -7716,7 +6943,7 @@ function sendSnapshot() {
   const folders = [...new Set(S.feeds.map(f => (f.folder || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
   const feedUrls = [...new Set(S.feeds.map(f => f.url).filter(Boolean))];
   const snap = { unread: c.total, starred: c.starred, rate: S.settings.speed || 1,
-    headlines: arts.filter(a => !a.read && !a.home).slice(0, 6).map(a => ({ id: a.id, title: a.title || '', source: S.feedMap.get(a.feedId)?.title || '', date: a.date || 0 })),
+    headlines: arts.filter(a => !a.read).slice(0, 6).map(a => ({ id: a.id, title: a.title || '', source: S.feedMap.get(a.feedId)?.title || '', date: a.date || 0 })),
     latest: episode(ep1), next: episode(ep2), folders, feedUrls };
   const j = JSON.stringify(snap);
   if (j === snapLast) return;
@@ -7735,14 +6962,14 @@ function intentsInit() {
 /* ---------- boot ---------- */
 async function init() {
   loadSettings(); applyTheme();
-  haLoad(); await haCallback();
+  await haLoad();
   await DB.open();
   const shorts = [];
-  for (const a of await DB.all()) { delete a.showFull; if (a.full && /\{"status":"ok","feed"/.test(a.full)) { delete a.full; delete a.fullWords; } if (isShort(a)) shorts.push(a.id); else S.articles.set(a.id, a); }
+  for (const a of await DB.all()) { delete a.showFull; if (isShort(a)) shorts.push(a.id); else S.articles.set(a.id, a); }
   if (shorts.length) DB.write([], shorts); // stored before Shorts were filtered out
   try { S.feeds = JSON.parse(localStorage.getItem('feedme.feeds') || 'null'); } catch { S.feeds = null; }
   if (window.native?.caps?.includes('auth') && localStorage.getItem('feedme.feeds') === null) localStorage.setItem('feedme.offerOld', '1'); // a new install
-  // On Home Assistant a new device waits for the person's account (or their pick from the household list); anywhere
+  // On Home Assistant a new device waits for the person's account (or their pick from the starter list); anywhere
   // else the first-launch topics show until this device has picked (or chosen to start empty) once: feedme.picked,
   // not just an empty list, since one gets saved without a choice (connecting Home Assistant, then disconnecting).
   // A device that already has feeds has chosen.
@@ -7753,54 +6980,16 @@ async function init() {
   if (S.view.type === 'feed' && !S.feedMap.has(S.view.id)) S.view = { type: 'all' };
   if (S.view.type === 'folder' && !S.feeds.some(f => f.folder === S.view.name)) S.view = { type: 'all' };
   bind(); playerInit();
-  if (!IN_APP && location.pathname.startsWith('/local/')) {
-    tvSynced();
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) tvSynced(); });
-    addEventListener('storage', e => { if (e.key === 'hv-yt-played') tvSynced(); });
-  }
   const place = loadPlace();
-  let resume; try { resume = JSON.parse(sessionStorage.getItem('feedme.resume') || 'null'); sessionStorage.removeItem('feedme.resume'); } catch {}
-  if (resume?.sel && S.articles.has(resume.sel)) { S.selectedId = resume.sel; S.sticky.add(resume.sel); }
   render();
   if (place) { if (!restoreAnchor(place.anchors || [])) $('#list').scrollTop = place.top || 0; }
-  if (resume && S.selectedId) {
-    $('#rscroll').scrollTop = resume.rs || 0;
-    if (resume.reading && isPhone()) { document.body.classList.add('reading'); if (!history.state?.reader) history.pushState({ reader: 1 }, ''); doctorSync(true); }
-  }
   if (firstPick) welcomeOpen(TOPICS(), { topics: true });
   S.ready = true;
-  if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
-    // a new version took over (deploy): reload so this page isn't left running old code — but only while
-    // the app is out of sight, and coming back to the same spot (list position, open article, scroll)
-    const hadSW = !!navigator.serviceWorker.controller;
-    const reload = () => {
-      // not while listening, nor soon after a pause: the reload would drop the lock screen / AirPods controls
-      if (S.reloading || playing() || Date.now() - P.lastPlayed < 30 * 60e3) return;
-      S.reloading = true; flush(); savePlace();
-      try { sessionStorage.setItem('feedme.resume', JSON.stringify({ sel: S.selectedId, reading: document.body.classList.contains('reading'), rs: $('#rscroll').scrollTop })); } catch {}
-      location.reload();
-    };
-    navigator.serviceWorker.addEventListener('controllerchange', () => {
-      if (!hadSW) return;
-      if (document.hidden) reload();
-      else document.addEventListener('visibilitychange', () => document.hidden && reload());
-    });
-    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(() => {});
-  }
   S.lastRefresh = Math.max(0, ...S.feeds.map(f => f.lastFetched || 0));
   scheduleAuto();
-  if (!NAUTH && haHosted()) {
-    setInterval(homeTick, 60e3);
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) homeTick(); });
-  }
   // refresh on every launch unless we just did; failed or never-fetched feeds always get another try
   if (S.feeds.some(f => !f.lastFetched || f.error) || Date.now() - S.lastRefresh > 60e3) refreshAll(S.feeds, { quiet: true });
-  else if (homeOn()) homeTick();
   if (AC.auth) { sync(); renderList(); }
-  else if (haHosted() && S.feeds.length && Date.now() - (+localStorage.getItem('feedme.nudged') || 0) > 3 * 864e5 && !localStorage.getItem('feedme.signedout') && !noSync()) {
-    localStorage.setItem('feedme.nudged', Date.now());
-    toast('Sign in to keep your feeds with your Home Assistant account', 'Sign in', haLogin);
-  }
   // changes made just before leaving go out now; coming back picks up what other devices changed
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) { if (syncTimer) { clearTimeout(syncTimer); syncTimer = null; sync(); } }

@@ -1,17 +1,15 @@
 # Feed Me for iPhone
 
-A native shell around the Feed Me web app. The page ships inside the app: at build time the "Bundle web page"
-build phase (`scripts/bundle-web.sh`) copies `../index.html` (still the single source), the manifest and icons into
+A native iOS app around the bundled Feed Me interface. At build time the "Bundle web page"
+build phase (`scripts/bundle-web.sh`) copies `../index.html` and `../icon.svg` into
 `FeedMe.app/web/` and stamps the version meta with the app's version and build; `FeedMe/AppScheme.swift` serves them
-as `feedme-app://app/index.html`. The app starts with no Home Assistant at all, and **`../deploy-ha.sh` no longer
-changes the app's screens**: it updates the web app only. A new page reaches the app with a new app build.
-Native code adds what a web page can't do on iOS: podcast audio that AirPods and the lock screen can always
-pause **and resume** (iOS freezes a web page a few seconds after its audio stops), Siri and Shortcuts, `feedme://`
+as `feedme-app://app/index.html`. The app starts with no Home Assistant at all, and UI changes reach the app with a new build.
+Native code provides what a web page can't do on iOS: podcast audio that AirPods and the lock screen can always
+pause **and resume** (iOS freezes a web page a few seconds after its audio stops), direct HTTPS fetching, offline downloads, Siri and Shortcuts, `feedme://`
 links, Home Screen and Lock Screen widgets, and "Add to Feed Me" in the share sheet (below).
 
 The page and the app talk through `window.native` (injected by `FeedMe/bridge.js`). In `index.html`,
-`NativeAudio` stands in for the `<audio>` element when `window.native.caps` includes `audio`; everywhere
-else (Safari, the Home Screen web app, desktop) `NATIVE` is null and nothing changes.
+`NativeAudio` drives the native `AVPlayer` when `window.native.caps` includes `audio`.
 
 | File | What it does |
 | --- | --- |
@@ -293,9 +291,9 @@ ios/scripts/testflight.sh --export-only   # archive and export an .ipa locally, 
 - The simulator needs no provisioning, so the self-tests build with the extensions on (`FEEDME_EXTENSIONS=YES` on the
   command line) and check they're registered; a device build with them on needs the paid team.
 - A Debug build can load another copy of the page instead of the bundled one: launch with
-  `-FeedMeURL http://<mac>.local:8080/index.html` (`python3 serve.py` serves one; plain http is allowed only for
-  local-network names). The self-test uses this for its audio run. Release builds always load the bundled page and
-  ignore the argument.
+  `-FeedMeURL http://localhost:8080/index.html` (`python3 ios/scripts/range_serve.py . 8080` serves one on localhost;
+  plain http is allowed only for local-network names). The self-test uses this for its audio run. Release builds always
+  load the bundled page and ignore the argument.
 - Debug builds are inspectable from Safari → Develop → *iPhone* → Feed Me.
 
 ## Home Assistant sign-in

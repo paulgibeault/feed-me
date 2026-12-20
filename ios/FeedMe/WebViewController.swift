@@ -442,7 +442,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
     private func staysInApp(_ url: URL) -> Bool {
         if AppScheme.isApp(home) { return AppScheme.isApp(url) || url.scheme == "about" }
         guard url.scheme == home.scheme, url.host == home.host, url.port == home.port else { return url.scheme == "about" }
-        var dir = home.deletingLastPathComponent().path // a development copy: its folder ("/" for serve.py)
+        var dir = home.deletingLastPathComponent().path // a development copy: its folder ("/" for range_serve.py)
         if !dir.hasSuffix("/") { dir += "/" }
         return url.path.hasPrefix(dir)
     }

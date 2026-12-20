@@ -5,7 +5,7 @@ import Foundation
 /// for over https. Feeds still name plenty of `http://` addresses, and nearly every one of those sites serves the same
 /// thing over https, so each native network path upgrades the address first instead of failing.
 /// Local-network names (unqualified, `*.local`, IP literals) are left alone: `NSAllowsLocalNetworking` lets them load
-/// over plain http, which is what development (`serve.py`, the self-test's servers) relies on.
+/// over plain http, which is what development (`ios/scripts/range_serve.py`, the self-test's servers) relies on.
 extension URL {
     /// True only for http:// or https:// web addresses with a non-empty host.
     var isWebURL: Bool {

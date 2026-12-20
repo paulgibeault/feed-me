@@ -341,12 +341,7 @@
 			);
 			inputPaths = (
 				"$(SRCROOT)/../index.html",
-				"$(SRCROOT)/../manifest.webmanifest",
 				"$(SRCROOT)/../icon.svg",
-				"$(SRCROOT)/../icon-180.png",
-				"$(SRCROOT)/../icon-192.png",
-				"$(SRCROOT)/../icon-512.png",
-				"$(SRCROOT)/../icon-maskable-512.png",
 				"$(SRCROOT)/scripts/bundle-web.sh",
 			);
 			name = "Bundle web page";
@@ -354,12 +349,7 @@
 			);
 			outputPaths = (
 				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/web/index.html",
-				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/web/manifest.webmanifest",
 				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/web/icon.svg",
-				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/web/icon-180.png",
-				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/web/icon-192.png",
-				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/web/icon-512.png",
-				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/web/icon-maskable-512.png",
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/bash;
