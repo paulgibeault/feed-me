@@ -44,12 +44,12 @@ struct OpenListIntent: AppIntent {
 
 struct AddFeedIntent: AppIntent {
     static let title: LocalizedStringResource = "Add Feed"
-    static let description = IntentDescription("Subscribes to a website, blog, newsletter, podcast or YouTube channel. Feed Me finds its feed.")
+    static let description = IntentDescription("Subscribes to a website, blog, newsletter, podcast or YouTube channel by address, or searches by name.")
     static let openAppWhenRun = true
 
-    @Parameter(title: "Address", description: "A web address, such as a site, a podcast link or a YouTube channel.",
-               inputOptions: String.IntentInputOptions(keyboardType: .URL, capitalizationType: .none, autocorrect: false),
-               requestValueDialog: "Which site or podcast?")
+    @Parameter(title: "Feed or address", description: "A show or channel name, or a web address such as a site, podcast link, or YouTube video/channel.",
+               inputOptions: String.IntentInputOptions(keyboardType: .default, capitalizationType: .none, autocorrect: false),
+               requestValueDialog: "Which site, podcast, or channel?")
     var address: String
 
     static var parameterSummary: some ParameterSummary { Summary("Add \(\.$address) to Feed Me") }
@@ -189,21 +189,57 @@ final class IntentInbox {
 enum Shortcuts {
     static let caps = ["intents"]
 
-    /// `feedme://` links: from the widgets, and from other apps (which can only fill in the Add dialog).
-    ///   feedme://add?url=<address>   feedme://open/<unread|starred|podcasts|today|all>   feedme://article/<id>
+    /// `feedme://` links and `.opml` files ("Open in Feed Me").
+    ///   feedme://add?url=<address>&folder=<optional>   feedme://open/<unread|starred|podcasts|today|all>   feedme://article/<id>
     /// feedme://auth-callback belongs to the Home Assistant sign-in sheet, which takes it itself.
     static func open(_ url: URL) {
+        if url.isFileURL {
+            openImportFile(url)
+            return
+        }
         guard url.scheme == "feedme" else { return }
         let parts = url.pathComponents.filter { $0 != "/" }
         switch url.host() {
         case "add":
-            let a = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "url" }?.value ?? ""
-            IntentInbox.shared.send(["action": "add", "url": a, "go": false])
+            let q = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
+            let a = q?.first { $0.name == "url" }?.value ?? ""
+            let folder = q?.first { $0.name == "folder" }?.value ?? ""
+            IntentInbox.shared.send(["action": "add", "url": a, "folder": folder, "go": false])
         case "open":
             if let list = parts.first.flatMap(FeedList.init(rawValue:)) { IntentInbox.shared.send(["action": "open", "view": list.rawValue]) }
         case "article":
             if let id = parts.first, !id.isEmpty { IntentInbox.shared.send(["action": "article", "id": id]) }
         default: break
+        }
+    }
+
+    /// Reads an OPML (or YouTube subscriptions.csv) file opened in Feed Me from Files, Mail, Safari, or Overcast.
+    private static func openImportFile(_ url: URL) {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        guard let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
+              let size = attrs[.size] as? Int, size > 0, size <= 10 * 1024 * 1024,
+              let data = try? Data(contentsOf: url),
+              let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .utf16),
+              !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        IntentInbox.shared.send(["action": "import", "text": text, "name": url.lastPathComponent])
+    }
+
+    /// Home Screen Quick Actions (long-press the Feed Me icon).
+    @discardableResult
+    static func performQuickAction(_ type: String) -> Bool {
+        switch type {
+        case "dev.garage.feedme.quick.add":
+            IntentInbox.shared.send(["action": "add", "url": "", "go": false])
+            return true
+        case "dev.garage.feedme.quick.unread":
+            IntentInbox.shared.send(["action": "open", "view": FeedList.unread.rawValue])
+            return true
+        case "dev.garage.feedme.quick.podcasts":
+            IntentInbox.shared.send(["action": "open", "view": FeedList.podcasts.rawValue])
+            return true
+        default:
+            return false
         }
     }
 
@@ -219,7 +255,15 @@ enum Shortcuts {
     /// The app came to the front (or a link was just shared): links shared with "Add to Feed Me" are added, one after
     /// another.
     static func becameActive() {
-        for link in SharedStore.takeShared() { IntentInbox.shared.send(["action": "add", "url": link, "go": true]) }
+        for item in SharedStore.takeSharedItems() {
+            IntentInbox.shared.send([
+                "action": "add",
+                "url": item.url,
+                "folder": item.folder,
+                "isSearch": item.isSearch,
+                "go": true,
+            ])
+        }
     }
 
     /// Bridge calls for this part: `intents.ready` and `widget.snapshot`. False if the method isn't one of them.

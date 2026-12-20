@@ -172,7 +172,7 @@ final class AccessibilityAuditTests: XCTestCase {
     }
 
     private func subscribe(_ web: XCUIElement, _ url: String) {
-        let field = web.textFields["Website or feed address"]
+        let field = web.textFields["Search or paste a web address"]
         tap(field)
         field.typeText(url + "\n") // Return subscribes (the button itself is under the keyboard)
     }
@@ -190,7 +190,8 @@ final class AccessibilityAuditTests: XCTestCase {
         var issues: [String] = []
         // every issue is handled here (so one run lists them all), and those not ignored fail the test afterwards
         try app.performAccessibilityAudit { issue in
-            let what = "\(screen): \(Self.name(issue.auditType)) \"\(issue.compactDescription)\" on \(issue.element.map { "\($0.elementType.rawValue) '\($0.label)'" } ?? "-")"
+            let target = issue.element.map { "\($0.elementType.rawValue) '\($0.label)'" } ?? issue.detailedDescription
+            let what = "\(screen): \(Self.name(issue.auditType)) \"\(issue.compactDescription)\" on \(target)"
             if let why = self.ignored(issue) { self.found.append("\(what) [\(why)]"); print("UITEST audit ignored \(what) — \(why)"); return true }
             issues.append(what); print("UITEST audit ISSUE \(what)")
             return true

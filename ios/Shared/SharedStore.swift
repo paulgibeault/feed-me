@@ -48,16 +48,38 @@ enum SharedStore {
     /// Posted (Darwin notification) by the extension after it shares a link, so an app on screen adds it at once.
     static var sharedNotification: String { (appGroup ?? "feedme") + ".shared-link" }
 
+    /// A link or search query shared from the "Add to Feed Me" share extension.
+    struct SharedItem: Codable, Equatable, Sendable {
+        var url: String
+        var folder: String = ""
+        var title: String = ""
+        var isSearch: Bool = false
+    }
+
     /// Returns false when there's nowhere to keep it (no App Group).
-    static func share(_ url: URL) -> Bool {
+    static func share(_ url: URL, folder: String = "", title: String = "", isSearch: Bool = false) -> Bool {
+        shareItem(SharedItem(url: url.absoluteString, folder: folder, title: title, isSearch: isSearch))
+    }
+
+    /// Queues a plain search query (e.g. shared text without a URL) for Feed Me's Add Feed search.
+    static func shareSearch(_ query: String, folder: String = "") -> Bool {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else { return false }
+        return shareItem(SharedItem(url: q, folder: folder, title: q, isSearch: true))
+    }
+
+    private static func shareItem(_ item: SharedItem) -> Bool {
         guard let dir = inbox else { return false }
         let fm = FileManager.default
         try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
-        // shared twice before the app took it: once is enough
-        let pending = inboxFiles(dir).compactMap { try? String(contentsOf: $0, encoding: .utf8) }
-        if pending.contains(url.absoluteString) { notifyShared(); return true }
-        let name = String(format: "%013.0f-%@.txt", Date().timeIntervalSince1970 * 1000, UUID().uuidString)
-        guard (try? Data(url.absoluteString.utf8).write(to: dir.appendingPathComponent(name), options: .atomic)) != nil else { return false }
+        // shared twice before the app took it: once is enough (update if folder changed)
+        let pending = inboxFiles(dir).compactMap { decodeInboxFile($0) }
+        if pending.contains(where: { $0.url == item.url && $0.folder == item.folder && $0.isSearch == item.isSearch }) {
+            notifyShared(); return true
+        }
+        let name = String(format: "%013.0f-%@.json", Date().timeIntervalSince1970 * 1000, UUID().uuidString)
+        guard let data = try? encoder.encode(item),
+              (try? data.write(to: dir.appendingPathComponent(name), options: .atomic)) != nil else { return false }
         // keep the newest few, should the app not be opened for a long time
         let old = inboxFiles(dir).dropLast(inboxLimit)
         old.forEach { try? fm.removeItem(at: $0) }
@@ -70,18 +92,34 @@ enum SharedStore {
                                              CFNotificationName(sharedNotification as CFString), nil, nil, true)
     }
 
-    /// The links waiting, oldest first; each is removed as it's taken.
-    static func takeShared() -> [String] {
+    /// The links/items waiting, oldest first; each is removed as it's taken.
+    static func takeSharedItems() -> [SharedItem] {
         guard let dir = inbox else { return [] }
         return inboxFiles(dir).compactMap { f in
             defer { try? FileManager.default.removeItem(at: f) }
-            return (try? String(contentsOf: f, encoding: .utf8)).flatMap { $0.isEmpty ? nil : $0 }
+            return decodeInboxFile(f)
         }
+    }
+
+    /// The links waiting, oldest first; each is removed as it's taken.
+    static func takeShared() -> [String] {
+        takeSharedItems().map(\.url)
+    }
+
+    private static func decodeInboxFile(_ f: URL) -> SharedItem? {
+        guard let data = try? Data(contentsOf: f), !data.isEmpty else { return nil }
+        if f.pathExtension == "json", let item = try? decoder.decode(SharedItem.self, from: data), !item.url.isEmpty {
+            return item
+        }
+        if let s = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines), !s.isEmpty {
+            return SharedItem(url: s)
+        }
+        return nil
     }
 
     private static func inboxFiles(_ dir: URL) -> [URL] {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []
-        return names.filter { $0.hasSuffix(".txt") }.sorted().map { dir.appendingPathComponent($0) }
+        return names.filter { $0.hasSuffix(".txt") || $0.hasSuffix(".json") }.sorted().map { dir.appendingPathComponent($0) }
     }
 
     // dates as the page sends them: milliseconds since 1970
@@ -123,6 +161,29 @@ struct PageSnapshot: Codable, Equatable, Sendable {
     var next: EpisodeInfo?
     /// The page's playback speed.
     var rate: Double = 1
+    /// Existing folder names, for the "Add to Feed Me" share extension's folder picker.
+    var folders: [String] = []
+    /// Subscribed feed and site URLs, so the share extension can show "Already subscribed".
+    var subscribedUrls: [String] = []
+
+    init(unread: Int = 0, starred: Int = 0, headlines: [Headline] = [], latest: EpisodeInfo? = nil, next: EpisodeInfo? = nil,
+         rate: Double = 1, folders: [String] = [], subscribedUrls: [String] = []) {
+        self.unread = unread; self.starred = starred; self.headlines = headlines
+        self.latest = latest; self.next = next; self.rate = rate
+        self.folders = folders; self.subscribedUrls = subscribedUrls
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        unread = try c.decodeIfPresent(Int.self, forKey: .unread) ?? 0
+        starred = try c.decodeIfPresent(Int.self, forKey: .starred) ?? 0
+        headlines = try c.decodeIfPresent([Headline].self, forKey: .headlines) ?? []
+        latest = try c.decodeIfPresent(EpisodeInfo.self, forKey: .latest)
+        next = try c.decodeIfPresent(EpisodeInfo.self, forKey: .next)
+        rate = try c.decodeIfPresent(Double.self, forKey: .rate) ?? 1
+        folders = try c.decodeIfPresent([String].self, forKey: .folders) ?? []
+        subscribedUrls = try c.decodeIfPresent([String].self, forKey: .subscribedUrls) ?? []
+    }
 }
 
 /// The episode in the app's player (AudioEngine), kept after the app quits so Siri and the widget can resume it.

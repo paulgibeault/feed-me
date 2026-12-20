@@ -54,7 +54,7 @@ enum Tour {
     /// is after the tour, logged as `SELFTEST appcheck <json>`.
     private static let checkJS = """
         const out = {}, err = e => 'ERR ' + e.message;
-        // YouTube: standard feed autodiscovery only; a video asks for the channel; playlists map straight to a feed
+        // YouTube: standard feed autodiscovery + official oEmbed for video links; playlists map straight to a feed
         out.ytHandle = await resolveSpecial('https://www.youtube.com/@veritasium').catch(err);
         out.ytChannel = await resolveSpecial('https://www.youtube.com/channel/UCHnyfMqiRRG1u-2MsSQLbXA').catch(err);
         out.ytVideo = await resolveSpecial('https://www.youtube.com/watch?v=dQw4w9WgXcQ').catch(err);
