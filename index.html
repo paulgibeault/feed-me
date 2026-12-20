@@ -1003,12 +1003,12 @@ input[type=checkbox].sw:checked::before,.app input[type=checkbox].sw:checked::be
       <button class="iconbtn sr-phone navbtn" id="btn-prev" data-ic="up" title="Previous (k)" aria-label="Previous article"></button>
       <button class="iconbtn sr-phone navbtn" id="btn-next" data-ic="down" title="Next (j)" aria-label="Next article"></button>
       <div class="spacer"></div>
-      <button class="iconbtn hide-phone" id="btn-read" data-ic="dot" title="Mark unread (m)" aria-label="Mark as unread"></button>
-      <button class="iconbtn" id="btn-star" data-ic="star" title="Star (s)" aria-label="Star"></button>
-      <button class="iconbtn" id="btn-full" data-ic="doc" title="Load full article (t)" aria-label="Full article"></button>
+      <button class="iconbtn hide-phone" id="btn-read" data-ic="dot" title="Mark unread" aria-label="Mark as unread"></button>
+      <button class="iconbtn" id="btn-star" data-ic="star" title="Star" aria-label="Star"></button>
+      <button class="iconbtn" id="btn-full" data-ic="doc" title="Load full article" aria-label="Full article"></button>
       <button class="iconbtn" id="btn-aa" title="Appearance" aria-label="Appearance"><span class="aa-glyph" aria-hidden="true">Aa</span></button>
       <button class="iconbtn" id="btn-share" data-ic="share" title="Share / copy link" aria-label="Share"></button>
-      <button class="iconbtn hide-phone" id="btn-open" data-ic="external" title="Open original (o)" aria-label="Open original"></button>
+      <button class="iconbtn hide-phone" id="btn-open" data-ic="external" title="Open original" aria-label="Open original"></button>
       <button class="iconbtn only-phone" id="btn-rmore" data-ic="more" title="More options" aria-label="More options"></button>
     </div>
     <div id="rpager">
@@ -1060,15 +1060,15 @@ input[type=checkbox].sw:checked::before,.app input[type=checkbox].sw:checked::be
       <button class="np-skip" id="np-fwd" title="Forward 30 seconds (→)" aria-label="Forward 30 seconds"></button>
     </div>
     <div class="np-ad">
-      <button class="np-adbtn" id="np-ad" title="Skip ahead 1 minute (a)"></button>
-      <button class="np-undo" id="np-undo" title="Go back to where you started skipping (z)" aria-label="Undo skipping" hidden>Undo</button>
+      <button class="np-adbtn" id="np-ad" title="Skip ahead 1 minute"></button>
+      <button class="np-undo" id="np-undo" title="Go back to where you started skipping" aria-label="Undo skipping" hidden>Undo</button>
     </div>
     <div class="np-row">
       <button id="np-speed" title="Playback speed"></button>
       <button id="np-sleep" title="Sleep timer"></button>
       <button id="np-chapbtn" title="Chapters from the show notes"></button>
       <button id="np-video" title="Watch video" hidden></button>
-      <button id="np-next" title="Play next episode (n)" hidden></button>
+      <button id="np-next" title="Play next episode" hidden></button>
     </div>
   </div>
 </div>
@@ -1849,7 +1849,7 @@ async function curate() {
     }
     const n = kept.filter(d => DL.has(d.key)).length;
     $('#s-dl-usage').textContent = (n ? `Downloads: ${(kept.filter(d => DL.has(d.key)).reduce((t, d) => t + d.bytes, 0) / 2 ** 30).toFixed(1)} GB in ${n} episode${n === 1 ? '' : 's'}. ` : '')
-      + 'Played episodes are removed. Articles whose feed sends only a teaser get their full text and pictures saved, for reading without a connection.';
+      + 'Played episodes are removed automatically; teaser feeds save full text offline.';
     updateEpisodeUI();
     window.native.call('image.prune', { days: s.keepDays }).catch(() => {});
   } catch (e) { console.error('curate', e); }
@@ -3986,7 +3986,7 @@ function updateMini() {
   $('#mini-title').textContent = a.title;
   const on = playing();
   $('#mini-play').innerHTML = ic(on ? 'pause' : 'play', 'fill');
-  $('#mini-play').setAttribute('aria-label', on ? 'Pause' : 'Play'); $('#mini-play').title = on ? 'Pause (p)' : 'Play (p)';
+  $('#mini-play').setAttribute('aria-label', on ? 'Pause' : 'Play'); $('#mini-play').title = on ? 'Pause' : 'Play';
   $('#mini-speed').textContent = (S.settings.speed || 1) + '×';
   $('#mini-speed').setAttribute('aria-label', `Playback speed, ${S.settings.speed || 1} times`);
   $('#mini-open').setAttribute('aria-label', `${a.title}. Open the player`);
@@ -5054,7 +5054,7 @@ function renderNav() {
     ${c.hasShows ? `<button class="nav-item${act('shows')}" data-view="shows">${ic('grid')}<span class="name">Shows</span>${num(c.showUnread)}</button>` : ''}
     ${c.hasVideo ? `<button class="nav-item${act('video')}" data-view="video">${ic('play')}<span class="name">Videos</span>${num(c.video)}</button>` : ''}
     ${c.hasAudio ? `<button class="nav-item${act('audio')}" data-view="audio">${ic('headphones')}<span class="name">Podcasts</span>${num(c.audio)}</button>` : ''}
-    <div class="nav-head"><span class="nav-label">Subscriptions</span><span class="nav-acts"><button id="btn-manage" class="nav-act" title="Manage feeds" aria-label="Feeds">Manage</button><button id="btn-add" class="nav-act primary" title="Add a feed" aria-label="Add">${ic('plus')}Add</button></span></div>`;
+    <div class="nav-head"><span class="nav-label">Subscriptions</span><span class="nav-acts"><button id="btn-manage" class="nav-act" title="Manage feeds" aria-label="Manage feeds">Manage</button><button id="btn-add" class="nav-act primary" title="Add a feed" aria-label="Add">${ic('plus')}Add</button></span></div>`;
   if (!S.feeds.length) h += `<p class="hint" style="padding:0 10px">No feeds yet. Tap Add above to get started.</p>`;
   const feedRow = (f, top) => {
     const n = c.byFeed.get(f.id) || 0;
@@ -5450,9 +5450,9 @@ function updateReaderBar() {
   miniDup(); // another article: the mini player may be needed again
   const a = S.articles.get(S.selectedId); if (!a) return;
   const rb = $('#btn-read'), sb = $('#btn-star'), fb = $('#btn-full');
-  rb.innerHTML = ic('dot', a.read ? '' : 'fill'); rb.title = a.read ? 'Mark unread (m)' : 'Mark read (m)'; rb.classList.toggle('on', !a.read);
+  rb.innerHTML = ic('dot', a.read ? '' : 'fill'); rb.title = a.read ? 'Mark unread' : 'Mark read'; rb.classList.toggle('on', !a.read);
   rb.setAttribute('aria-label', a.read ? 'Mark as unread' : 'Mark as read');
-  sb.innerHTML = ic('star', a.starred ? 'fill' : ''); sb.classList.toggle('on', a.starred); sb.title = a.starred ? 'Unstar (s)' : 'Star (s)';
+  sb.innerHTML = ic('star', a.starred ? 'fill' : ''); sb.classList.toggle('on', a.starred); sb.title = a.starred ? 'Unstar' : 'Star';
   sb.setAttribute('aria-pressed', !!a.starred);
   fb.classList.toggle('on', fullShown(a)); fb.disabled = !a.link; fb.setAttribute('aria-pressed', fullShown(a));
   $('#btn-prev').disabled = !nextIn(-1); $('#btn-next').disabled = !nextIn(1);
@@ -7362,9 +7362,11 @@ function bind() {
       const r = d.getBoundingClientRect();
       return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
     };
+    // Close on `click`, not `pointerup`: closing earlier would let WebKit's synthesized click from the same tap land
+    // on whatever the sheet uncovered. Requiring the press to start outside too keeps a drag out of a field from closing it.
     d.addEventListener('pointerdown', e => { downOut = e.target === d && outside(e); });
-    d.addEventListener('pointerup', e => { if (downOut && outside(e)) d.close(); downOut = false; });
     d.addEventListener('pointercancel', () => { downOut = false; });
+    d.addEventListener('click', e => { if (downOut && e.target === d && outside(e)) d.close(); downOut = false; });
   });
 
   // OPML / YouTube CSV file input

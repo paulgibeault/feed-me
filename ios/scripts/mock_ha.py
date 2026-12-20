@@ -10,7 +10,7 @@ Serves, on plain http:
   POST /auth/login_flow            as in HA: checks only the client_id's form, never the redirect (that comes after the
                                    password), so it answers every candidate with the same login form
   DELETE /auth/login_flow/<id>     "Flow aborted"
-  GET  /local/feed-me/             HA's own copy of Feed Me (deploy-ha.sh): declares the feedme:// redirect
+  GET  /local/feed-me/             the HA-local client_id page (a copy of site/index.html): declares the feedme:// redirect
   POST /auth/token                 authorization_code (with PKCE) and refresh_token grants; refresh needs the token's
                                    own client_id, as in HA
   POST /auth/revoke

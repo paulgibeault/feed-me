@@ -102,7 +102,7 @@ enum Podcasts {
         if engine.currentKey != nil {
             guard !engine.isAtEnd else { return false }
             engine.play()
-            if engine.isNativeGen, let ep = engine.currentEpisodeInfo() { showInPage(ep) }
+            if engine.isNativeGen, !engine.isHandoffOwned, let ep = engine.currentEpisodeInfo() { showInPage(ep) }
             return true
         }
         guard let last = SharedStore.read(PlayerSnapshot.self, SharedStore.playerKey), !last.finished else { return false }
