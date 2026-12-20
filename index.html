@@ -92,10 +92,19 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .only-narrow,.only-phone{display:none!important}
 
 /* sidebar */
-.brand{display:flex;align-items:center;gap:10px;padding:18px 18px 10px;font-weight:700;font-size:calc(17px + var(--fc));letter-spacing:-.01em}
-.brand img{width:26px;height:26px;border-radius:7px}
-#nav{flex:1;overflow-y:auto;padding:4px 10px 16px;overscroll-behavior:contain}
+.brand{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:14px 10px 8px 18px;font-weight:700;font-size:calc(17px + var(--fc));letter-spacing:-.01em}
+.brand-id{display:flex;align-items:center;gap:10px;min-width:0}
+.brand img{width:26px;height:26px;border-radius:7px;flex:none}
+#nav{flex:1;overflow-y:auto;padding:4px 10px calc(20px + var(--sb));overscroll-behavior:contain}
 .nav-label{font-size:calc(11px + var(--fa));text-transform:uppercase;letter-spacing:.08em;color:var(--muted);font-weight:600;padding:16px 10px 6px}
+.nav-head{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:14px 4px 4px 10px;flex-wrap:wrap}
+.nav-head .nav-label{padding:0}
+.nav-acts{display:inline-flex;align-items:center;gap:4px}
+.nav-act{display:inline-flex;align-items:center;gap:4px;padding:4px 9px;border-radius:7px;font-size:calc(12.5px + var(--fc));font-weight:600;color:var(--muted)}
+.nav-act:hover{background:var(--bg3);color:var(--text)}
+.nav-act.primary{color:var(--accent);background:var(--accent-soft)}
+.nav-act.primary:hover{filter:brightness(.97)}
+.nav-act .ic{width:calc(13px*var(--sc));height:calc(13px*var(--sc))}
 .nav-item{display:flex;align-items:center;gap:9px;width:100%;padding:6px 10px;border-radius:8px;text-align:left;color:var(--text);min-height:32px}
 .nav-item:hover{background:var(--bg3)}
 .nav-item.active{background:var(--accent-soft);color:var(--accent)}
@@ -124,10 +133,6 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .fav-l.home{background:none;font-size:calc(13px + var(--fa));text-transform:none}
 .homeacts{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0 4px}
 .fav-l{display:inline-grid;place-items:center;width:calc(16px*var(--sc));height:calc(16px*var(--sc));border-radius:4px;flex:none;background:var(--bg3);color:var(--muted);font-size:calc(10px*var(--sc));font-weight:700;text-transform:uppercase}
-.side-foot{display:flex;gap:4px;padding:10px 10px calc(10px + var(--sb));border-top:1px solid var(--border)}
-.side-foot button{display:flex;align-items:center;justify-content:center;gap:6px;padding:8px;border-radius:8px;color:var(--muted);font-size:calc(13px + var(--fc));flex:1}
-.side-foot button:hover{background:var(--bg3);color:var(--text)}
-.side-foot .primary{flex:1.6;color:var(--accent);font-weight:600}
 
 /* bars */
 .bar{display:flex;align-items:center;gap:4px;padding:calc(10px + var(--st)) 12px 6px 16px;min-height:52px}
@@ -474,6 +479,9 @@ body.np-open #toast{bottom:auto!important;top:calc(var(--st) + 56px);transform:t
 .btn.primary{background:var(--accent);color:var(--on-accent);border-color:transparent}
 .btn.primary:hover{filter:brightness(1.08)}
 .btn.danger{color:var(--danger)}
+.btn.danger-fill{background:var(--danger);color:#fff;border-color:transparent}
+.btn.danger-fill:hover{filter:brightness(1.08)}
+[data-theme=dark] .btn.danger-fill{color:#141416;font-weight:600}
 .btn:disabled{opacity:.5;pointer-events:none}
 .post-foot{font-family:var(--ui);margin-top:3em;padding-top:1.5em;border-top:1px solid var(--border);display:flex;flex-direction:column;gap:14px}
 .next{display:block;text-align:left;padding:14px 16px;border:1px solid var(--border);border-radius:12px;width:100%}
@@ -495,9 +503,37 @@ dialog::backdrop{background:rgba(10,8,5,.35);backdrop-filter:blur(2px);overflow:
    counts readable text VoiceOver can't reach as "potentially inaccessible" */
 .app dialog::backdrop{background:rgba(10,8,5,.4);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
 dialog.wide{width:min(820px,calc(100vw - 24px))}
+dialog.fullsheet{width:min(700px,calc(100vw - 32px));max-height:min(86dvh,820px);border-radius:18px;overflow:hidden}
+dialog.fullsheet[open]{display:flex;flex-direction:column}
+dialog.fullsheet .dh{flex:none;border-bottom:1px solid var(--border);padding:14px 16px 12px 22px}
+dialog.fullsheet .db{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;background:var(--bg2);padding:12px 18px 28px}
 .dh{display:flex;align-items:center;padding:16px 16px 8px 22px;position:sticky;top:0;background:var(--bg);z-index:1}
 .dh h2{flex:1;margin:0;font-size:calc(18px + var(--fa));letter-spacing:-.01em}
 .db{padding:6px 22px 22px}
+.sgroup{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:0 14px;margin:6px 0 14px}
+.sgroup>.setrow:last-child{border-bottom:0}
+.setrow[hidden]{display:none}
+.fullsheet .sect{margin:18px 0 4px 4px}
+.fullsheet .sect:first-child,.fullsheet #s-account:empty+.sect{margin-top:4px}
+.scaption{font-size:calc(12.5px + var(--fa));color:var(--muted);line-height:1.4;margin:-8px 4px 14px}
+.srow-btn{width:100%;text-align:left;cursor:pointer}
+.srow-btn:hover{color:var(--accent)}
+.srow-btn .ach,.srow-btn .ic{color:var(--faint)}
+.sadv{margin:14px 0 10px}
+.sadv>summary{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 14px;border-radius:14px;background:var(--card);border:1px solid var(--border);font-size:calc(14.5px + var(--fa));font-weight:600;color:var(--text);cursor:pointer;list-style:none}
+.sadv>summary::-webkit-details-marker{display:none}
+.sadv>summary::after{content:"";width:8px;height:8px;border:solid var(--muted);border-width:0 2px 2px 0;transform:rotate(45deg);transition:transform .15s;margin-right:4px;flex:none}
+.sadv[open]>summary{border-bottom-left-radius:0;border-bottom-right-radius:0;border-bottom-color:transparent}
+.sadv[open]>summary::after{transform:rotate(-135deg)}
+.sadv-body{background:var(--card);border:1px solid var(--border);border-top:0;border-radius:0 0 14px 14px;padding:4px 14px 14px}
+.sadv-body .setrow:first-child{border-top:1px solid var(--border)}
+.aa-glyph{font:600 calc(15px*var(--sc))/1 var(--serif);letter-spacing:-.02em}
+.fs-ctl{display:flex;align-items:center;gap:8px;flex-wrap:nowrap}
+.fs-ctl input[type=range]{width:110px;min-width:80px;flex:1}
+.fs-step{padding:5px 10px;font-size:calc(13.5px + var(--fc));font-weight:600}
+.cf-body{margin:4px 0 18px;font-size:calc(14.5px + var(--fa));line-height:1.5;color:var(--muted)}
+.cf-acts{justify-content:flex-end}
+.mv-chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 14px}
 .field{display:flex;flex-direction:column;gap:6px;margin:14px 0}
 .field>label,.flabel{font-size:calc(13px + var(--fa));font-weight:600}
 .hint{font-size:calc(12.5px + var(--fa));color:var(--muted);line-height:1.45}
@@ -622,11 +658,14 @@ dialog.fmenu{width:min(300px,calc(100vw - 24px))}
 dialog.fmenu.at{position:fixed;margin:0;right:auto;bottom:auto}
 .fmenu .db{display:flex;flex-direction:column;padding:2px 10px 12px}
 .mitem{display:flex;align-items:center;gap:12px;width:100%;min-height:44px;padding:8px 12px;border-radius:9px;text-align:left;font-size:calc(15px + var(--fa))}
+.mitem[hidden]{display:none}
 .mitem:hover,.mitem:focus-visible{background:var(--bg3)}
+.mitem:disabled{opacity:.38;pointer-events:none}
 .mitem .ic{color:var(--muted);flex:none}
+.mitem.danger,.mitem.danger .ic{color:var(--danger)}
 #rn-note.warn{color:var(--text)}
 #rn-name::-webkit-list-button,#rn-name::-webkit-calendar-picker-indicator,#add-folder::-webkit-list-button,#add-folder::-webkit-calendar-picker-indicator{display:none!important;opacity:0}
-#nav .nav-item.folder,#chips .chip[data-view=folder]{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+#nav .nav-item.folder,#nav .nav-item.feed,#chips .chip[data-view=folder]{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
 .keys{display:grid;grid-template-columns:auto 1fr;gap:9px 18px;font-size:calc(14px + var(--fa));align-items:center}
 
 #toast{position:fixed;left:50%;bottom:calc(22px + var(--sb));transform:translate(-50%,20px);opacity:0;pointer-events:none;background:var(--text);color:var(--bg);padding:10px 14px;border-radius:11px;font-size:calc(14px + var(--fc));display:flex;gap:14px;align-items:center;box-shadow:var(--shadow);transition:.2s;z-index:100;width:max-content;max-width:calc(100vw - 30px)}
@@ -666,8 +705,6 @@ body.dragging #drop{display:grid}
   .rbar .spacer{display:none}
   .rbar .iconbtn{width:calc(44px*var(--sc));height:calc(44px*var(--sc))}
   .rbar .ic{width:calc(20px*var(--sc));height:calc(20px*var(--sc))}
-  .rbar .navbtn{display:inline-flex!important;color:var(--faint)}
-  .rbar .navbtn:disabled{opacity:.3}
   #rtop{bottom:calc(64px + var(--sb))}
   body.has-mini #rtop{bottom:64px}
   #rprog{top:var(--st)}
@@ -683,6 +720,10 @@ body.dragging #drop{display:grid}
   dialog.sheet{margin:auto 0 0;width:100%;max-width:100%;max-height:88dvh;border-radius:20px 20px 0 0;border-width:1px 0 0;padding:0 var(--sr) var(--sb) var(--sl)}
   dialog.sheet[open]{animation:sheet-up .3s cubic-bezier(.2,.8,.2,1)}
   .sheet .db{padding-bottom:28px}
+  dialog.fullsheet{inset:0;margin:0;width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;border-radius:0;border:0;padding:var(--st) var(--sr) 0 var(--sl)}
+  dialog.fullsheet[open]{display:flex;flex-direction:column;animation:sheet-up .26s cubic-bezier(.2,.8,.2,1)}
+  dialog.fullsheet .dh{padding:12px 14px 12px 18px}
+  dialog.fullsheet .db{padding:12px 16px calc(28px + var(--sb))}
   .mtable td:nth-child(3){width:110px!important}
 }
 @keyframes sheet-up{from{transform:translateY(100%)}}
@@ -712,7 +753,8 @@ body.dragging #drop{display:grid}
 .app :is(.whead label,.pick label){padding-left:calc(16px + var(--cb))}
 .app .setrow>input[type=checkbox]{position:absolute;inset:0;width:100%;height:100%;margin:0;--cbx:calc(100% - 2px - var(--cb)/2)}
 .app .setrow:has(>input[type=checkbox])>label{padding-right:calc(14px + var(--cb))}
-.app .btn,.app .chip,.app .gread,.app .seg button{min-height:44px}
+.app .btn,.app .chip,.app .gread,.app .seg button,.app .nav-act,.app .sadv>summary,.app .srow-btn,.app .alink,.app .mitem{min-height:44px}
+.app .nav-act{min-width:44px;justify-content:center;padding:6px 10px}
 .app input[type=range]{height:44px}
 .app input[type=checkbox]:focus-visible::before{outline:2px solid var(--accent);outline-offset:2px}
 .app .np-row button{min-height:44px}
@@ -725,7 +767,7 @@ body.dragging #drop{display:grid}
 .dt-xl .bar h1{order:9;flex-basis:100%;white-space:normal;overflow-wrap:anywhere;font-size:calc(20px + var(--fa));padding:2px 0 4px}
 .dt-xl #btn-menu{margin-right:auto}
 .dt-xl #mini .skip,.dt-xl #mini .speed{display:none}
-@media (max-width:760px){.dt-xl .rbar .navbtn{display:none!important}}
+.dt-ax .fs-ctl{flex-wrap:wrap}
 .dt-ax .item h3{-webkit-line-clamp:8}
 .dt-ax .item p{-webkit-line-clamp:4}
 .dt-ax .item .meta,.dt-ax .ghead,.dt-ax .np-times{flex-wrap:wrap}
@@ -744,23 +786,22 @@ body.dragging #drop{display:grid}
 <body>
 <div id="app">
   <aside id="sidebar" aria-label="Feeds">
-    <div class="brand"><img src="icon.svg" alt=""> Feed Me</div>
-    <nav id="nav"></nav>
-    <div class="side-foot">
-      <button class="primary" id="btn-add" data-ic="plus">Add</button>
-      <button id="btn-manage" data-ic="list" title="Manage feeds">Feeds</button>
-      <button id="btn-settings" data-ic="sliders" title="Settings">Settings</button>
+    <div class="brand">
+      <span class="brand-id"><img src="icon.svg" alt=""> Feed Me</span>
+      <button class="iconbtn" id="btn-settings" data-ic="gear" title="Settings" aria-label="Settings"></button>
     </div>
+    <nav id="nav"></nav>
   </aside>
   <div id="scrim"></div>
   <section id="listpane" aria-label="Articles">
     <header class="bar">
       <button class="iconbtn only-narrow" id="btn-menu" data-ic="menu" title="Feeds" aria-label="Show feeds"></button>
-      <h1 id="view-title">All articles</h1>
+      <h1 id="view-title">All</h1>
       <button class="iconbtn only-phone" id="btn-search" data-ic="search" title="Search" aria-label="Search"></button>
       <button class="iconbtn" id="btn-view" data-ic="grid" title="View options (g cycles grouping)" aria-label="View options"></button>
-      <button class="iconbtn" id="btn-refresh" data-ic="refresh" title="Refresh (r)" aria-label="Refresh"></button>
-      <button class="iconbtn" id="btn-markall" data-ic="checks" title="Mark all as read (Shift+A)" aria-label="Mark all as read"></button>
+      <button class="iconbtn hide-phone" id="btn-refresh" data-ic="refresh" title="Refresh (r)" aria-label="Refresh"></button>
+      <button class="iconbtn hide-phone" id="btn-markall" data-ic="checks" title="Mark all as read (Shift+A)" aria-label="Mark all as read"></button>
+      <button class="iconbtn only-phone" id="btn-lmore" data-ic="more" title="More actions" aria-label="More actions"></button>
     </header>
     <div class="subbar">
       <label class="search"><span data-ic="search"></span><input id="search" type="search" placeholder="Search" autocomplete="off" aria-label="Search articles"></label>
@@ -782,11 +823,13 @@ body.dragging #drop{display:grid}
       <button class="iconbtn hide-phone navbtn" id="btn-prev" data-ic="up" title="Previous (k)" aria-label="Previous"></button>
       <button class="iconbtn hide-phone navbtn" id="btn-next" data-ic="down" title="Next (j)" aria-label="Next"></button>
       <div class="spacer"></div>
-      <button class="iconbtn" id="btn-read" data-ic="dot" title="Mark unread (m)" aria-label="Mark as unread"></button>
+      <button class="iconbtn hide-phone" id="btn-read" data-ic="dot" title="Mark unread (m)" aria-label="Mark as unread"></button>
       <button class="iconbtn" id="btn-star" data-ic="star" title="Star (s)" aria-label="Star"></button>
       <button class="iconbtn" id="btn-full" data-ic="doc" title="Load full article (t)" aria-label="Full article"></button>
+      <button class="iconbtn" id="btn-aa" title="Appearance" aria-label="Appearance"><span class="aa-glyph" aria-hidden="true">Aa</span></button>
       <button class="iconbtn" id="btn-share" data-ic="share" title="Share / copy link" aria-label="Share"></button>
-      <button class="iconbtn" id="btn-open" data-ic="external" title="Open original (o)" aria-label="Open original"></button>
+      <button class="iconbtn hide-phone" id="btn-open" data-ic="external" title="Open original (o)" aria-label="Open original"></button>
+      <button class="iconbtn only-phone" id="btn-rmore" data-ic="more" title="More options" aria-label="More options"></button>
     </div>
     <div id="rscroll"><div id="rbody"></div></div>
     <button class="fab" id="rtop" data-ic="up" title="Back to top" aria-label="Back to top of article"></button>
@@ -926,6 +969,69 @@ body.dragging #drop{display:grid}
   <div class="db">
     <button class="mitem" id="fm-rename" data-ic="edit">Rename folder…</button>
     <button class="mitem" id="fm-read" data-ic="checks">Mark folder as read</button>
+    <button class="mitem" id="fm-refresh" data-ic="refresh" hidden>Refresh feed</button>
+    <button class="mitem" id="fm-move" data-ic="folder" hidden>Move to folder…</button>
+    <button class="mitem" id="fm-pair" data-ic="link" hidden>Pair with podcast / YouTube…</button>
+    <button class="mitem danger" id="fm-unsub" data-ic="trash" hidden>Unsubscribe</button>
+  </div>
+</dialog>
+
+<dialog id="dlg-move" class="sheet">
+  <form method="dialog" id="mv-form">
+    <div class="dh"><h2 id="mv-title">Move to folder</h2><button type="button" class="iconbtn" data-close data-ic="x" aria-label="Close"></button></div>
+    <div class="db">
+      <div class="mv-chips" id="mv-chips" aria-label="Existing folders"></div>
+      <div class="field" style="margin-top:4px">
+        <label for="mv-input">Or create a new folder</label>
+        <input class="input" id="mv-input" list="folders" autocomplete="off" autocapitalize="words" placeholder="Folder name (leave blank for none)">
+      </div>
+      <div class="row2" style="justify-content:flex-end;margin-top:8px">
+        <button type="button" class="btn" data-close>Cancel</button>
+        <button class="btn primary" id="mv-go" value="go">Move</button>
+      </div>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlg-lmore" class="sheet fmenu">
+  <div class="dh"><h2>Actions</h2><button class="iconbtn" data-close data-ic="x" aria-label="Close"></button></div>
+  <div class="db">
+    <button class="mitem" id="lm-markall" data-ic="checks">Mark all as read</button>
+    <button class="mitem" id="lm-refresh" data-ic="refresh">Refresh feeds</button>
+    <button class="mitem" id="lm-add" data-ic="plus">Add a feed</button>
+    <button class="mitem" id="lm-manage" data-ic="list">Manage feeds</button>
+    <button class="mitem" id="lm-settings" data-ic="gear">Settings</button>
+  </div>
+</dialog>
+
+<dialog id="dlg-aa" class="sheet">
+  <div class="dh"><h2>Appearance</h2><button class="iconbtn" data-close data-ic="x" aria-label="Close"></button></div>
+  <div class="db" id="aa-body">
+    <div class="setrow"><span>Theme</span><div class="seg" data-set="theme"><button data-v="auto">Auto</button><button data-v="light">Light</button><button data-v="sepia">Sepia</button><button data-v="dark">Dark</button></div></div>
+    <div class="setrow"><span>Typeface</span><div class="seg" data-set="readerFont"><button data-v="serif">Serif</button><button data-v="sans">Sans</button></div></div>
+    <div class="setrow"><span>Text size <span class="hint" id="aa-fs-val"></span></span><div class="fs-ctl"><button type="button" class="btn fs-step" id="aa-fs-dec" aria-label="Decrease text size">A−</button><input type="range" min="15" max="25" step="1" data-set="fontSize" aria-label="Text size"><button type="button" class="btn fs-step" id="aa-fs-inc" aria-label="Increase text size">A+</button></div></div>
+    <div class="setrow"><span>Line width</span><div class="seg" data-set="width"><button data-v="narrow">Narrow</button><button data-v="normal">Normal</button><button data-v="wide">Wide</button></div></div>
+  </div>
+</dialog>
+
+<dialog id="dlg-rmore" class="sheet fmenu">
+  <div class="dh"><h2>Article</h2><button class="iconbtn" data-close data-ic="x" aria-label="Close"></button></div>
+  <div class="db">
+    <button class="mitem" id="rm-read" data-ic="dot">Mark as unread</button>
+    <button class="mitem" id="rm-open" data-ic="external">Open original</button>
+    <button class="mitem" id="rm-prev" data-ic="up">Previous article</button>
+    <button class="mitem" id="rm-next" data-ic="down">Next article</button>
+  </div>
+</dialog>
+
+<dialog id="dlg-confirm" class="sheet">
+  <div class="dh"><h2 id="cf-title">Confirm</h2><button type="button" class="iconbtn" data-close data-ic="x" aria-label="Close"></button></div>
+  <div class="db">
+    <p id="cf-body" class="cf-body"></p>
+    <div class="row2 cf-acts">
+      <button type="button" class="btn" id="cf-cancel">Cancel</button>
+      <button type="button" class="btn primary" id="cf-ok">Confirm</button>
+    </div>
   </div>
 </dialog>
 
@@ -952,69 +1058,80 @@ body.dragging #drop{display:grid}
   <div class="db" id="view-body">
     <div class="setrow"><span>Group by</span><div class="seg" data-set="groupBy"><button data-v="day">Day</button><button data-v="feed">Feed</button><button data-v="folder">Folder</button><button data-v="none">None</button></div></div>
     <div class="setrow"><span>Layout</span><div class="seg" data-set="layout"><button data-v="auto">Auto</button><button data-v="cards">Cards</button><button data-v="compact">Compact</button></div></div>
-    <div class="setrow"><span>Show</span><div class="seg" data-set="filter"><button data-v="unread">Unread</button><button data-v="all">All</button></div></div>
     <div class="setrow"><span>Sort</span><div class="seg" data-set="sort"><button data-v="newest">Newest</button><button data-v="oldest">Oldest</button></div></div>
     <div class="setrow" id="v-folder" hidden><span id="v-fname">Folder</span><button class="btn" id="v-rename" data-ic="edit">Rename…</button></div>
-    <p class="hint" style="margin:14px 0 0">Every group has its own <b>Mark read</b> button. On a phone, swipe a card right to mark it read or left to star it, and pull down to refresh.</p>
+    <p class="hint" style="margin:12px 0 0">Swipe right to mark read, left to star, or pull down to refresh.</p>
   </div>
 </dialog>
 
-<dialog id="dlg-settings" class="sheet">
+<dialog id="dlg-settings" class="fullsheet">
   <div class="dh"><h2>Settings</h2><button class="iconbtn" data-close data-ic="x" aria-label="Close"></button></div>
   <div class="db" id="settings-body">
     <div id="s-account"></div>
     <div class="sect">Appearance</div>
-    <div class="setrow"><span>Theme</span><div class="seg" data-set="theme"><button data-v="auto">Auto</button><button data-v="light">Light</button><button data-v="sepia">Sepia</button><button data-v="dark">Dark</button></div></div>
-    <div class="setrow"><span>Reading typeface</span><div class="seg" data-set="readerFont"><button data-v="serif">Serif</button><button data-v="sans">Sans</button></div></div>
-    <div class="setrow"><span>Article text size <span class="hint" id="fs-val"></span></span><input type="range" min="15" max="25" step="1" data-set="fontSize"></div>
-    <div class="setrow"><span>Line width</span><div class="seg" data-set="width"><button data-v="narrow">Narrow</button><button data-v="normal">Normal</button><button data-v="wide">Wide</button></div></div>
+    <div class="sgroup">
+      <div class="setrow"><span>Theme</span><div class="seg" data-set="theme"><button data-v="auto">Auto</button><button data-v="light">Light</button><button data-v="sepia">Sepia</button><button data-v="dark">Dark</button></div></div>
+      <div class="setrow"><span>Reading typeface</span><div class="seg" data-set="readerFont"><button data-v="serif">Serif</button><button data-v="sans">Sans</button></div></div>
+      <div class="setrow"><span>Article text size <span class="hint" id="fs-val"></span></span><input type="range" min="15" max="25" step="1" data-set="fontSize"></div>
+      <div class="setrow"><span>Line width</span><div class="seg" data-set="width"><button data-v="narrow">Narrow</button><button data-v="normal">Normal</button><button data-v="wide">Wide</button></div></div>
+    </div>
     <div class="sect">Reading</div>
-    <div class="setrow"><label for="s-mark">Mark articles read when opened</label><input type="checkbox" id="s-mark" data-set="markOnOpen"></div>
-    <div class="setrow"><span>Sort</span><div class="seg" data-set="sort"><button data-v="newest">Newest first</button><button data-v="oldest">Oldest first</button></div></div>
-    <div class="setrow"><span>Refresh automatically</span><select class="input" data-set="refreshMins"><option value="0">Never</option><option value="15">Every 15 min</option><option value="30">Every 30 min</option><option value="60">Hourly</option><option value="180">Every 3 hours</option></select></div>
-    <div class="setrow"><span>Keep old articles for</span><select class="input" data-set="keepDays"><option value="7">1 week</option><option value="14">2 weeks</option><option value="30">1 month</option><option value="90">3 months</option><option value="365">1 year</option></select></div>
+    <div class="sgroup">
+      <div class="setrow"><label for="s-mark">Mark articles read when opened</label><input type="checkbox" id="s-mark" data-set="markOnOpen"></div>
+      <div class="setrow"><span>Refresh automatically</span><select class="input" data-set="refreshMins"><option value="0">Never</option><option value="15">Every 15 min</option><option value="30">Every 30 min</option><option value="60">Hourly</option><option value="180">Every 3 hours</option></select></div>
+      <div class="setrow"><span>Keep old articles for</span><select class="input" data-set="keepDays"><option value="7">1 week</option><option value="14">2 weeks</option><option value="30">1 month</option><option value="90">3 months</option><option value="365">1 year</option></select></div>
+    </div>
     <div class="sect">Playback</div>
-    <div class="setrow"><span>YouTube player</span><div class="seg" data-set="ytPlaysInline"><button data-v="1">Inline</button><button data-v="0">Fullscreen (PiP)</button></div></div>
-    <div class="setrow"><label for="s-handoff">Pocket handoff for paired shows</label><input type="checkbox" id="s-handoff" data-set="pocketHandoff"></div>
-    <div class="setrow"><label for="s-autoresume">Resume paired video when returning</label><input type="checkbox" id="s-autoresume" data-set="autoResumeVideo"></div>
-    <div class="setrow" id="s-doctor-row" hidden><span>Stream Doctor</span><button type="button" class="btn" id="s-doctor" data-ic="pulse">Flight recorder…</button></div>
-    <p class="hint">Pair a YouTube channel with its podcast in <b>Manage feeds</b> to hand off to native audio when you lock your phone and fast-resume video when you return.</p>
+    <div class="sgroup">
+      <div class="setrow"><span>YouTube player</span><div class="seg" data-set="ytPlaysInline"><button data-v="1">Inline</button><button data-v="0">Fullscreen (PiP)</button></div></div>
+      <div class="setrow"><label for="s-handoff">Pocket handoff for paired shows</label><input type="checkbox" id="s-handoff" data-set="pocketHandoff"></div>
+      <div class="setrow"><label for="s-autoresume">Resume paired video when returning</label><input type="checkbox" id="s-autoresume" data-set="autoResumeVideo"></div>
+    </div>
+    <p class="scaption">Pair a YouTube channel with its podcast in Manage feeds for seamless audio handoff.</p>
     <div id="s-offline" hidden>
       <div class="sect">Offline</div>
-      <div class="setrow"><span>Download new episodes</span><select class="input" data-set="dlAuto"><option value="0">Off</option><option value="1">Newest 1 per podcast</option><option value="2">Newest 2 per podcast</option><option value="3">Newest 3 per podcast</option><option value="5">Newest 5 per podcast</option></select></div>
-      <div class="setrow"><label for="s-dlwifi">Download only on Wi-Fi</label><input type="checkbox" id="s-dlwifi" data-set="dlWifi"></div>
-      <div class="setrow"><span>Remove unplayed downloads after</span><select class="input" data-set="dlKeepDays"><option value="7">1 week</option><option value="14">2 weeks</option><option value="30">1 month</option></select></div>
-      <div class="setrow"><span>Space for downloads</span><select class="input" data-set="dlMaxGB"><option value="1">1 GB</option><option value="2">2 GB</option><option value="5">5 GB</option><option value="10">10 GB</option><option value="20">20 GB</option></select></div>
-      <div class="setrow"><span>Save recent articles in full</span><select class="input" data-set="offlineDays"><option value="0">Off</option><option value="1">Last day</option><option value="3">Last 3 days</option><option value="7">Last week</option></select></div>
-      <p class="hint" id="s-dl-usage">Played episodes are removed. Articles whose feed sends only a teaser get their full text and pictures saved, for reading without a connection.</p>
+      <div class="sgroup">
+        <div class="setrow"><span>Download new episodes</span><select class="input" data-set="dlAuto"><option value="0">Off</option><option value="1">Newest 1 per podcast</option><option value="2">Newest 2 per podcast</option><option value="3">Newest 3 per podcast</option><option value="5">Newest 5 per podcast</option></select></div>
+        <div class="setrow"><label for="s-dlwifi">Download only on Wi-Fi</label><input type="checkbox" id="s-dlwifi" data-set="dlWifi"></div>
+        <div class="setrow"><span>Remove unplayed downloads after</span><select class="input" data-set="dlKeepDays"><option value="7">1 week</option><option value="14">2 weeks</option><option value="30">1 month</option></select></div>
+        <div class="setrow"><span>Space for downloads</span><select class="input" data-set="dlMaxGB"><option value="1">1 GB</option><option value="2">2 GB</option><option value="5">5 GB</option><option value="10">10 GB</option><option value="20">20 GB</option></select></div>
+        <div class="setrow"><span>Save recent articles in full</span><select class="input" data-set="offlineDays"><option value="0">Off</option><option value="1">Last day</option><option value="3">Last 3 days</option><option value="7">Last week</option></select></div>
+      </div>
+      <p class="scaption" id="s-dl-usage">Played episodes are removed automatically; teaser feeds save full text offline.</p>
     </div>
     <div class="sect">Subscriptions</div>
-    <div class="row2" style="margin-top:10px">
-      <button class="btn" id="s-import" data-ic="upload">Import…</button>
-      <button class="btn" id="s-export" data-ic="download">Export OPML</button>
+    <div class="sgroup">
+      <button type="button" class="setrow srow-btn" id="s-manage-feeds"><span>Manage, import &amp; export feeds</span><span class="ach" data-ic="chev"></span></button>
     </div>
-    <p class="hint">Import takes an OPML file (Feedly, Overcast, any reader) or YouTube's <code>subscriptions.csv</code> from Google Takeout. For podcasts, export from <b>overcast.fm/account</b>: the OPML with all data also brings over which episodes you've played and where you left off.</p>
-    <div class="web-only"><div class="sect">Network</div>
-    <div class="field">
-      <label for="s-proxies">CORS proxies</label>
-      <textarea class="input" id="s-proxies" spellcheck="false"></textarea>
-      <span class="hint">Most sites don't let browsers read their feeds directly, so Feed Me tries a direct request first, then each proxy in order (one per line; <code>{url}</code> is replaced with the encoded feed address, <code>{target}</code> with <code>https/host/path</code>). <code>./proxy/{target}</code> is the private proxy from <code>serve.py</code> or the Home Assistant NGINX add-on. When hosting Feed Me online, deploy <code>proxy-worker.js</code> to Cloudflare Workers (free) and put its URL first. rss2json is a public fallback with limited items.</span>
-    </div></div>
-    <div class="sect">Data</div>
-    <div class="row2" style="margin-top:10px">
-      <button class="btn" id="s-clear">Clear cached articles</button>
-      <button class="btn danger" id="s-reset">Reset everything</button>
-    </div>
-    <p class="hint" style="margin-top:18px"><span class="web-only">Press <kbd>?</kbd> anytime for keyboard shortcuts. </span><span id="s-local">Everything is stored on this device only.</span></p>
-    <p class="hint" id="s-version"></p>
+    <details class="sadv">
+      <summary>Advanced &amp; data</summary>
+      <div class="sadv-body">
+        <div class="setrow" id="s-doctor-row" hidden><span>Stream Doctor</span><button type="button" class="btn" id="s-doctor" data-ic="pulse">Flight recorder…</button></div>
+        <div class="web-only">
+          <div class="field" style="margin:10px 0 4px">
+            <label for="s-proxies">CORS proxies</label>
+            <textarea class="input" id="s-proxies" spellcheck="false"></textarea>
+            <span class="hint">One proxy URL per line using <code>{url}</code> or <code>{target}</code>; tried after direct fetch.</span>
+          </div>
+        </div>
+        <div class="row2" style="margin-top:12px">
+          <button type="button" class="btn" id="s-clear">Clear cached articles</button>
+          <button type="button" class="btn danger" id="s-reset">Reset everything</button>
+        </div>
+      </div>
+    </details>
+    <p class="hint" style="margin:14px 4px 0"><span class="web-only">Press <kbd>?</kbd> anytime for keyboard shortcuts. </span><span id="s-local">Everything is stored on this device only.</span></p>
+    <p class="hint" id="s-version" style="margin:6px 4px 0"></p>
     <div id="s-about" hidden>
       <div class="sect">About</div>
-      <div class="setrow"><span>Version</span><span class="hint" id="s-about-ver"></span></div>
-      <a class="setrow alink" href="https://github.com/paulgibeault/feed-me/blob/main/docs/ethos.md" target="_blank" rel="noopener noreferrer"><span>Data sovereignty &amp; ethos</span><span class="ach" data-ic="chev"></span></a>
-      <a class="setrow alink" href="https://paulgibeault.github.io/feed-me/privacy.html" target="_blank" rel="noopener noreferrer"><span>Privacy policy</span><span class="ach" data-ic="chev"></span></a>
-      <a class="setrow alink" href="https://paulgibeault.github.io/feed-me/" target="_blank" rel="noopener noreferrer"><span>Help and support</span><span class="ach" data-ic="chev"></span></a>
-      <a class="setrow alink" href="https://github.com/paulgibeault/feed-me/blob/main/LICENSE" target="_blank" rel="noopener noreferrer"><span>Open-source licence</span><span class="ach" data-ic="chev"></span></a>
-      <p class="hint">Your feeds, straight from their publishers. No accounts, no tracking, no third-party libraries.</p>
+      <div class="sgroup">
+        <div class="setrow"><span>Version</span><span class="hint" id="s-about-ver"></span></div>
+        <a class="setrow alink" href="https://github.com/paulgibeault/feed-me/blob/main/docs/ethos.md" target="_blank" rel="noopener noreferrer"><span>Data sovereignty &amp; ethos</span><span class="ach" data-ic="chev"></span></a>
+        <a class="setrow alink" href="https://paulgibeault.github.io/feed-me/privacy.html" target="_blank" rel="noopener noreferrer"><span>Privacy policy</span><span class="ach" data-ic="chev"></span></a>
+        <a class="setrow alink" href="https://paulgibeault.github.io/feed-me/" target="_blank" rel="noopener noreferrer"><span>Help and support</span><span class="ach" data-ic="chev"></span></a>
+        <a class="setrow alink" href="https://github.com/paulgibeault/feed-me/blob/main/LICENSE" target="_blank" rel="noopener noreferrer"><span>Open-source licence</span><span class="ach" data-ic="chev"></span></a>
+      </div>
+      <p class="scaption">Your feeds, straight from their publishers. No accounts, no tracking, no third-party libraries.</p>
     </div>
   </div>
 </dialog>
@@ -1139,7 +1256,7 @@ body.dragging #drop{display:grid}
     <span><kbd>shift</kbd> <kbd>a</kbd></span><span>Mark everything in view as read</span>
     <span><kbd>/</kbd></span><span>Search</span>
     <span><kbd>a</kbd></span><span>Add a feed</span>
-    <span><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd></span><span>All · Last 24 hours · Starred</span>
+    <span><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd></span><span>All · Today · Starred</span>
     <span><kbd>[</kbd> <kbd>]</kbd></span><span>Previous / next feed with unread</span>
   </div></div>
 </dialog>
@@ -1283,6 +1400,8 @@ const ICONS = {
   link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
   pulse: '<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>',
   trash: '<path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>',
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>',
+  more: '<circle cx="5" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.6" fill="currentColor" stroke="none"/>',
 };
 const ic = (n, c = '') => `<svg class="ic ${c}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n] || ''}</svg>`;
 
@@ -4426,6 +4545,30 @@ function removeFeed(id) {
   if (S.selectedId && !S.articles.has(S.selectedId)) S.selectedId = null;
   render();
 }
+function removeFeedWithUndo(id) {
+  const f = S.feedMap.get(id); if (!f || f.home) return;
+  const idx = S.feeds.findIndex(x => x.id === id);
+  const snapFeed = { ...f };
+  const partnerId = f.pair || '';
+  const snapArts = [...S.articles.values()].filter(a => a.feedId === id && !a.starred).map(a => ({ ...a }));
+  const prevView = { ...S.view };
+  removeFeed(id);
+  toast(`Unsubscribed from ${snapFeed.title}`, 'Undo', () => {
+    if (S.feedMap.has(snapFeed.id)) return;
+    const restored = { ...snapFeed };
+    const partner = partnerId && S.feedMap.get(partnerId);
+    if (partner && !partner.pair) { partner.pair = restored.id; partner.pat = partner.at = Date.now(); }
+    else restored.pair = '';
+    S.feeds.splice(Math.min(Math.max(idx, 0), S.feeds.length), 0, restored);
+    for (const a of snapArts) if (!S.articles.has(a.id)) S.articles.set(a.id, a);
+    DB.write(snapArts, []);
+    saveFeeds();
+    if (prevView.type === 'feed' && prevView.id === restored.id) S.view = prevView;
+    render();
+    if ($('#dlg-manage').open) renderManage();
+    announce(`${restored.title} is back`);
+  });
+}
 
 /* ---------- OPML ---------- */
 // Overcast (overcast.fm/account → export): podcasts sit under a "feeds" outline, and the "All data" export nests each
@@ -4544,8 +4687,8 @@ function groupFeeds() {
   return m;
 }
 function viewTitle(v = S.view) {
-  if (v.type === 'all') return 'All articles';
-  if (v.type === 'today') return 'Last 24 hours';
+  if (v.type === 'all') return 'All';
+  if (v.type === 'today') return 'Today';
   if (v.type === 'starred') return 'Starred';
   if (v.type === 'video') return 'Videos';
   if (v.type === 'audio') return 'Podcasts';
@@ -4746,13 +4889,13 @@ function renderNav() {
   const num = n => n ? `<span class="count">${n > 999 ? '999+' : n}${srText(' unread')}</span>` : '';
   const act = (t, k) => v.type === t && (k === undefined || v.id === k || v.name === k) ? ' active" aria-current="page' : '';
   let h = `
-    <button class="nav-item${act('all')}" data-view="all">${ic('inbox')}<span class="name">All articles</span>${num(c.total)}</button>
-    <button class="nav-item${act('today')}" data-view="today">${ic('sun')}<span class="name">Last 24 hours</span>${num(c.today)}</button>
+    <button class="nav-item${act('all')}" data-view="all">${ic('inbox')}<span class="name">All</span>${num(c.total)}</button>
+    <button class="nav-item${act('today')}" data-view="today">${ic('sun')}<span class="name">Today</span>${num(c.today)}</button>
     <button class="nav-item${act('starred')}" data-view="starred">${ic('star')}<span class="name">Starred</span>${c.starred ? `<span class="count">${c.starred}${srText(' starred')}</span>` : ''}</button>
     ${c.hasVideo ? `<button class="nav-item${act('video')}" data-view="video">${ic('play')}<span class="name">Videos</span>${num(c.video)}</button>` : ''}
     ${c.hasAudio ? `<button class="nav-item${act('audio')}" data-view="audio">${ic('headphones')}<span class="name">Podcasts</span>${num(c.audio)}</button>` : ''}
-    <div class="nav-label">Subscriptions</div>`;
-  if (!S.feeds.length) h += `<p class="hint" style="padding:0 10px">No feeds yet. Add one below or drop in an OPML file.</p>`;
+    <div class="nav-head"><span class="nav-label">Subscriptions</span><span class="nav-acts"><button id="btn-manage" class="nav-act" title="Manage feeds" aria-label="Feeds">Manage</button><button id="btn-add" class="nav-act primary" title="Add a feed" aria-label="Add">${ic('plus')}Add</button></span></div>`;
+  if (!S.feeds.length) h += `<p class="hint" style="padding:0 10px">No feeds yet. Tap Add above or drop in an OPML file.</p>`;
   const feedRow = (f, top) => {
     const n = c.byFeed.get(f.id) || 0;
     return `<button class="nav-item feed${top ? ' top' : ''}${act('feed', f.id)}" data-view="feed" data-id="${esc(f.id)}" title="${esc(f.title)}${f.error ? ' — ' + esc(f.error) : ''}">${favicon(f)}<span class="name">${esc(f.title)}</span>${f.error ? '<span class="err" title="' + esc(f.error) + '">!</span>' : ''}${num(n)}</button>`;
@@ -5616,6 +5759,7 @@ async function followAddCard(key) {
 }
 
 function openAdd(prefill = '', { folder = '', search = false } = {}) {
+  closeDrawer();
   ADD.gen++;
   ADD.query = ''; ADD.results = []; ADD.loading = false; ADD.tab = 'all'; ADD.items.clear();
   $('#add-err').textContent = ''; setAddNotice(''); clearPick();
@@ -5940,14 +6084,9 @@ function renderFolders() {
   $('#m-tip').hidden = !fTip;
 }
 
-// the menu a long-press (touch) or right-click opens on a folder in the sidebar or the phone's chips
-let fmName = '', fmFrom = null;
-function folderMenu(name, from, pt) {
-  if (!folderNames().includes(name)) return;
-  const d = $('#dlg-fmenu');
-  if (d.open) d.close();
-  fmName = name; fmFrom = from;
-  $('#fm-title').textContent = name;
+// the menu a long-press (touch) or right-click opens on a folder or feed in the sidebar or the phone's chips
+let fmName = '', fmFeedId = '', fmFrom = null;
+function positionMenu(d, pt) {
   d.classList.remove('at'); d.style.left = d.style.top = '';
   d.showModal();
   if (pt && !isPhone()) {
@@ -5956,12 +6095,96 @@ function folderMenu(name, from, pt) {
     d.style.left = Math.max(8, Math.min(pt.x, innerWidth - r.width - 8)) + 'px';
     d.style.top = Math.max(8, Math.min(pt.y, innerHeight - r.height - 8)) + 'px';
   }
+}
+function folderMenu(name, from, pt) {
+  if (!folderNames().includes(name)) return;
+  const d = $('#dlg-fmenu');
+  if (d.open) d.close();
+  fmName = name; fmFeedId = ''; fmFrom = from;
+  $('#fm-title').textContent = name;
+  $('#fm-rename').hidden = false; $('#fm-read').hidden = false;
+  $('#fm-refresh').hidden = true; $('#fm-move').hidden = true; $('#fm-pair').hidden = true; $('#fm-unsub').hidden = true;
+  positionMenu(d, pt);
   $('#fm-rename').focus();
+}
+function feedMenu(feedId, from, pt) {
+  const f = S.feedMap.get(feedId); if (!f || f.home) return;
+  const d = $('#dlg-fmenu');
+  if (d.open) d.close();
+  fmName = ''; fmFeedId = feedId; fmFrom = from;
+  $('#fm-title').textContent = f.title;
+  $('#fm-rename').hidden = true; $('#fm-read').hidden = true;
+  $('#fm-refresh').hidden = false; $('#fm-move').hidden = false; $('#fm-unsub').hidden = false;
+  const canPair = isYtFeed(f) || isPodFeed(f);
+  const pb = $('#fm-pair');
+  pb.hidden = !canPair;
+  if (canPair) {
+    const target = isYtFeed(f) ? 'podcast' : 'YouTube';
+    pb.innerHTML = ic('link') + (f.pair ? `Manage paired ${target}…` : `Pair with ${target}…`);
+  }
+  positionMenu(d, pt);
+  $('#fm-refresh').focus();
+}
+let mvFeedId = '';
+function openMoveFeed(feedId) {
+  const f = S.feedMap.get(feedId); if (!f || f.home) return;
+  mvFeedId = feedId;
+  $('#mv-title').textContent = `Move “${f.title}”`;
+  const cur = f.folder || '';
+  const names = folderNames();
+  $('#mv-chips').innerHTML = `<button type="button" class="add-chip${!cur ? ' on' : ''}" data-mv="">No folder</button>`
+    + names.map(n => `<button type="button" class="add-chip${cur === n ? ' on' : ''}" data-mv="${esc(n)}">${esc(n)}</button>`).join('');
+  $('#mv-input').value = cur;
+  $('#dlg-move').showModal();
+  if (!touchy()) $('#mv-input').focus();
+}
+function applyMoveFeed(feedId, folder) {
+  const f = S.feedMap.get(feedId); if (!f || f.home) return;
+  const prev = f.folder || '', next = cleanName(folder);
+  $('#dlg-move').close();
+  if (prev === next) return;
+  f.folder = next; saveFeeds(); renderNav(); renderList();
+  if ($('#dlg-manage').open) renderManage();
+  toast(next ? `Moved ${f.title} to ${next}` : `Removed ${f.title} from ${prev}`, 'Undo', () => {
+    const curF = S.feedMap.get(feedId); if (!curF) return;
+    curF.folder = prev; saveFeeds(); renderNav(); renderList();
+    if ($('#dlg-manage').open) renderManage();
+  });
+}
+let cfResolve = null;
+function askConfirm({ title = 'Confirm', body = '', confirmLabel = 'Confirm', cancelLabel = 'Cancel', danger = false } = {}) {
+  const d = $('#dlg-confirm');
+  if (cfResolve) { const r = cfResolve; cfResolve = null; r(false); }
+  if (d.open) d.close();
+  $('#cf-title').textContent = title;
+  $('#cf-body').textContent = body;
+  const ok = $('#cf-ok'), cancel = $('#cf-cancel');
+  ok.textContent = confirmLabel;
+  cancel.textContent = cancelLabel;
+  ok.className = 'btn ' + (danger ? 'danger-fill' : 'primary');
+  return new Promise(resolve => {
+    cfResolve = resolve;
+    const finish = val => {
+      if (!cfResolve) return;
+      const r = cfResolve; cfResolve = null;
+      if (d.open) d.close();
+      r(val);
+    };
+    ok.onclick = () => finish(true);
+    cancel.onclick = () => finish(false);
+    d.onclose = () => { if (cfResolve) { const r = cfResolve; cfResolve = null; r(false); } };
+    d.showModal();
+    (danger ? cancel : ok).focus();
+  });
 }
 let pressed = 0; // when a long-press opened the menu: the finger lifting isn't also a tap
 function folderPress(root) {
   let timer = null, sx = 0, sy = 0;
-  const hit = e => e.target.closest?.('.nav-item.folder, .chip[data-view=folder]');
+  const hit = e => {
+    const b = e.target.closest?.('.nav-item.folder, .nav-item.feed, .chip[data-view=folder]');
+    return b && b.dataset.id === HOME.id ? null : b;
+  };
+  const openFor = (b, pt) => b.matches('.nav-item.feed') ? feedMenu(b.dataset.id, b, pt) : folderMenu(b.dataset.name, b, pt);
   const cancel = () => { clearTimeout(timer); timer = null; };
   root.addEventListener('pointerdown', e => {
     cancel();
@@ -5970,7 +6193,7 @@ function folderPress(root) {
     sx = e.clientX; sy = e.clientY;
     timer = setTimeout(() => {
       timer = null; if ($('#dlg-fmenu').open) return;
-      pressed = Date.now(); haptic('medium'); folderMenu(b.dataset.name, b);
+      pressed = Date.now(); haptic('medium'); openFor(b);
     }, 500);
   });
   root.addEventListener('pointermove', e => { if (timer && Math.hypot(e.clientX - sx, e.clientY - sy) > 10) cancel(); });
@@ -5982,7 +6205,7 @@ function folderPress(root) {
     e.preventDefault(); cancel();
     if ($('#dlg-fmenu').open) return; // touch: the long-press opened it already
     const r = b.getBoundingClientRect();
-    folderMenu(b.dataset.name, b, e.clientX || e.clientY ? { x: e.clientX, y: e.clientY } : { x: r.left + 24, y: r.bottom });
+    openFor(b, e.clientX || e.clientY ? { x: e.clientX, y: e.clientY } : { x: r.left + 24, y: r.bottom });
   });
 }
 // (on the folder under the finger, or on the menu's backdrop, which would close it); a new press starts afresh, so a
@@ -6043,7 +6266,10 @@ function syncSettingsUI() {
     else el.value = s[k];
   });
   $('#fs-val').textContent = s.fontSize + 'px' + (IN_APP && +document.documentElement.dataset.dt ? ` ${+document.documentElement.dataset.dt > 0 ? '+' : '−'} ${Math.abs(+document.documentElement.dataset.dt)} (iPhone text size)` : '');
-  $('#settings-body input[type=range]').setAttribute('aria-valuetext', s.fontSize + ' points');
+  if ($('#aa-fs-val')) $('#aa-fs-val').textContent = s.fontSize + 'px';
+  $$('dialog input[type=range][data-set=fontSize]').forEach(r => r.setAttribute('aria-valuetext', s.fontSize + ' points'));
+  if ($('#aa-fs-dec')) $('#aa-fs-dec').disabled = s.fontSize <= 15;
+  if ($('#aa-fs-inc')) $('#aa-fs-inc').disabled = s.fontSize >= 25;
   $('#s-version').textContent = 'Version ' + $('meta[name=feedme-version]').content + (window.native ? ' · iPhone app' : matchMedia('(display-mode: standalone)').matches ? ' · installed app' : ' · browser');
   if (IN_APP && $('#s-about').hidden) {
     // the app: an About section instead of the version line, and Home Assistant (optional) further down, not first
@@ -6109,7 +6335,12 @@ function bind() {
     e.preventDefault(); e.stopPropagation(); e.target.click();
   });
 
+  const openSettings = () => { closeDrawer(); syncSettingsUI(); renderAccount(); $('#dlg-settings').showModal(); if (AC.auth && Date.now() - AC.last > 60e3) sync(); };
+  const openManage = () => { closeDrawer(); renderManage(); $('#dlg-manage').showModal(); };
+
   $('#nav').addEventListener('click', e => {
+    if (e.target.closest('#btn-add')) { openAdd(); return; }
+    if (e.target.closest('#btn-manage')) { openManage(); return; }
     const t = e.target.closest('[data-toggle]');
     if (t) { e.stopPropagation(); const k = t.dataset.toggle; S.settings.collapsed[k] = !S.settings.collapsed[k]; saveSettings(); renderNav(); return; }
     const b = e.target.closest('[data-view]'); if (b) setView(viewOf(b));
@@ -6236,6 +6467,12 @@ function bind() {
   $('#scrim').onclick = closeDrawer;
   $('#btn-refresh').onclick = () => refreshAll();
   $('#btn-markall').onclick = markAllRead;
+  $('#btn-lmore').onclick = () => $('#dlg-lmore').showModal();
+  $('#lm-markall').onclick = () => { $('#dlg-lmore').close(); markAllRead(); };
+  $('#lm-refresh').onclick = () => { $('#dlg-lmore').close(); refreshAll(); };
+  $('#lm-add').onclick = () => { $('#dlg-lmore').close(); openAdd(); };
+  $('#lm-manage').onclick = () => { $('#dlg-lmore').close(); openManage(); };
+  $('#lm-settings').onclick = () => { $('#dlg-lmore').close(); openSettings(); };
   $('#btn-back').onclick = goBack;
   $('#btn-view').onclick = () => {
     syncSettingsUI();
@@ -6255,13 +6492,27 @@ function bind() {
   $('#btn-read').onclick = () => toggleRead();
   $('#btn-star').onclick = () => toggleStar();
   $('#btn-full').onclick = () => toggleFull();
+  $('#btn-aa').onclick = () => { syncSettingsUI(); $('#dlg-aa').showModal(); };
+  $('#aa-fs-dec').onclick = () => setSetting('fontSize', Math.max(15, (+S.settings.fontSize || 19) - 1));
+  $('#aa-fs-inc').onclick = () => setSetting('fontSize', Math.min(25, (+S.settings.fontSize || 19) + 1));
   $('#btn-share').onclick = () => share();
   $('#btn-open').onclick = () => openOriginal();
+  $('#btn-rmore').onclick = () => {
+    const a = S.articles.get(S.selectedId); if (!a) return;
+    $('#rm-read').innerHTML = ic('dot', a.read ? '' : 'fill') + (a.read ? 'Mark as unread' : 'Mark as read');
+    $('#rm-open').disabled = !a.link;
+    $('#rm-prev').disabled = !nextIn(-1);
+    $('#rm-next').disabled = !nextIn(1);
+    $('#dlg-rmore').showModal();
+  };
+  $('#rm-read').onclick = () => { $('#dlg-rmore').close(); toggleRead(); };
+  $('#rm-open').onclick = () => { $('#dlg-rmore').close(); openOriginal(); };
+  $('#rm-prev').onclick = () => { $('#dlg-rmore').close(); move(-1); };
+  $('#rm-next').onclick = () => { $('#dlg-rmore').close(); move(1); };
   $('.subbar .seg').addEventListener('click', e => { const b = e.target.closest('[data-filter]'); if (b) setFilter(b.dataset.filter); });
   let st; $('#search').addEventListener('input', e => { clearTimeout(st); st = setTimeout(() => { S.query = e.target.value; S.listLimit = 200; renderList({ top: true }); }, 120); });
 
   // add
-  $('#btn-add').onclick = () => openAdd();
   $('#add-import').onclick = () => { $('#dlg-add').close(); pickOpml(); };
   $('#add-clear').onclick = () => {
     $('#add-url').value = '';
@@ -6382,7 +6633,6 @@ function bind() {
   });
 
   // manage
-  $('#btn-manage').onclick = () => { renderManage(); $('#dlg-manage').showModal(); };
   const manageEdit = i => {
     const f = S.feedMap.get(i.closest('tr')?.dataset.id), k = i.dataset.k; if (!f || !k) return;
     const v = i.value.trim() || (k === 'title' ? host(f.url) : '');
@@ -6508,6 +6758,12 @@ function bind() {
   folderPress($('#nav')); folderPress($('#chips'));
   $('#fm-rename').onclick = () => { $('#dlg-fmenu').close(); openRename(fmName, fmFrom); };
   $('#fm-read').onclick = () => { $('#dlg-fmenu').close(); markRead([...S.articles.values()].filter(a => inView(a, { type: 'folder', name: fmName }))); };
+  $('#fm-refresh').onclick = () => { $('#dlg-fmenu').close(); const f = S.feedMap.get(fmFeedId); if (f) refreshAll([f]); };
+  $('#fm-move').onclick = () => { $('#dlg-fmenu').close(); openMoveFeed(fmFeedId); };
+  $('#fm-pair').onclick = () => { $('#dlg-fmenu').close(); closeDrawer(); openPairDialog(fmFeedId); };
+  $('#fm-unsub').onclick = () => { $('#dlg-fmenu').close(); removeFeedWithUndo(fmFeedId); };
+  $('#mv-chips').addEventListener('click', e => { const b = e.target.closest('[data-mv]'); if (b) applyMoveFeed(mvFeedId, b.dataset.mv); });
+  $('#mv-form').addEventListener('submit', e => { if (e.submitter && e.submitter.value !== 'go') return; e.preventDefault(); applyMoveFeed(mvFeedId, $('#mv-input').value); });
   $('#v-rename').onclick = () => { const v = S.view; $('#dlg-view').close(); if (v.type === 'folder') openRename(v.name, $('#btn-view')); };
   $('#rn-name').addEventListener('input', renameNote);
   // Return renames. WebKit keeps the Return that closes the field's suggestions from submitting: if it didn't pick one
@@ -6522,7 +6778,8 @@ function bind() {
   $('#m-export').onclick = exportOPML;
 
   // settings
-  $('#btn-settings').onclick = () => { syncSettingsUI(); renderAccount(); $('#dlg-settings').showModal(); if (AC.auth && Date.now() - AC.last > 60e3) sync(); };
+  $('#btn-settings').onclick = openSettings;
+  $('#s-manage-feeds').onclick = () => { $('#dlg-settings').close(); openManage(); };
   $('#s-account').addEventListener('click', e => { const b = e.target.closest('[data-acct]'); if (b) accountAction(b.dataset.acct); });
   $('#w-list').addEventListener('change', e => {
     if (e.target.classList.contains('wfold')) $$('input[data-u]', e.target.closest('.wgrp')).forEach(i => i.checked = e.target.checked);
@@ -6537,34 +6794,53 @@ function bind() {
   $('#w-go').onclick = welcomeDone;
   $('#w-add').onclick = () => { $('#dlg-welcome').close(); openAdd(); };
   $('#dlg-welcome').addEventListener('close', () => { if (S.feeds.length && AC.welcome?.topics) AC.welcome = null; renderList(); });
-  $$('#settings-body, #view-body').forEach(d => d.addEventListener('click', e => {
+  $$('#settings-body, #view-body, #aa-body').forEach(d => d.addEventListener('click', e => {
     const b = e.target.closest('.seg[data-set] button'); if (!b) return;
     setSetting(b.parentElement.dataset.set, b.dataset.v);
   }));
   matchMedia('(max-width:760px)').addEventListener?.('change', () => renderList());
-  $$('#settings-body input[data-set], #settings-body select[data-set]').forEach(el => el.addEventListener('input', () => {
+  $$('#settings-body input[data-set], #settings-body select[data-set], #aa-body input[data-set]').forEach(el => el.addEventListener('input', () => {
     const k = el.dataset.set;
     setSetting(k, el.type === 'checkbox' ? el.checked : el.type === 'range' || el.tagName === 'SELECT' ? +el.value : el.value);
   }));
   $('#s-proxies').addEventListener('change', e => { S.settings.proxies = e.target.value.split('\n').map(s => s.trim()).filter(Boolean); S.settings.customProxies = true; S.feeds.forEach(f => delete f.via); saveSettings(); saveFeeds(); toast('Proxies saved'); });
-  $('#s-import').onclick = pickOpml;
-  $('#s-export').onclick = exportOPML;
-  $('#s-clear').onclick = () => {
-    if (!confirm('Remove all cached articles (except starred)? They’ll be re-fetched on next refresh as unread.')) return;
+  $('#s-clear').onclick = async () => {
+    if (!await askConfirm({
+      title: 'Clear cached articles?',
+      body: 'Starred articles are kept. Everything else will be re-fetched on next refresh as unread.',
+      confirmLabel: 'Clear cache',
+      danger: true,
+    })) return;
     ytClearActive(false);
     const dels = [...S.articles.values()].filter(a => !a.starred).map(a => a.id);
     dels.forEach(id => S.articles.delete(id)); DB.write([], dels);
     S.feeds.forEach(f => delete f.lastFetched); saveFeeds(); S.selectedId = null; render(); toast('Cleared');
   };
   $('#s-reset').onclick = async () => {
-    if (!confirm(AC.auth ? 'Delete all subscriptions, articles and settings on this device? Your Home Assistant profile keeps your subscriptions and stars, and they come back here.' : 'Delete all subscriptions, articles and settings on this device?')) return;
+    if (!await askConfirm({
+      title: 'Reset everything?',
+      body: AC.auth
+        ? 'This deletes all subscriptions, articles, and settings on this device. Your Home Assistant profile keeps your subscriptions and stars, and they come back here.'
+        : 'This deletes all subscriptions, articles, and settings on this device.',
+      confirmLabel: 'Reset everything',
+      danger: true,
+    })) return;
     if (NATIVE) await NATIVE.call('audio.unload').catch(() => {});
     if (nativeHas('doctor')) await window.native.call('doctor.reset').catch(() => {});
     ['feedme.feeds', 'feedme.settings', 'feedme.gone', 'feedme.stars', 'feedme.acct', 'feedme.local', 'feedme.icons', 'feedme.picked'].forEach(k => localStorage.removeItem(k)); DB.clear(); location.reload();
   };
 
   $$('dialog [data-close]').forEach(b => b.onclick = () => b.closest('dialog').close());
-  $$('dialog').forEach(d => d.addEventListener('click', e => { if (e.target === d) d.close(); }));
+  $$('dialog').forEach(d => {
+    let downOut = false;
+    const outside = e => {
+      const r = d.getBoundingClientRect();
+      return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+    };
+    d.addEventListener('pointerdown', e => { downOut = e.target === d && outside(e); });
+    d.addEventListener('pointerup', e => { if (downOut && outside(e)) d.close(); downOut = false; });
+    d.addEventListener('pointercancel', () => { downOut = false; });
+  });
 
   // OPML file input / drag-drop / launch from OS
   $('#file-opml').addEventListener('change', async e => { const f = e.target.files[0]; if (f) handleOpmlText(await f.text()); });
@@ -7069,7 +7345,7 @@ async function homeAction(a, i) {
   if (!a.read) { a.read = true; markDirty(a); updateItem(a); scheduleNavOnly(); updateReaderBar(); }
   if (x.url) return homeOpen(x.url);
   const c = x.call; if (!c?.domain || !c.service) return;
-  if (x.confirm && !confirm(x.confirm)) return;
+  if (x.confirm && !await askConfirm({ title: x.label || 'Confirm action', body: x.confirm, confirmLabel: x.label || 'Continue' })) return;
   try {
     await haCall({ type: 'call_service', domain: c.domain, service: c.service, service_data: c.data || {}, ...(c.target ? { target: c.target } : {}) });
     toast(`${x.label}: done`); setTimeout(homeTick, 1500);
@@ -7323,10 +7599,10 @@ function renderAccount() {
   if (NAUTH) { renderAppAccount(el); return labelControls(el); }
   if (!haHosted()) { el.innerHTML = ''; return; }
   const u = AC.user;
-  el.innerHTML = `<div class="sect">Account</div>` + (AC.auth
-    ? `<div class="setrow"><span>${u ? `Signed in as <b>${esc(u.name)}</b>` : 'Signed in'}<br><span class="hint">${AC.err ? `Couldn't sync: ${esc(AC.err)}` : AC.last ? `Your subscriptions and starred articles follow you to every device · synced ${AC.last > Date.now() - 60e3 ? 'just now' : ago(AC.last) + ' ago'}` : 'Syncing…'}</span></span><button class="btn" data-acct="signout">Sign out</button></div>`
-      + (u?.is_admin ? `<div class="setrow"><span>Starter feeds for new accounts<br><span class="hint">${AC.starter ? `${AC.starter.starter.length} feeds from ${esc(AC.starter.by || 'an admin')}, all ticked; each person unticks what they don't want` : 'Not set: new accounts start from the built-in list'}</span></span><button class="btn" data-acct="starter">Use my ${S.feeds.length}</button></div>` : '')
-    : `<div class="setrow"><span>Not signed in<br><span class="hint">Sign in with your Home Assistant account and your subscriptions and starred articles follow you to every device. Opening Feed Me from Home View's Apps signs you in by itself.</span></span><button class="btn primary" data-acct="signin">Sign in</button></div>`);
+  el.innerHTML = `<div class="sect">Account</div><div class="sgroup">` + (AC.auth
+    ? `<div class="setrow"><span>${u ? `Signed in as <b>${esc(u.name)}</b>` : 'Signed in'}<br><span class="hint">${AC.err ? `Couldn't sync: ${esc(AC.err)}` : AC.last ? `Synced ${AC.last > Date.now() - 60e3 ? 'just now' : ago(AC.last) + ' ago'}` : 'Syncing…'}</span></span><button class="btn" data-acct="signout">Sign out</button></div>`
+      + (u?.is_admin ? `<div class="setrow"><span>Starter feeds for new accounts<br><span class="hint">${AC.starter ? `${AC.starter.starter.length} feeds from ${esc(AC.starter.by || 'an admin')}` : 'Not set (using built-in list)'}</span></span><button class="btn" data-acct="starter">Use my ${S.feeds.length}</button></div>` : '')
+    : `<div class="setrow"><span>Not signed in<br><span class="hint">Sign in with Home Assistant to sync feeds and stars across devices.</span></span><button class="btn primary" data-acct="signin">Sign in</button></div>`) + `</div>`;
   $('#s-local').textContent = AC.auth ? 'Subscriptions and starred articles are kept in your Home Assistant profile; everything else stays on this device.' : 'Everything is stored on this device only.';
 }
 // The app: Home Assistant is optional (address, sign-in, or keep this phone to itself); without it nothing asks for it.
@@ -7334,15 +7610,15 @@ function renderAppAccount(el) {
   const ha = window.native.ha || (haHosted() ? location.origin : ''), u = AC.user, off = noSync();
   const sect = `<div class="sect">Home Assistant</div>`;
   if (!ha) {
-    el.innerHTML = sect + `<div class="setrow"><span>Not connected<br><span class="hint">Optional. If you run Home Assistant at home, Feed Me can sync your subscriptions and stars between your devices through your own server.</span></span></div>
-      <div class="setrow"><input class="input" id="s-ha-url" type="url" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Your Home Assistant address" aria-label="Home Assistant address" style="flex:1;min-width:0"><button class="btn primary" data-acct="connect">Connect</button></div>`;
+    el.innerHTML = sect + `<div class="sgroup"><div class="setrow"><span>Not connected<br><span class="hint">Optional — sync feeds and stars through your own Home Assistant server.</span></span></div>
+      <div class="setrow"><input class="input" id="s-ha-url" type="url" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Your Home Assistant address" aria-label="Home Assistant address" style="flex:1;min-width:0"><button class="btn primary" data-acct="connect">Connect</button></div></div>`;
   } else {
-    el.innerHTML = sect + (AC.auth
-      ? `<div class="setrow"><span>${u ? `Signed in as <b>${esc(u.name)}</b>` : 'Signed in'}<br><span class="hint">${off ? 'Not syncing on this phone' : AC.err ? `Couldn't sync: ${esc(AC.err)}` : AC.last ? `Your subscriptions and starred articles follow you to every device · synced ${AC.last > Date.now() - 60e3 ? 'just now' : ago(AC.last) + ' ago'}` : 'Syncing…'}</span></span><button class="btn" data-acct="signout">Sign out</button></div>`
-        + (u?.is_admin ? `<div class="setrow"><span>Starter feeds for new accounts<br><span class="hint">${AC.starter ? `${AC.starter.starter.length} feeds from ${esc(AC.starter.by || 'an admin')}, all ticked; each person unticks what they don't want` : 'Not set: new accounts start from the built-in list'}</span></span><button class="btn" data-acct="starter">Use my ${S.feeds.length}</button></div>` : '')
-      : `<div class="setrow"><span>Not signed in<br><span class="hint">Sign in with your Home Assistant account and your subscriptions and starred articles follow you to every device.</span></span><button class="btn primary" data-acct="signin">Sign in</button></div>`)
+    el.innerHTML = sect + `<div class="sgroup">` + (AC.auth
+      ? `<div class="setrow"><span>${u ? `Signed in as <b>${esc(u.name)}</b>` : 'Signed in'}<br><span class="hint">${off ? 'Not syncing on this phone' : AC.err ? `Couldn't sync: ${esc(AC.err)}` : AC.last ? `Synced ${AC.last > Date.now() - 60e3 ? 'just now' : ago(AC.last) + ' ago'}` : 'Syncing…'}</span></span><button class="btn" data-acct="signout">Sign out</button></div>`
+        + (u?.is_admin ? `<div class="setrow"><span>Starter feeds for new accounts<br><span class="hint">${AC.starter ? `${AC.starter.starter.length} feeds from ${esc(AC.starter.by || 'an admin')}` : 'Not set (using built-in list)'}</span></span><button class="btn" data-acct="starter">Use my ${S.feeds.length}</button></div>` : '')
+      : `<div class="setrow"><span>Not signed in<br><span class="hint">Sign in with Home Assistant to sync feeds and stars across devices.</span></span><button class="btn primary" data-acct="signin">Sign in</button></div>`)
       + `<div class="setrow"><label for="s-ha-nosync">Don't sync on this phone<br><span class="hint">Subscriptions and stars stay on this phone only.</span></label><input type="checkbox" id="s-ha-nosync" data-acct="nosync"${off ? ' checked' : ''}></div>`
-      + `<div class="setrow"><span>${esc(ha)}</span>${window.native.ha ? `<button class="btn" data-acct="disconnect">Disconnect</button>` : ''}</div>`;
+      + `<div class="setrow"><span>${esc(ha)}</span>${window.native.ha ? `<button class="btn" data-acct="disconnect">Disconnect</button>` : ''}</div></div>`;
   }
   $('#s-local').textContent = AC.auth && !off ? 'Subscriptions and starred articles are kept in your Home Assistant profile; everything else stays on this device.' : 'Everything is stored on this device only.';
 }
@@ -7356,7 +7632,7 @@ async function accountAction(act) {
     return;
   }
   if (act === 'disconnect') {
-    if (!confirm('Disconnect Home Assistant on this phone? Your feeds stay here, and stay in your Home Assistant profile.')) return;
+    if (!await askConfirm({ title: 'Disconnect Home Assistant?', body: 'Your feeds stay on this phone, and stay in your Home Assistant profile.', confirmLabel: 'Disconnect', danger: true })) return;
     flush(); savePlace(); AC.auth = null;
     return nCall('ha.set', { url: null }).catch(e => toast(e.message));
   }
@@ -7366,14 +7642,14 @@ async function accountAction(act) {
     return renderAccount();
   }
   if (act === 'signout') {
-    if (!confirm('Sign out of Feed Me on this device? Your feeds stay here, and stay in your Home Assistant profile.')) return;
+    if (!await askConfirm({ title: 'Sign out of Feed Me?', body: 'Your feeds stay on this device, and stay in your Home Assistant profile.', confirmLabel: 'Sign out', danger: true })) return;
     const d = AC.auth; haSave(null); AC.user = null; AC.last = 0; localStorage.setItem('feedme.signedout', '1');
     if (NAUTH) nCall('auth.signOut').catch(() => {});
     else if (d?.from === 'feedme' && d.refresh_token) fetch(haBase() + '/auth/revoke', { method: 'POST', body: new URLSearchParams({ token: d.refresh_token }) }).catch(() => {});
     return renderAccount();
   }
   if (act === 'starter') {
-    if (!confirm(`New accounts will start with your ${S.feeds.length} feeds ticked. OK?`)) return;
+    if (!await askConfirm({ title: 'Set starter feeds?', body: `New accounts will start with your ${S.feeds.length} feeds ticked.`, confirmLabel: 'Set starter feeds' })) return;
     try { await offerStarter(); toast('New accounts start with your feeds'); } catch (e) { toast(e.message); }
     renderAccount();
   }

@@ -98,7 +98,12 @@ enum Podcasts {
     /// start it over: the intent plays the newest episode instead).
     static func resume() -> Bool {
         let engine = AudioEngine.shared
-        if engine.currentKey != nil { guard !engine.isAtEnd else { return false }; engine.play(); return true }
+        if engine.currentKey != nil {
+            guard !engine.isAtEnd else { return false }
+            engine.play()
+            if engine.isNativeGen, let ep = engine.currentEpisodeInfo() { showInPage(ep) }
+            return true
+        }
         guard let last = SharedStore.read(PlayerSnapshot.self, SharedStore.playerKey), !last.finished else { return false }
         start(last.episode, rate: last.rate)
         return true
