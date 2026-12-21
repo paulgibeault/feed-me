@@ -258,7 +258,13 @@ button{cursor:pointer;background:none;border:0;padding:0}
 #rprog{position:absolute;left:0;top:0;height:2px;background:var(--accent);width:0;z-index:2}
 #rscroll{flex:1;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
 /* always 1px taller than the reader: a short story still scrolls, so iOS never hands the swipe to the page behind */
-#rbody{min-height:calc(100% + 1px)}
+#rbody,.rpbody{min-height:calc(100% + 1px)}
+/* the reader pager (phone only): the previous and next articles wait, rendered, in panes either side of #rscroll */
+#rpager{flex:1;min-height:0;display:flex;position:relative}
+#rpager>#rscroll{min-width:0}
+.rpane,#rp-end{display:none}
+.post .player.still img{width:100%;height:100%;object-fit:cover;display:block}
+.content .pg-embed{width:100%;aspect-ratio:16/9;border-radius:8px;background:var(--bg2)}
 .reader.empty .rbar .iconbtn:not(.keep){visibility:hidden}
 .post{max-width:var(--measure);margin:0 auto;padding:28px 28px calc(90px + var(--sb));font-family:var(--rfont);font-size:var(--fs);line-height:1.65}
 .kicker{display:flex;align-items:center;gap:8px;font-family:var(--ui);font-size:calc(13px + var(--fa));font-weight:600;color:var(--accent);text-decoration:none}
@@ -676,6 +682,13 @@ dialog.fmenu.at{position:fixed;margin:0;right:auto;bottom:auto}
   body.has-mini #rtop{bottom:64px}
   #rprog{top:var(--st)}
   #rscroll{padding-top:var(--st)}
+  /* neighbors sit just off screen, clipped; contain keeps their layout from ever touching the page's */
+  #rpager{overflow:hidden}
+  .rpane{display:block;position:absolute;inset:0;overflow:hidden;contain:strict;padding-top:var(--st);background:var(--bg);transform:translate3d(100%,0,0);pointer-events:none}
+  #rp-prev{transform:translate3d(-100%,0,0)}
+  #rp-end{display:block;position:absolute;left:0;top:50%;width:120px;margin-top:-.7em;text-align:center;font-family:var(--ui);font-size:calc(13px + var(--fc));color:var(--muted);opacity:0;pointer-events:none}
+  /* Previous / Next: the swipe on screen, and still buttons for VoiceOver */
+  .rbar .sr-phone{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
   .notice{flex-wrap:wrap}
   .notice .btn{margin-left:0;width:100%;justify-content:center}
   body.reading #toast{bottom:calc(64px + var(--sb))}
@@ -787,8 +800,8 @@ dialog.fmenu.at{position:fixed;margin:0;right:auto;bottom:auto}
     <div id="rprog"></div>
     <div class="rbar" id="rbar">
       <button class="iconbtn only-phone keep" id="btn-back" data-ic="back" aria-label="Back"></button>
-      <button class="iconbtn hide-phone navbtn" id="btn-prev" data-ic="up" title="Previous (k)" aria-label="Previous"></button>
-      <button class="iconbtn hide-phone navbtn" id="btn-next" data-ic="down" title="Next (j)" aria-label="Next"></button>
+      <button class="iconbtn sr-phone navbtn" id="btn-prev" data-ic="up" title="Previous (k)" aria-label="Previous article"></button>
+      <button class="iconbtn sr-phone navbtn" id="btn-next" data-ic="down" title="Next (j)" aria-label="Next article"></button>
       <div class="spacer"></div>
       <button class="iconbtn hide-phone" id="btn-read" data-ic="dot" title="Mark unread (m)" aria-label="Mark as unread"></button>
       <button class="iconbtn" id="btn-star" data-ic="star" title="Star (s)" aria-label="Star"></button>
@@ -798,7 +811,12 @@ dialog.fmenu.at{position:fixed;margin:0;right:auto;bottom:auto}
       <button class="iconbtn hide-phone" id="btn-open" data-ic="external" title="Open original (o)" aria-label="Open original"></button>
       <button class="iconbtn only-phone" id="btn-rmore" data-ic="more" title="More options" aria-label="More options"></button>
     </div>
-    <div id="rscroll"><div id="rbody"></div></div>
+    <div id="rpager">
+      <div id="rscroll"><div id="rbody"></div></div>
+      <div class="rpane" id="rp-prev" aria-hidden="true" inert><div class="rpbody"></div></div>
+      <div class="rpane" id="rp-next" aria-hidden="true" inert><div class="rpbody"></div></div>
+      <div id="rp-end" aria-hidden="true"></div>
+    </div>
     <button class="fab" id="rtop" data-ic="up" title="Back to top" aria-label="Back to top of article"></button>
   </main>
 </div>
@@ -975,8 +993,6 @@ dialog.fmenu.at{position:fixed;margin:0;right:auto;bottom:auto}
   <div class="db">
     <button class="mitem" id="rm-read" data-ic="dot">Mark as unread</button>
     <button class="mitem" id="rm-open" data-ic="external">Open original</button>
-    <button class="mitem" id="rm-prev" data-ic="up">Previous article</button>
-    <button class="mitem" id="rm-next" data-ic="down">Next article</button>
   </div>
 </dialog>
 
@@ -4807,6 +4823,27 @@ function renderReader() {
     doctorSync(true);
     return;
   }
+  const r = readerHtml(a);
+  if (r.vidArt && YTW.autoplayNext === r.vidArt.id) YTW.autoplayNext = ''; // asked to start playing: this is it
+  // the pager already built this page in a neighbor pane (pictures decoded): move it in rather than build it again,
+  // then put the real player back where its still picture is
+  const pre = pgTake(a.id, r.still);
+  if (pre) {
+    body.replaceChildren(pre);
+    const st = r.player !== r.stillPlayer && $(':scope > .player.still', pre);
+    if (st) { st.insertAdjacentHTML('beforebegin', r.player); st.remove(); }
+  } else body.innerHTML = r.html;
+  const { aud, vid, directVid, durVal } = r;
+  if (aud || vid || directVid) linkTimestamps($('.content', body), durVal);
+  if (aud) updateEpisodeUI();
+  if (vid) { ytWatch(body); updateVideoUI(); wireToolbar($('.vctl', body)); }
+  doctorSync(true);
+  updateReaderBar();
+}
+
+// An article's page as HTML, with no side effects. html is the reader's; still is the same page with a picture where
+// the player goes, for the pager's neighbor panes (nothing loads or plays there until the page becomes current)
+function readerHtml(a) {
   const f = S.feedMap.get(a.feedId);
   const { vid: pVid, pod: pPod } = pairRole(a);
   const paired = !!(pVid && pPod);
@@ -4828,7 +4865,6 @@ function renderReader() {
   // player page (YT_WRAP), or else the picture opens the video in a browser sheet
   const ytStart = vidArt && !vidArt.done && (vidArt.pos || 0) >= 5 ? Math.floor(vidArt.pos) : 0;
   const ytAuto = !!(vidArt && YTW.autoplayNext === vidArt.id);
-  if (ytAuto) YTW.autoplayNext = '';
   const player = directVid && !NATIVE
     ? `<div class="player"><video src="${esc(a.audio)}" controls playsinline preload="metadata"${a.image ? ` poster="${esc(a.image)}"` : ''}></video></div>`
     : !vid ? ''
@@ -4846,12 +4882,14 @@ function renderReader() {
     : `<div class="ep-btns"><button class="btn primary" data-act="play" data-aid="${esc(audArt.id)}"></button>${APP_DL ? `<button class="btn" data-act="dl" data-aid="${esc(audArt.id)}"></button>` : ''}${podPairAction}</div>`) : '';
   const artLink = safeUrl(a.link), kickerLink = safeUrl(f?.siteUrl) || artLink;
   const durVal = (audArt?.dur || pPod?.dur || vidArt?.dur || 0);
-  body.innerHTML = `<article class="post">
+  const pic = a.image || vidArt?.image || (vid ? `https://i.ytimg.com/vi/${encodeURIComponent(vid)}/hqdefault.jpg` : '');
+  const stillPlayer = /<(iframe|video)\b/.test(player) ? `<div class="player still">${pic ? `<img src="${esc(pic)}" alt="" referrerpolicy="no-referrer">` : ''}</div>` : player;
+  const page = player => `<article class="post">
     ${!kickerLink ? `<span class="kicker">${favicon(f)} ${esc(f?.title || '')}</span>` : `<a class="kicker" href="${esc(kickerLink)}" target="_blank" rel="noopener noreferrer">${favicon(f)} ${esc(f?.title || '')}</a>`}
     <h1 tabindex="-1">${!artLink ? esc(a.title) : `<a href="${esc(artLink)}" target="_blank" rel="noopener noreferrer">${esc(a.title)}</a>`}</h1>
     <div class="byline">${a.author ? `<span>${esc(a.author)}</span>` : ''}<span title="${esc(fullDate(a.date))}">${esc(shortDate(a.date))}</span>${durVal ? `<span>${fmtDur(durVal)}</span>` : words && !vid ? `<span>${mins} min read</span>` : ''}</div>
     ${offlinePaired ? `<div class="notice">${ic('headphones')}<span>Offline — playing the paired podcast audio.</span></div>` : ''}
-    ${player}${vid ? videoBar(vidArt, pPod) : ''}${aud ? `<div class="episode" data-aid="${esc(audArt.id)}">${audArt.image ? `<img class="ep-art" src="${esc(audArt.image)}" alt="" referrerpolicy="no-referrer">` : ''}<div class="ep-ctl">${epBtns}<span class="ep-time"></span><div class="ep-bar"><i></i></div></div></div>` : ''}${heroNeeded ? `<figure class="hero"><img src="${esc(a.image)}" alt="" referrerpolicy="no-referrer"></figure>` : ''}
+    ${player}${vid ? videoBar(vidArt, pPod, a.id) : ''}${aud ? `<div class="episode" data-aid="${esc(audArt.id)}">${audArt.image ? `<img class="ep-art" src="${esc(audArt.image)}" alt="" referrerpolicy="no-referrer">` : ''}<div class="ep-ctl">${epBtns}<span class="ep-time"></span><div class="ep-bar"><i></i></div></div></div>` : ''}${heroNeeded ? `<figure class="hero"><img src="${esc(a.image)}" alt="" referrerpolicy="no-referrer"></figure>` : ''}
     ${thin ? `<div class="notice">${ic('doc')}<span>This feed only includes a preview.</span><button class="btn" data-act="full">Load full article</button></div>` : ''}
     ${showFull ? `<div class="notice">${ic('doc')}<span>Showing text extracted from the original page.</span><button class="btn" data-act="full">Show feed version</button></div>` : ''}
     <div class="content">${content || `<p>${esc(notesArt.text || a.text)}</p>`}</div>
@@ -4860,11 +4898,7 @@ function renderReader() {
       ${nx ? `<button class="next" data-act="next" data-id="${esc(nx.id)}"><small>Up next</small><b>${esc(nx.title)}</b><span>${esc(S.feedMap.get(nx.feedId)?.title || '')} · ${ago(nx.date)}</span></button>` : `<p class="hint">That's the end of this list. ✨</p>`}
     </div>
   </article>`;
-  if (aud || vid || directVid) linkTimestamps($('.content', body), durVal);
-  if (aud) updateEpisodeUI();
-  if (vid) { ytWatch(body); updateVideoUI(); wireToolbar($('.vctl', body)); }
-  doctorSync(true);
-  updateReaderBar();
+  return { html: page(player), still: page(stillPlayer), player, stillPlayer, vidArt, aud, vid, directVid, durVal };
 }
 
 function wireToolbar(bar) {
@@ -4890,9 +4924,9 @@ function wireToolbar(bar) {
   });
 }
 
-function videoBar(a, pod = null) {
-  const nx = ytNextItem(S.selectedId);
-  const qn = tvQueueFrom(S.selectedId).length;
+function videoBar(a, pod = null, id = S.selectedId) {
+  const nx = ytNextItem(id);
+  const qn = tvQueueFrom(id).length;
   const hasApp = nativeHas('openApp');
   const t = a.pos || 0, d = a.dur || pod?.dur || 0, cont = t >= 5 && !a.done;
   const playLabel = a.done ? 'Play again' : cont ? 'Resume' : 'Play';
@@ -4945,6 +4979,177 @@ function updateReaderBar() {
   sb.setAttribute('aria-pressed', !!a.starred);
   fb.classList.toggle('on', fullShown(a)); fb.disabled = !a.link; fb.setAttribute('aria-pressed', fullShown(a));
   $('#btn-prev').disabled = !nextIn(-1); $('#btn-next').disabled = !nextIn(1);
+  pgSoon(); // whatever changed here may change the neighbors too
+}
+
+/* ---------- reader pager ----------
+   On a phone, swipe sideways in the reader for the next / previous article in the list's order (nextIn, as j / k and
+   Previous / Next). The neighbors wait in panes either side, already built with their first pictures decoded, so
+   the page under the finger is the real one; when it lands, renderReader moves that DOM into #rbody rather than
+   building it again (pgTake). The panes are still copies: no iframe or player exists in them (each waits, detached
+   and inert, until its page is current), and building them marks nothing read and changes no state. */
+const PG = { timer: 0, drag: null, busy: false, raf: 0, hint: null };
+const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const pgPanes = () => [$('#rp-prev'), $('#rp-next')];
+function pgBuild(pane, a) {
+  const body = pane.firstElementChild;
+  if (!a) { if (pane._id) { body.replaceChildren(); pane._id = pane._h = ''; } return; }
+  const { still } = readerHtml(a);
+  if (pane._id === a.id && pane._h === still) return;
+  tplEl.innerHTML = still; // a template's content is inert: nothing in it loads yet
+  const art = tplEl.content.firstElementChild, stash = [];
+  // embeds and media wait aside, never connected, behind a box of the size they'll take
+  for (const el of art.querySelectorAll('iframe,video,audio,embed,object')) {
+    const ph = document.createElement('div'), w = +el.getAttribute('width'), h = +el.getAttribute('height');
+    ph.className = 'pg-embed';
+    if (el.localName === 'audio') ph.style.cssText = 'width:300px;max-width:100%;height:54px;aspect-ratio:auto';
+    else if (el.localName !== 'iframe') ph.style.cssText = `width:${w || 300}px;max-width:100%;aspect-ratio:${w && h ? `${w}/${h}` : '2/1'}`;
+    el.replaceWith(ph); stash.push([ph, el]);
+  }
+  art._stash = stash;
+  const imgs = [...art.querySelectorAll('img')].slice(0, 4);
+  for (const i of imgs) i.loading = 'eager'; // the first screenful: fetched and decoded now, not as it slides in
+  body.replaceChildren(art); tplEl.innerHTML = '';
+  pane._id = a.id; pane._h = still;
+  for (const i of imgs) i.decode?.().catch(() => {});
+}
+// the pane's page for this article, if it's built from exactly this HTML (else the reader builds it afresh)
+function pgTake(id, still) {
+  for (const pane of pgPanes()) {
+    const art = pane.firstElementChild.firstElementChild;
+    if (!art || pane._id !== id || pane._h !== still) continue;
+    pane._id = pane._h = '';
+    for (const [ph, el] of art._stash || []) ph.replaceWith(el);
+    art._stash = null;
+    return art;
+  }
+  return null;
+}
+function pgSoon() {
+  clearTimeout(PG.timer);
+  if (isPhone() && document.body.classList.contains('reading')) PG.timer = setTimeout(pgPrep, 120);
+}
+// next first (the way most people read), then previous in a task of its own, so neither makes a long frame
+function pgPrep() {
+  if (PG.drag?.on || PG.busy) return pgSoon();
+  if (!S.selectedId || !document.body.classList.contains('reading')) return;
+  const [p, n] = pgPanes();
+  pgBuild(n, nextIn(1));
+  PG.timer = setTimeout(() => { pgBuild(p, nextIn(-1)); pgHint(); });
+}
+// once, the first time an article opens on a phone: the next page peeks in, and a word about the swipe
+function pgHint() {
+  if (localStorage.getItem('feedme.pagerHint') || !$('#rp-next')._id || !document.body.classList.contains('reading')) return;
+  localStorage.setItem('feedme.pagerHint', '1');
+  toast('Swipe sideways for the next article');
+  if (calm()) return;
+  const w = $('#rpager').clientWidth, peek = (el, at) => el.animate([{ transform: `translate3d(${at}px,0,0)` },
+    { transform: `translate3d(${at - 56}px,0,0)`, offset: .45 }, { transform: `translate3d(${at}px,0,0)` }], { duration: 900, delay: 450, easing: 'ease-in-out' });
+  PG.hint = [peek($('#rscroll'), 0), peek($('#rp-next'), w)];
+}
+function pgHintStop() { PG.hint?.forEach(x => x.cancel()); PG.hint = null; }
+function bindPager() {
+  const pg = $('#rpager'), rs = $('#rscroll'), end = $('#rp-end'), [pv, nx] = pgPanes(), all = [rs, pv, nx];
+  // touches that belong to something else: a player, a control, a selection, anything that scrolls sideways itself
+  // (wide tables, code, galleries); the edge swipe back keeps its 30px
+  const mine = (e, t) => {
+    if (t.clientX < 30 || !getSelection().isCollapsed) return false;
+    for (let el = e.target; el && el !== rs; el = el.parentElement) {
+      if (el.matches('iframe,video,audio,.player,input,textarea,select,[contenteditable]')) return false;
+      if (el.scrollWidth > el.clientWidth + 1 && /auto|scroll/.test(getComputedStyle(el).overflowX)) return false;
+    }
+    return true;
+  };
+  // lay out the three pages for the current one at x (with reduced motion: crossfade by it); returns the x shown
+  const pose = (d, x) => {
+    const w = d.w, to = x < 0 ? d.next : d.prev;
+    if (!to && x) x = Math.sign(x) * w * (1 - 1 / (Math.abs(x) * .55 / w + 1)); // the end of the list: a rubber band
+    if (d.calm) {
+      const inc = x < 0 ? nx : pv, out = x < 0 ? pv : nx;
+      out.style.opacity = out.style.transform = '';
+      if (to) { inc.style.transform = 'translate3d(0,0,0)'; inc.style.opacity = Math.min(1, Math.abs(x) / w * 1.5); }
+    } else {
+      rs.style.transform = `translate3d(${x}px,0,0)`;
+      pv.style.transform = `translate3d(${x - w}px,0,0)`;
+      nx.style.transform = `translate3d(${x + w}px,0,0)`;
+    }
+    if (!to && x) {
+      const txt = x < 0 ? 'End of list' : 'Top of list';
+      if (end.textContent !== txt) end.textContent = txt;
+      end.style.transform = `translate3d(${(d.calm ? w / 2 : x < 0 ? w + x / 2 : x / 2) - 60}px,0,0)`;
+      end.style.opacity = Math.min(1, Math.abs(x) / 40);
+    } else end.style.opacity = 0;
+    return x;
+  };
+  const rest = () => { for (const el of all) el.style.transform = el.style.opacity = el.style.willChange = ''; end.style.opacity = 0; };
+  const paint = () => { PG.raf = 0; const d = PG.drag; if (d?.on) d.shown = pose(d, d.dx); };
+  // slide (or fade) to the page in dir, or back if 0; on landing the next page is current as the move ends
+  const settle = (d, dir, v) => {
+    PG.busy = true;
+    const w = d.w, x0 = d.shown || 0, x1 = dir ? -dir * w : 0, side = dir || (x0 < 0 ? 1 : -1);
+    let anims;
+    if (d.calm) {
+      const inc = side > 0 ? nx : pv, o0 = +inc.style.opacity || 0;
+      inc.style.opacity = dir ? 1 : 0;
+      anims = [inc.animate([{ opacity: o0 }, { opacity: dir ? 1 : 0 }], { duration: 200, easing: 'ease-out' })];
+    } else {
+      // a spring-like ease, quicker for a flick
+      const ms = Math.round(Math.min(280, Math.max(180, Math.abs(x1 - x0) / Math.max(Math.abs(v), .8))));
+      anims = [[rs, 0], [pv, -w], [nx, w]].map(([el, at]) => {
+        const k = [{ transform: `translate3d(${x0 + at}px,0,0)` }, { transform: `translate3d(${x1 + at}px,0,0)` }];
+        el.style.transform = k[1].transform;
+        return el.animate(k, { duration: ms, easing: 'cubic-bezier(.22,1,.36,1)' });
+      });
+    }
+    end.style.opacity = 0;
+    const id = side > 0 ? d.next : d.prev;
+    Promise.all(anims.map(x => x.finished)).then(() => {
+      // move, as j / k and Previous / Next do: list selection, mark-read-on-open, the player let go of
+      if (dir && nextIn(dir)?.id === id) { haptic('light'); move(dir); }
+    }).finally(() => { rest(); PG.busy = false; });
+  };
+  pg.addEventListener('touchstart', e => {
+    PG.drag = null;
+    if (PG.busy || e.touches.length > 1 || !isPhone() || !document.body.classList.contains('reading') || !S.selectedId) return;
+    const t = e.touches[0];
+    if (!mine(e, t)) return;
+    pgHintStop();
+    // the panes are normally ready; if the list moved on since, build them now, before any movement shows
+    const want = [nextIn(-1), nextIn(1)];
+    [pv, nx].forEach((p, i) => { if ((p._id || '') !== (want[i]?.id || '')) pgBuild(p, want[i]); });
+    PG.drag = { x: t.clientX, y: t.clientY, dx: 0, on: false, prev: want[0]?.id, next: want[1]?.id, pts: [] };
+  }, { passive: true });
+  pg.addEventListener('touchmove', e => {
+    const d = PG.drag; if (!d) return;
+    const t = e.touches[0], dx = t.clientX - d.x, dy = t.clientY - d.y;
+    if (!d.on) {
+      const ax = Math.abs(dx), ay = Math.abs(dy);
+      if (e.touches.length > 1) { PG.drag = null; return; }
+      if (ax < 10 && ay < 10) { if (ax > ay) e.preventDefault(); return; } // undecided: no sideways scroll meanwhile
+      if (ay >= ax) { PG.drag = null; return; } // up or down: the article scrolls, natively
+      // sideways: the pager has it. One read of the width, now; from here a frame only writes transforms
+      d.on = true; d.x = t.clientX; d.w = pg.clientWidth; d.calm = calm();
+      for (const el of all) el.style.willChange = d.calm ? 'opacity' : 'transform';
+    }
+    e.preventDefault();
+    d.dx = t.clientX - d.x;
+    d.pts.push([e.timeStamp, d.dx]); if (d.pts.length > 8) d.pts.shift();
+    PG.raf ||= requestAnimationFrame(paint);
+  }, { passive: false });
+  const release = e => {
+    const d = PG.drag; PG.drag = null;
+    if (!d?.on) return;
+    cancelAnimationFrame(PG.raf); PG.raf = 0;
+    d.shown = pose(d, d.dx);
+    // speed over the last ~100ms (px/ms): a flick turns the page from a short drag, a flick back cancels it
+    const p = d.pts, last = p[p.length - 1]; let v = 0;
+    for (const q of p) if (last && last[0] - q[0] <= 100 && last[0] > q[0]) { v = (last[1] - q[1]) / (last[0] - q[0]); break; }
+    const x = d.dx, dir = x < 0 ? 1 : -1, to = dir > 0 ? d.next : d.prev;
+    const fast = Math.abs(v) > .3, go = e.type === 'touchend' && !!to
+      && (fast ? Math.sign(v) === Math.sign(x) && Math.abs(x) > 20 : Math.abs(x) > d.w * .4);
+    settle(d, go ? dir : 0, v);
+  };
+  pg.addEventListener('touchend', release); pg.addEventListener('touchcancel', release);
 }
 
 /* ---------- actions ---------- */
@@ -5953,7 +6158,7 @@ function bind() {
   }, true);
 
   // a picture saved for offline reading whose copy is gone: load the original instead
-  $('#rbody').addEventListener('error', e => {
+  $('#rpager').addEventListener('error', e => { // #rbody and the pager's panes, whose pages move into it
     const el = e.target;
     if (el.tagName === 'IMG' && el.dataset.src && !el.src.startsWith('http')) el.src = el.dataset.src;
   }, true);
@@ -6052,14 +6257,10 @@ function bind() {
     const a = S.articles.get(S.selectedId); if (!a) return;
     $('#rm-read').innerHTML = ic('dot', a.read ? '' : 'fill') + (a.read ? 'Mark as unread' : 'Mark as read');
     $('#rm-open').disabled = !a.link;
-    $('#rm-prev').disabled = !nextIn(-1);
-    $('#rm-next').disabled = !nextIn(1);
     $('#dlg-rmore').showModal();
   };
   $('#rm-read').onclick = () => { $('#dlg-rmore').close(); toggleRead(); };
   $('#rm-open').onclick = () => { $('#dlg-rmore').close(); openOriginal(); };
-  $('#rm-prev').onclick = () => { $('#dlg-rmore').close(); move(-1); };
-  $('#rm-next').onclick = () => { $('#dlg-rmore').close(); move(1); };
   $('.subbar .seg').addEventListener('click', e => { const b = e.target.closest('[data-filter]'); if (b) setFilter(b.dataset.filter); });
   let st; $('#search').addEventListener('input', e => { clearTimeout(st); st = setTimeout(() => { S.query = e.target.value; S.listLimit = 200; renderList({ top: true }); }, 120); });
 
@@ -6483,6 +6684,7 @@ function bindTouch() {
     rd.style.transform = '';
   };
   rd.addEventListener('touchend', rend); rd.addEventListener('touchcancel', rend);
+  bindPager(); // swipe sideways for the next / previous article
 }
 
 function onKey(e) {
