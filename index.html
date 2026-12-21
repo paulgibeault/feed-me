@@ -5492,7 +5492,6 @@ function openAdd(prefill = '', { folder = '', search = false } = {}) {
 /* ---------- YouTube feed helpers ---------- */
 const ytChan = f => /^https:\/\/www\.youtube\.com\/feeds\/videos\.xml\?channel_id=(UC[\w-]{22})$/.exec(f?.url || '')?.[1];
 const ytFeedUrl = id => 'https://www.youtube.com/feeds/videos.xml?channel_id=' + id;
-const ytBar = () => ''; // kept for Tour.swift appcheck
 
 function clearPick() {
   const p = $('#add-pick');
@@ -5794,7 +5793,7 @@ function renameNote() {
   const label = into ? `Merge into ${quoted(into)}` : 'Rename';
   if (go.textContent !== label && $('#dlg-rename').open) announce(into ? `${label}. ${quoted(into)} already exists` : label);
   go.textContent = label;
-  if (!name) note.textContent = 'A folder needs a name. To take a feed out of its folder, clear its folder in Feeds.';
+  if (!name) note.textContent = 'A folder needs a name. To take a feed out of its folder, clear its folder in Manage feeds.';
   else if (name === rnFrom) note.textContent = `${quoted(rnFrom)} has ${nFeeds(n)}.`;
   else if (into) {
     const m = S.feeds.filter(f => f.folder === into).length;
@@ -6504,7 +6503,6 @@ const AC = { auth: null, user: null, starter: null, sig: null, applying: false, 
 const SYNC_KEY = 'feed_me';
 const haBase = () => window.native?.ha || location.origin;
 const haHosted = () => !!window.native?.ha;
-const homeOn = () => false; // kept for AuthSelfTest.swift
 const lsGet = (k, d) => { try { return JSON.parse(localStorage.getItem(k) || 'null') ?? d; } catch { return d; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
 const authErr = msg => Object.assign(new Error(msg), { auth: true });
