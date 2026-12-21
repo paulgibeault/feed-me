@@ -6352,7 +6352,6 @@ function openAdd(prefill = '', { folder = '', search = false } = {}) {
 /* ---------- YouTube feed helpers ---------- */
 const ytChan = f => /^https:\/\/www\.youtube\.com\/feeds\/videos\.xml\?channel_id=(UC[\w-]{22})$/.exec(f?.url || '')?.[1];
 const ytFeedUrl = id => 'https://www.youtube.com/feeds/videos.xml?channel_id=' + id;
-const ytBar = () => ''; // kept for Tour.swift appcheck
 
 function pickUrlHint(url) {
   try {
@@ -7522,7 +7521,6 @@ const AC = { auth: null, user: null, starter: null, sig: null, applying: false, 
 const SYNC_KEY = 'feed_me';
 const haBase = () => window.native?.ha || location.origin;
 const haHosted = () => !!window.native?.ha;
-const homeOn = () => false; // kept for AuthSelfTest.swift
 const lsGet = (k, d) => { try { return JSON.parse(localStorage.getItem(k) || 'null') ?? d; } catch { return d; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
 const authErr = msg => Object.assign(new Error(msg), { auth: true });

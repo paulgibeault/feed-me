@@ -47,12 +47,11 @@ The page and the app talk through `window.native` (injected by `FeedMe/bridge.js
 
 In the app (`window.native.caps` has `auth`) the page adds the class `app` to `<html>` and:
 
-- shows a first-launch topic picker (as the web app does away from Home Assistant; `#starter-feeds` in `index.html`,
-  checked by `node scripts/check-starter-feeds.mjs`), with podcasts among the defaults so the player is one tap away;
-- hides what only makes sense in a browser: Settings → Network (CORS proxies), keyboard shortcut hints and the `?`
-  overlay, the drag-and-drop banner; and YouTube channel search, "Suggested for you" and "More like this", which read
-  YouTube's own pages (App Review guideline 5.2.2); and a Substack profile's list (Substack's unpublished API).
-  Following a channel stays, through standard feed autodiscovery only: `/channel/UC…` and playlist (`list=`)
+- shows a first-launch topic picker (`#starter-feeds` in `index.html`, checked by
+  `node scripts/check-starter-feeds.mjs`), with podcasts among the defaults so the player is one tap away;
+- has no YouTube channel search or suggestions (they would read YouTube's own pages, App Review guideline 5.2.2) and
+  no Substack profile lists (Substack's unpublished API). Following a channel goes through standard feed
+  autodiscovery only: `/channel/UC…` and playlist (`list=`)
   addresses map straight to YouTube's public feed, and an `@handle`, `/c/` or `/user/` page is read once for its
   `<link rel="alternate">` feed (no internal page data; a video's address asks for the channel's instead). Playing
   through YouTube's embed stays, and so do a Substack publication's or post's own feed;
@@ -60,8 +59,7 @@ In the app (`window.native.caps` has `auth`) the page adds the class `app` to `<
   rss2json shows its error in the app;
 - loads feed icons from the publisher (`findIcon`: the site's apple-touch-icon or `<link rel=icon>`, else
   `/favicon.ico`), kept by `icon.save` and fetched afresh monthly. "No icon" is remembered (a week) only when the
-  site answered; a network failure is retried. YouTube channels keep the letter. The web app still uses Google's
-  favicon service, because a web page can't read other sites without a proxy;
+  site answered; a network failure is retried. YouTube channels keep the letter;
 - shares through the system share sheet (`share`) and taps the haptic engine (`haptic`) on swipe thresholds, starring,
   pull to refresh and Mark read;
 - doesn't pinch-zoom (viewport `user-scalable=no`): the whole interface follows the iPhone's text size instead
@@ -87,7 +85,7 @@ do, and their icons and buttons grow with them (`--sc`). From Extra Extra Large 
 its buttons, the first card is no longer a headline over its picture, the mini player keeps only play and close, and
 the reader's previous/next buttons go (Up next stays at the end of each article); at the accessibility sizes (`dt-ax`)
 titles and labels wrap instead of being cut short. The sizes below the default keep the default (the smallest text is
-11 px). The web app has `--fa` = 0 and is unchanged. The native error view uses the body text style.
+11 px). The native error view uses the body text style.
 
 **VoiceOver.** Each article in a list is one button whose label starts with its title (then the source, kind, age,
 unread, starred); group names are headings; counts are read as "12 unread". Toggles carry their state (`aria-pressed`
@@ -100,10 +98,8 @@ the web app uses a live region, `#announce`). A card's swipe actions (read, star
 checkbox covers its whole row, so the row is one control named by its label's texts joined with commas ("News, NPR
 News, BBC News, Al Jazeera"); its box and tick are drawn by the page (positioned, not a grid, which iOS 17 lays out
 differently). A settings row's choices and lists are labelled by the row's own text (`aria-labelledby`). Nothing needs a gesture: a long-press on a folder (its menu: Rename folder…, Mark folder as read) has buttons for the same
-in Feeds → Folders and in View options while the folder is open, and the rename dialog opens with the focus in its
-name field and gives it back to the folder's row (under its new name) when it closes. On the web,
-a list row takes Enter or Space only when it isn't the open article, so after a click Space still pages the article
-and Enter opens the original, and the keyboard's focus follows j / k.
+in Manage feeds → Folders and in View options while the folder is open, and the rename dialog opens with the focus in its
+name field and gives it back to the folder's row (under its new name) when it closes.
 
 **Contrast.** Text in `--muted` and `--accent` is at least 4.5:1 on every background of its theme (Light, Sepia,
 Dark), `--faint` is for icons only (3:1), and `--on-accent` is the text on an accent fill (white, dark in Dark).
@@ -203,7 +199,6 @@ lock so audio continues seamlessly and reattaching immediately on unlock. If the
 (offline, not published) or YouTube reports an error, the picture link takes its place. A Debug build can use another
 copy: `python3 -m http.server 8612 --directory site`, launch with `-ytWrapper http://localhost:8612/yt.html`;
 `-FeedMeYTTest <video id>` logs a `SELFTEST yt` line (the direct embed's error 153, then the wrapped player's states).
-The web app and desktop browsers embed YouTube directly with the same controls.
 
 ## Siri, Shortcuts, widgets and the share sheet
 
@@ -306,7 +301,7 @@ ios/scripts/testflight.sh --export-only   # archive and export an .ipa locally, 
 
 ## Home Assistant sign-in
 
-Home Assistant is optional in the app and strictly for syncing subscriptions and stars: without it the app starts with the topic picker, and the Home feed and Play on TV stay web-only (on Home Assistant's own `/local/` origin). Settings → Home Assistant connects an address, signs in, signs out, and has "Don't sync on this phone" (`feedme.local`, the web app's "Use on this device only").
+Home Assistant is optional in the app and strictly for syncing subscriptions and stars: without it the app starts with the topic picker. Settings → Home Assistant connects an address, signs in, signs out, and has "Don't sync on this phone" (`feedme.local`).
 
 HA only redirects a sign-in to `feedme://auth-callback` if the **client_id page** declares it with
 `<link rel="redirect_uri" href="feedme://auth-callback">` in its first 10 kB, and HA's own server fetches that page
