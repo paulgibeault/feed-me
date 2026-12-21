@@ -49,8 +49,12 @@ final class AccessibilityAuditTests: XCTestCase {
         let groupBy = web.staticTexts["Group by"]
         XCTAssertTrue(groupBy.waitForExistence(timeout: 10), "the View sheet")
         let sheetTop = web.staticTexts["View"].frame.minY
-        let target = articleFrame.maxY < sheetTop - 24 ? articleFrame : CGRect(x: 0, y: app.frame.height * 0.2, width: app.frame.width, height: 1)
-        XCTAssertLessThan(target.midY, sheetTop - 12, "a spot over the list, outside the sheet")
+        // at the accessibility sizes the sheet reaches up to the list's bar, so no list is left above it: tap the bar's
+        // empty middle there instead (the sheet still has to close, and nothing under it open)
+        let target = articleFrame.maxY < sheetTop - 24 ? articleFrame
+            : app.frame.height * 0.2 < sheetTop - 24 ? CGRect(x: 0, y: app.frame.height * 0.2, width: app.frame.width, height: 1)
+            : CGRect(x: app.frame.width * 0.45, y: sheetTop - 40, width: 0, height: 0) // ("View" sits below the sheet's top edge)
+        XCTAssertLessThan(target.midY, sheetTop - 6, "a spot on the backdrop, outside the sheet")
         app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: target.midX, dy: target.midY)).tap()
         XCTAssertTrue(wait(5) { !groupBy.exists }, "a backdrop tap closes the sheet")
         RunLoop.current.run(until: Date().addingTimeInterval(1.5))
