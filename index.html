@@ -157,7 +157,6 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .fab.show{opacity:.85;transform:none;pointer-events:auto;visibility:visible}
 @media (hover:hover){.fab:hover,.navpill:hover{color:var(--accent);opacity:1}}
 .ghead{position:sticky;top:0;z-index:3;display:flex;align-items:center;gap:6px;padding:12px 10px 6px 16px;background:var(--lbg)}
-.shelves .ghead{position:static}
 .ghead.big{padding:18px 10px 8px 16px}
 .gtoggle{display:flex;align-items:center;gap:8px;flex:1;min-width:0;text-align:left;padding:2px 0;border-radius:6px}
 .ghead .chev{margin:0 -2px 0 -4px;transform:rotate(90deg)}
@@ -178,7 +177,7 @@ button{cursor:pointer;background:none;border:0;padding:0}
 @media (hover:hover){.item:hover .inner{background:var(--bg2)}}
 .item.sel .inner{background:var(--sel)}
 .item.sel::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--accent);z-index:2}
-#list:not(.shelves) .item{touch-action:pan-y}
+#list .item{touch-action:pan-y}
 .item .meta{display:flex;align-items:center;gap:6px;font-size:calc(12px + var(--fa));color:var(--muted);margin-bottom:4px;min-width:0}
 .item .meta .src{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:70%}
 .item .meta time{margin-left:auto;flex:none;font-variant-numeric:tabular-nums}
@@ -217,37 +216,39 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .hero .meta,.cards .hero .meta{color:rgba(255,255,255,.85);order:3;margin:8px 0 0}
 .cards .item.hero.read h3{color:rgba(255,255,255,.72)}
 .cards .item.hero.read .media img{opacity:1;filter:saturate(.5) brightness(.75)}
-/* shelves (group by feed/folder in card layout) */
-.shelf{display:flex;gap:12px;overflow-x:auto;padding:2px 16px 18px;scroll-snap-type:x mandatory;scroll-padding:0 16px;scrollbar-width:none;overscroll-behavior-x:contain}
-.shelf::-webkit-scrollbar{display:none}
-.cards .item.tile{flex:none;width:min(250px,68vw);margin:0;border-radius:14px;scroll-snap-align:start}
-.cards .item.tile .inner{height:100%;border-radius:14px}
-.tile .media{aspect-ratio:16/10}
-.cards .tile .body{padding:10px 12px 13px}
-.cards .item.tile h3{font-size:calc(16.5px + var(--fa));line-height:1.25}
-.cards .item.tile p{font-size:calc(13px + var(--fa))}
-.cards .item.tile.noimg p{-webkit-line-clamp:6}
-.seeall{flex:none;width:118px;border-radius:14px;border:1.5px dashed var(--border);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;color:var(--muted);font-size:calc(13px + var(--fa));font-weight:600;scroll-snap-align:start;text-align:center;padding:10px}
 /* swipe actions */
 .swbg{position:absolute;inset:0;z-index:0;display:flex;align-items:center;padding:0 22px;font-size:calc(14px + var(--fc));font-weight:600;color:var(--on-accent);border-radius:inherit;background:var(--accent)}
 .swbg span{display:inline-flex;align-items:center;gap:7px;opacity:.55;transform:scale(.88);transition:.15s}
 .swbg.armed span{opacity:1;transform:none}
 .swbg.l{justify-content:flex-end;background:#9a6a00;color:#fff}
 .swbg.r .r,.swbg.l .l{display:none}
-/* chips */
-.chips{display:none;gap:8px;padding:0 12px 10px 16px;overflow-x:auto;scrollbar-width:none;align-items:center}
-.chips::-webkit-scrollbar{display:none}
-.chip{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:999px;border:1px solid var(--border);background:var(--bg);font-size:calc(13.5px + var(--fc));font-weight:500;white-space:nowrap;flex:none;color:var(--text)}
-.chip .ic{width:calc(14px*var(--sc));height:calc(14px*var(--sc))}
-.chip .n{font-size:calc(12px + var(--fc));color:var(--muted);font-variant-numeric:tabular-nums}
-.chip.on{background:var(--text);color:var(--bg);border-color:transparent}
-.chip.on .n{color:inherit;opacity:.65}
-.chip.ftog.on{background:var(--accent-soft);color:var(--accent)}
-.chips .sep{flex:none;width:1px;height:20px;background:var(--border)}
 #ptr{position:absolute;left:50%;top:0;margin-left:-18px;width:calc(36px*var(--sc));height:calc(36px*var(--sc));border-radius:50%;background:var(--card);box-shadow:var(--shadow);display:grid;place-items:center;color:var(--muted);opacity:0;z-index:6;pointer-events:none;transition:transform .25s,opacity .25s}
 #ptr.pulling{transition:none}
 #ptr.armed{color:var(--accent)}
 .more{display:block;margin:16px auto;padding:8px 16px;border-radius:9px;border:1px solid var(--border);color:var(--muted);background:var(--bg)}
+/* Mark all as read at the end of the list, and its little send-off (clearRows) */
+.endall{display:flex;justify-content:center;padding:20px 16px 12px}
+.endread{position:relative;display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:10px 20px 10px 16px;border-radius:999px;border:1px solid var(--border);background:var(--card);color:var(--accent);font-weight:600;font-size:calc(15px + var(--fc));box-shadow:var(--cshadow)}
+.endread .ic{width:calc(18px*var(--sc));height:calc(18px*var(--sc))}
+.endread.done{background:var(--accent);color:var(--on-accent);border-color:transparent}
+.endread i{position:absolute;left:50%;top:50%;width:8px;height:8px;border-radius:2px;pointer-events:none}
+@media (hover:hover){.endread:hover{border-color:var(--accent)}}
+.item.popdot .src::before{animation:dotpop .32s var(--d,0ms) cubic-bezier(.3,1.6,.6,1) forwards}
+@keyframes dotpop{45%{transform:scale(2.1)}100%{transform:scale(0);opacity:0}}
+/* the ☰ button bottom right (Settings → Menu button): a round button within thumb reach, in the list's corner, so the
+   mini player (which shortens #app) and the reader (which covers the list on a phone) need nothing of their own */
+@media (max-width:1180px){
+  body.menu-br #btn-menu{position:absolute;right:calc(16px + var(--sr));bottom:calc(16px + var(--sb));z-index:8;width:calc(52px*var(--sc));height:calc(52px*var(--sc));border-radius:50%;background:var(--accent);color:var(--on-accent);box-shadow:var(--shadow),0 0 0 1px var(--border)}
+  body.menu-br #btn-menu .ic{width:calc(22px*var(--sc));height:calc(22px*var(--sc))}
+  body.has-mini.menu-br #btn-menu{bottom:16px}
+  body.menu-br #ltop{right:auto;left:calc(14px + var(--sl))}
+  body.has-mini #ltop{bottom:16px}
+  body.menu-br #list{padding-bottom:calc(84px + var(--sb))}
+  body.menu-br:not(.reading) #toast{bottom:calc(84px + var(--sb))}
+  body.has-mini.menu-br:not(.reading) #toast{bottom:calc(var(--mini) + 78px)}
+}
+@media (max-width:760px){body.menu-br.reading #btn-menu{visibility:hidden}}
+@media (min-width:1181px){#s-menupos{display:none}}
 .list-empty{padding:60px 30px;text-align:center;color:var(--muted)}
 .list-empty .big{font-size:calc(40px + var(--fa));margin-bottom:8px}
 
@@ -641,7 +642,7 @@ dialog.fmenu.at{position:fixed;margin:0;right:auto;bottom:auto}
 .mitem.danger,.mitem.danger .ic{color:var(--danger)}
 #rn-note.warn{color:var(--text)}
 #rn-name::-webkit-list-button,#rn-name::-webkit-calendar-picker-indicator,#add-folder::-webkit-list-button,#add-folder::-webkit-calendar-picker-indicator{display:none!important;opacity:0}
-#nav .nav-item.folder,#nav .nav-item.feed,#chips .chip[data-view=folder]{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+#nav .nav-item.folder,#nav .nav-item.feed{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
 
 #toast{position:fixed;left:50%;bottom:calc(22px + var(--sb));transform:translate(-50%,20px);opacity:0;pointer-events:none;background:var(--text);color:var(--bg);padding:10px 14px;border-radius:11px;font-size:calc(14px + var(--fc));display:flex;gap:14px;align-items:center;box-shadow:var(--shadow);transition:.2s;z-index:100;width:max-content;max-width:calc(100vw - 30px)}
 #toast{visibility:hidden}
@@ -656,7 +657,6 @@ dialog.fmenu.at{position:fixed;margin:0;right:auto;bottom:auto}
   .drawer-open #sidebar{transform:none;box-shadow:var(--shadow)}
   .drawer-open #scrim{display:block}
   .only-narrow{display:inline-flex!important}
-  .chips{display:flex}
 }
 @media (max-width:760px){
   #app{grid-template-columns:1fr}
@@ -733,7 +733,7 @@ dialog.fmenu.at{position:fixed;margin:0;right:auto;bottom:auto}
 .app :is(.whead label,.pick label){padding-left:calc(16px + var(--cb))}
 .app .setrow>input[type=checkbox]{position:absolute;inset:0;width:100%;height:100%;margin:0;--cbx:calc(100% - 2px - var(--cb)/2)}
 .app .setrow:has(>input[type=checkbox])>label{padding-right:calc(14px + var(--cb))}
-.app .btn,.app .chip,.app .gread,.app .seg button,.app .nav-act,.app .sadv>summary,.app .srow-btn,.app .alink,.app .mitem{min-height:44px}
+.app .btn,.app .gread,.app .seg button,.app .nav-act,.app .sadv>summary,.app .srow-btn,.app .alink,.app .mitem{min-height:44px}
 .app .nav-act{min-width:44px;justify-content:center;padding:6px 10px}
 .app input[type=range]{height:44px}
 .app input[type=checkbox]:focus-visible::before{outline:2px solid var(--accent);outline-offset:2px}
@@ -778,9 +778,10 @@ dialog.fmenu.at{position:fixed;margin:0;right:auto;bottom:auto}
       <button class="iconbtn only-narrow" id="btn-menu" data-ic="menu" title="Feeds" aria-label="Show feeds"></button>
       <h1 id="view-title">All</h1>
       <button class="iconbtn only-phone" id="btn-search" data-ic="search" title="Search" aria-label="Search"></button>
-      <button class="iconbtn" id="btn-view" data-ic="grid" title="View options (g cycles grouping)" aria-label="View options"></button>
-      <button class="iconbtn hide-phone" id="btn-refresh" data-ic="refresh" title="Refresh (r)" aria-label="Refresh"></button>
-      <button class="iconbtn hide-phone" id="btn-markall" data-ic="checks" title="Mark all as read (Shift+A)" aria-label="Mark all as read"></button>
+      <button class="iconbtn" id="btn-layout"></button>
+      <button class="iconbtn hide-phone" id="btn-view" data-ic="sliders" title="View options" aria-label="View options"></button>
+      <button class="iconbtn hide-phone" id="btn-refresh" data-ic="refresh" title="Refresh" aria-label="Refresh"></button>
+      <button class="iconbtn" id="btn-markall" data-ic="checks" title="Mark all as read" aria-label="Mark all as read"></button>
       <button class="iconbtn only-phone" id="btn-lmore" data-ic="more" title="More actions" aria-label="More actions"></button>
     </header>
     <div class="subbar">
@@ -789,7 +790,6 @@ dialog.fmenu.at{position:fixed;margin:0;right:auto;bottom:auto}
         <button data-filter="unread">Unread</button><button data-filter="all">All</button>
       </div>
     </div>
-    <div class="chips" id="chips" aria-label="Views"></div>
     <div id="progress"><i></i></div>
     <div id="ptr" aria-hidden="true"></div>
     <ul id="list" role="list"></ul>
@@ -970,7 +970,8 @@ dialog.fmenu.at{position:fixed;margin:0;right:auto;bottom:auto}
 <dialog id="dlg-lmore" class="sheet fmenu">
   <div class="dh"><h2>Actions</h2><button class="iconbtn" data-close data-ic="x" aria-label="Close"></button></div>
   <div class="db">
-    <button class="mitem" id="lm-markall" data-ic="checks">Mark all as read</button>
+    <button class="mitem" id="lm-view" data-ic="sliders">View options</button>
+    <button class="mitem" id="lm-filter"></button>
     <button class="mitem" id="lm-refresh" data-ic="refresh">Refresh feeds</button>
     <button class="mitem" id="lm-add" data-ic="plus">Add a feed</button>
     <button class="mitem" id="lm-manage" data-ic="list">Manage feeds</button>
@@ -1028,11 +1029,12 @@ dialog.fmenu.at{position:fixed;margin:0;right:auto;bottom:auto}
 <dialog id="dlg-view" class="sheet">
   <div class="dh"><h2>View</h2><button class="iconbtn" data-close data-ic="x" aria-label="Close"></button></div>
   <div class="db" id="view-body">
+    <div class="setrow"><span>Show</span><div class="seg" data-set="filter"><button data-v="unread">Unread</button><button data-v="all">All</button></div></div>
     <div class="setrow"><span>Group by</span><div class="seg" data-set="groupBy"><button data-v="day">Day</button><button data-v="feed">Feed</button><button data-v="folder">Folder</button><button data-v="none">None</button></div></div>
     <div class="setrow"><span>Layout</span><div class="seg" data-set="layout"><button data-v="auto">Auto</button><button data-v="cards">Cards</button><button data-v="compact">Compact</button></div></div>
     <div class="setrow"><span>Sort</span><div class="seg" data-set="sort"><button data-v="newest">Newest</button><button data-v="oldest">Oldest</button></div></div>
     <div class="setrow" id="v-folder" hidden><span id="v-fname">Folder</span><button class="btn" id="v-rename" data-ic="edit">Rename…</button></div>
-    <p class="hint" style="margin:12px 0 0">Swipe right to mark read, left to star, or pull down to refresh.</p>
+    <p class="hint" style="margin:12px 0 0">Swipe right to mark read, left to star, or pull down to refresh. Pinch the list to switch between list and cards.</p>
   </div>
 </dialog>
 
@@ -1046,6 +1048,7 @@ dialog.fmenu.at{position:fixed;margin:0;right:auto;bottom:auto}
       <div class="setrow"><span>Reading typeface</span><div class="seg" data-set="readerFont"><button data-v="serif">Serif</button><button data-v="sans">Sans</button></div></div>
       <div class="setrow"><span>Article text size <span class="hint" id="fs-val"></span></span><input type="range" min="15" max="25" step="1" data-set="fontSize"></div>
       <div class="setrow"><span>Line width</span><div class="seg" data-set="width"><button data-v="narrow">Narrow</button><button data-v="normal">Normal</button><button data-v="wide">Wide</button></div></div>
+      <div class="setrow" id="s-menupos"><span>Menu button</span><div class="seg" data-set="menuPos"><button data-v="tl">Top left</button><button data-v="br">Bottom right</button></div></div>
     </div>
     <div class="sect">Reading</div>
     <div class="sgroup">
@@ -1215,8 +1218,9 @@ dialog.fmenu.at{position:fixed;margin:0;right:auto;bottom:auto}
 
 const DEFAULTS = {
   theme: 'auto', readerFont: 'serif', fontSize: 19, width: 'normal',
-  filter: 'unread', sort: 'newest', groupBy: 'day', layout: 'auto', markOnOpen: true, refreshMins: 30, keepDays: 30,
+  filter: 'unread', sort: 'newest', groupBy: 'day', layout: 'compact', markOnOpen: true, refreshMins: 30, keepDays: 30,
   collapsed: {}, view: { type: 'all' },
+  menuPos: 'tl', // the ☰ button: top left, or a floating button bottom right (narrow screens)
   // the iPhone app only: auto-downloads and articles saved for offline reading
   dlAuto: 2, dlWifi: true, dlKeepDays: 14, dlMaxGB: 5, offlineDays: 3,
   // YouTube playback & Pocket Handoff for paired video/podcast shows
@@ -4443,7 +4447,7 @@ function groupFeeds() {
 }
 function viewTitle(v = S.view) {
   if (v.type === 'all') return 'All';
-  if (v.type === 'today') return 'Today';
+  if (v.type === 'today') return 'Last 24 hours';
   if (v.type === 'starred') return 'Starred';
   if (v.type === 'video') return 'Videos';
   if (v.type === 'audio') return 'Podcasts';
@@ -4510,13 +4514,18 @@ function setView(v) {
   saveSettings(); closeDrawer();
   renderNav(); renderList({ top: true }); renderReader();
   savePlace();
-  $('#chips .chip.on')?.scrollIntoView({ inline: 'center', block: 'nearest' });
 }
 const viewOf = b => b.dataset.view === 'feed' ? { type: 'feed', id: b.dataset.id } : b.dataset.view === 'folder' ? { type: 'folder', name: b.dataset.name } : { type: b.dataset.view };
 function setFilter(f) { S.settings.filter = f; S.sticky.clear(); saveSettings(); renderNav(); renderList(); }
 
-/* layout & grouping: cards on phones by default; group by day, feed, folder or not at all */
+/* layout & grouping: compact rows by default (an older install's 'auto' still means cards on a phone); group by day,
+   feed, folder or not at all */
 const layoutMode = () => S.settings.layout === 'auto' ? (isPhone() ? 'cards' : 'compact') : S.settings.layout;
+function toggleLayout(to = layoutMode() === 'cards' ? 'compact' : 'cards') {
+  if (to === layoutMode()) return;
+  haptic('selection'); setSetting('layout', to);
+  announce(to === 'cards' ? 'Showing cards' : 'Showing list');
+}
 function groupMode() {
   const g = S.settings.groupBy, t = S.view.type;
   if (t === 'feed' && g !== 'none') return 'day';
@@ -4557,10 +4566,8 @@ function patchHTML(parent, html) {
 /* place keeping: the list only moves when you move it */
 // the articles on screen, top first, with their offset from the top of the list
 function listAnchors() {
-  const ul = $('#list'), top = ul.getBoundingClientRect().top, bottom = top + ul.clientHeight, out = [], rows = new Set();
+  const ul = $('#list'), top = ul.getBoundingClientRect().top, bottom = top + ul.clientHeight, out = [];
   for (const el of ul.querySelectorAll('.item[data-id]')) {
-    const row = el.closest('.shelfrow'); // shelves scroll sideways: one anchor per row is enough
-    if (row) { if (rows.has(row)) continue; rows.add(row); }
     const r = el.getBoundingClientRect();
     if (r.bottom <= top + 1) continue;
     if (r.top >= bottom) break;
@@ -4608,8 +4615,23 @@ function showNewPill(n) {
   pill.classList.toggle('show', n > 0);
 }
 
+/* seen this session: Mark all read never takes what you haven't had a chance to see, such as the "N new" a background
+   refresh put above your place. An article counts as seen once half of it has been on screen, or if it was in the
+   list when its view first showed this session (the first time the view had anything in it). */
+const SEEN = new Set(), seenViews = new Set();
+let seenIO;
+function seenWatch(arr) {
+  const k = viewKey();
+  if (!seenViews.has(k)) { seenViews.add(k); arr.forEach(a => SEEN.add(a.id)); }
+  if (seenIO === undefined) seenIO = window.IntersectionObserver ? new IntersectionObserver(es => es.forEach(e => {
+    if (e.isIntersecting) { SEEN.add(e.target.dataset.id); seenIO.unobserve(e.target); }
+  }), { root: $('#list'), threshold: 0.5 }) : null;
+  if (!seenIO) return void arr.forEach(a => SEEN.add(a.id)); // no way to tell: the old behavior
+  for (const el of $('#list').children) if (el.dataset.id && !SEEN.has(el.dataset.id)) seenIO.observe(el);
+}
+
 let renderQueued = false;
-function scheduleRender() { if (renderQueued) return; renderQueued = true; requestAnimationFrame(() => { renderQueued = false; renderNav(); renderList({ bg: true }); }); }
+function scheduleRender() { if (renderQueued) return; renderQueued = true; requestAnimationFrame(() => { renderQueued = false; if (clearing) return void setTimeout(scheduleRender, 250); renderNav(); renderList({ bg: true }); }); }
 function render() { renderNav(); renderList(); renderReader(); }
 
 function counts() {
@@ -4645,7 +4667,7 @@ function renderNav() {
   const act = (t, k) => v.type === t && (k === undefined || v.id === k || v.name === k) ? ' active" aria-current="page' : '';
   let h = `
     <button class="nav-item${act('all')}" data-view="all">${ic('inbox')}<span class="name">All</span>${num(c.total)}</button>
-    <button class="nav-item${act('today')}" data-view="today">${ic('sun')}<span class="name">Today</span>${num(c.today)}</button>
+    <button class="nav-item${act('today')}" data-view="today">${ic('sun')}<span class="name">Last 24 hours</span>${num(c.today)}</button>
     <button class="nav-item${act('starred')}" data-view="starred">${ic('star')}<span class="name">Starred</span>${c.starred ? `<span class="count">${c.starred}${srText(' starred')}</span>` : ''}</button>
     ${c.hasVideo ? `<button class="nav-item${act('video')}" data-view="video">${ic('play')}<span class="name">Videos</span>${num(c.video)}</button>` : ''}
     ${c.hasAudio ? `<button class="nav-item${act('audio')}" data-view="audio">${ic('headphones')}<span class="name">Podcasts</span>${num(c.audio)}</button>` : ''}
@@ -4663,26 +4685,17 @@ function renderNav() {
     if (open) h += feeds.map(f => feedRow(f)).join('');
   }
   patchHTML($('#nav'), h);
-  // phone/tablet view chips (the sidebar is hidden there)
-  const chip = (label, attrs, n, on) => `<button class="chip${on ? ' on' : ''}" ${attrs} aria-pressed="${!!on}">${label}${n ? `<span class="n">${n > 999 ? '999+' : n}${srText(' unread')}</span>` : ''}</button>`;
-  const uo = S.settings.filter === 'unread';
-  let ch = `<button class="chip ftog only-phone${uo ? ' on' : ''}" data-filter="${uo ? 'all' : 'unread'}" aria-pressed="${uo}">${ic(uo ? 'check' : 'dot')}Unread only</button><span class="sep only-phone"></span>`
-    + chip('All', 'data-view="all"', c.total, v.type === 'all')
-    + chip('Today', 'data-view="today"', c.today, v.type === 'today')
-    + chip(ic('star') + 'Starred', 'data-view="starred"', c.starred, v.type === 'starred')
-    + (c.hasVideo ? chip(ic('play') + 'Videos', 'data-view="video"', c.video, v.type === 'video') : '')
-    + (c.hasAudio ? chip(ic('headphones') + 'Podcasts', 'data-view="audio"', c.audio, v.type === 'audio') : '');
-  for (const [folder] of groupFeeds()) if (folder) ch += chip(esc(folder) + srText(' folder'), `data-view="folder" data-name="${esc(folder)}"`, c.byFolder.get(folder) || 0, v.type === 'folder' && v.name === folder);
-  if (v.type === 'feed') { const f = S.feedMap.get(v.id); ch += chip(favicon(f) + esc(f?.title || 'Feed'), `data-view="feed" data-id="${esc(v.id)}"`, c.byFeed.get(v.id), true); }
-  patchHTML($('#chips'), ch);
-  $('#view-title').textContent = viewTitle();
+  const h1 = $('#view-title'), title = viewTitle();
+  h1.textContent = title; h1.removeAttribute('aria-label');
+  // a narrow bar cuts "Last 24 hours" short: the short form reads better than an ellipsis
+  if (v.type === 'today' && h1.scrollWidth > h1.clientWidth) { h1.textContent = 'Last 24h'; h1.setAttribute('aria-label', title); }
   document.title = c.total ? `(${c.total}) Feed Me` : 'Feed Me';
   widgetSnapshot();
   $$('.seg[aria-label=Filter] button').forEach(b => { b.classList.toggle('on', b.dataset.filter === S.settings.filter); b.setAttribute('aria-pressed', b.classList.contains('on')); });
   patchHTML($('#folders'), [...new Set(S.feeds.map(f => f.folder).filter(Boolean))].map(f => `<option value="${esc(f)}"></option>`).join(''));
 }
 
-// v: 'row' (compact list), 'card', 'hero' (first card of a group), 'tile' (shelf card)
+// v: 'row' (compact list), 'card', 'hero' (first card of a group)
 function itemHtml(a, v = 'row') {
   const f = S.feedMap.get(a.feedId);
   const { vid, pod } = pairRole(a);
@@ -4705,11 +4718,10 @@ function itemHtml(a, v = 'row') {
   const said = [a.title, f?.title, spokenKind, agoSpoken(a.date), a.read ? '' : 'Unread', a.starred ? 'Starred' : ''].filter(Boolean).join(', ');
   const inner = `<div class="inner" role="button" tabindex="0" aria-label="${esc(said)}">`;
   if (v === 'row') return `<li class="${cls}" data-id="${esc(a.id)}" data-v="row">${inner}${meta}<div class="row"><div class="txt">${title}${snip}</div>${img('thumb')}</div></div></li>`;
-  const tag = v === 'tile' ? 'div' : 'li';
   const badge = paired ? `<span class="badge">${ic('play', 'fill')}${ic('headphones')}${left || 'Paired'}</span>`
     : a.video ? `<span class="badge">${ic('play', 'fill')}Video</span>`
     : a.audio ? `<span class="badge">${ic('headphones')}${left || 'Episode'}</span>` : '';
-  return `<${tag} class="${cls}" data-id="${esc(a.id)}" data-v="${v}">${inner}${a.image ? `<div class="media">${img('cimg')}${badge}</div>` : ''}<div class="body">${meta}${title}${snip}</div></div></${tag}>`;
+  return `<li class="${cls}" data-id="${esc(a.id)}" data-v="${v}">${inner}${a.image ? `<div class="media">${img('cimg')}${badge}</div>` : ''}<div class="body">${meta}${title}${snip}</div></div></li>`;
 }
 
 function groupHead(g, collapsed) {
@@ -4723,7 +4735,6 @@ function groupHead(g, collapsed) {
     ${unread ? `<button class="gread" data-act="gread" title="Mark these ${unread} as read" aria-label="Mark ${unread} in ${esc(label)} as read">${ic('check')}Mark read</button>` : ''}${open}</li>`;
 }
 
-const SHELF_MAX = 15;
 // bg: a background refresh — new articles above you are announced, never scrolled into your way.
 // top: a fresh list (new view or search) that starts at the top.
 function renderList({ bg = false, top = false } = {}) {
@@ -4743,8 +4754,13 @@ function buildList() {
   const arr = visibleArticles();
   const ul = $('#list'), lay = layoutMode();
   $('#listpane').classList.toggle('cards', lay === 'cards');
+  const lb = $('#btn-layout');
+  if (lb.dataset.l !== lay) {
+    lb.dataset.l = lay; lb.innerHTML = ic(lay === 'cards' ? 'list' : 'grid');
+    lb.title = lay === 'cards' ? 'Show as list' : 'Show as cards'; lb.setAttribute('aria-label', lb.title);
+  }
   if (!arr.length) {
-    S.list = []; S.groups = new Map(); ul.classList.remove('shelves');
+    S.list = []; S.groups = new Map();
     const q = S.query.trim();
     let msg;
     const vf = S.view.type === 'feed' && S.feedMap.get(S.view.id);
@@ -4765,30 +4781,24 @@ function buildList() {
     return;
   }
   const g = groupMode(), groups = groupArticles(arr, g);
-  const shelves = lay === 'cards' && (g === 'feed' || g === 'folder');
-  ul.classList.toggle('shelves', shelves);
   S.groups = new Map(groups.map(x => [x.key, x]));
   const ids = []; let h = '', shown = 0, total = 0;
   for (const grp of groups) {
     const collapsed = S.collapsedGroups.has(grp.key);
-    if (!shelves && shown >= S.listLimit) { if (!collapsed) total += grp.items.length; continue; }
+    if (shown >= S.listLimit) { if (!collapsed) total += grp.items.length; continue; }
     if (g !== 'none') h += groupHead(grp, collapsed);
     if (collapsed) continue;
     total += grp.items.length;
-    if (shelves) {
-      const items = grp.items.slice(0, SHELF_MAX);
-      h += `<li class="shelfrow"><div class="shelf">${items.map(a => itemHtml(a, 'tile')).join('')}${grp.items.length > SHELF_MAX ? `<button class="seeall" data-act="gopen" data-g="${esc(grp.key)}">${ic('chev')}See all ${grp.items.length}</button>` : ''}</div></li>`;
-      items.forEach(a => ids.push(a.id)); shown += items.length;
-    } else {
-      const items = grp.items.slice(0, S.listLimit - shown);
-      // at large text sizes no headline over a picture: the text would cover it (Dynamic Type)
-      items.forEach((a, i) => { h += itemHtml(a, lay === 'compact' ? 'row' : i === 0 && a.image && !document.documentElement.classList.contains('dt-xl') ? 'hero' : 'card'); ids.push(a.id); });
-      shown += items.length;
-    }
+    const items = grp.items.slice(0, S.listLimit - shown);
+    // at large text sizes no headline over a picture: the text would cover it (Dynamic Type)
+    items.forEach((a, i) => { h += itemHtml(a, lay === 'compact' ? 'row' : i === 0 && a.image && !document.documentElement.classList.contains('dt-xl') ? 'hero' : 'card'); ids.push(a.id); });
+    shown += items.length;
   }
   S.list = ids;
-  if (!shelves && total > shown) h += `<li><button class="more" data-act="more">Show ${Math.min(200, total - shown)} more of ${total - shown}</button></li>`;
+  if (total > shown) h += `<li><button class="more" data-act="more">Show ${Math.min(200, total - shown)} more of ${total - shown}</button></li>`;
+  if (arr.some(a => !a.read)) h += `<li class="endall"><button class="endread" data-act="endread">${ic('checks')}<span>Mark all as read</span></button></li>`;
   patchHTML(ul, h);
+  seenWatch(arr);
 }
 
 function updateItem(a) {
@@ -5231,15 +5241,62 @@ function toggleStar(a = S.articles.get(S.selectedId)) {
 }
 // a tap of the iPhone's haptic engine, in the app only: light / medium / success / selection
 const haptic = style => { if (nativeHas('haptics')) window.native.call('haptic', { style }).catch(() => {}); };
-function markRead(items) {
+function markRead(items, { kept = 0 } = {}) {
   items = items.filter(a => !a.read);
-  if (!items.length) return toast('Nothing unread here');
+  const note = kept ? ` · ${kept} new kept` : '';
+  if (!items.length) return toast(kept ? `${kept} new article${kept === 1 ? '' : 's'} kept unread` : 'Nothing unread here');
   items.forEach(a => { a.read = true; markDirty(a); syncPairedState(a, { read: true }); });
   haptic('success');
   S.sticky.clear(); renderNav(); renderList(); updateReaderBar();
-  toast(`Marked ${items.length} as read`, 'Undo', () => { items.forEach(a => { a.read = false; markDirty(a); syncPairedState(a, { read: false }); }); renderNav(); renderList(); updateReaderBar(); });
+  toast(`Marked ${items.length} as read${note}`, 'Undo', () => { items.forEach(a => { a.read = false; markDirty(a); syncPairedState(a, { read: false }); }); renderNav(); renderList(); updateReaderBar(); });
 }
-const markAllRead = () => markRead(visibleArticles());
+// the view's unread articles, less the ones that arrived this session and haven't been on screen yet (SEEN).
+// From the button at the end of the list (btn) the rows go with a little flourish first.
+let clearing = false;
+function markAllRead(btn) {
+  if (clearing) return;
+  const un = visibleArticles().filter(a => !a.read), items = un.filter(a => SEEN.has(a.id)), kept = un.length - items.length;
+  if (!btn?.isConnected || !items.length) return markRead(items, { kept });
+  clearing = true;
+  clearRows(items, btn).then(() => { clearing = false; markRead(items, { kept }); });
+}
+// the rows on screen lift away one after another as their unread dots pop, then the button bursts into a check
+// (~0.85s). Only transform and opacity move, so nothing reflows and no unread row slides in from off screen before
+// the list redraws. Reduce Motion: a plain fade. Where read articles stay listed (Show: All) the rows only dim.
+function clearRows(items, btn) {
+  const ul = $('#list'), ids = new Set(items.map(a => a.id)), top = ul.getBoundingClientRect().top, bottom = top + ul.clientHeight;
+  const gone = S.settings.filter === 'unread' && S.view.type !== 'starred';
+  const onScreen = el => { const r = el.getBoundingClientRect(); return r.bottom > top && r.top < bottom; };
+  // a day/feed heading goes too when every unread article under it does
+  const rows = $$('.item, .ghead', ul).filter(el => onScreen(el) && (el.matches('.item') ? ids.has(el.dataset.id)
+    : gone && S.groups.get(el.dataset.g)?.items.every(a => a.read || ids.has(a.id))));
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+  if (!btn.animate || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    rows.forEach(el => { el.style.transition = 'opacity .2s'; el.style.opacity = gone ? 0 : .5; });
+    return wait(220);
+  }
+  const step = rows.length ? Math.min(45, 420 / rows.length) : 0, ease = 'cubic-bezier(.4,0,.2,1)';
+  rows.forEach((el, i) => {
+    const d = 40 + i * step;
+    el.style.setProperty('--d', d + 'ms'); el.classList.add('popdot');
+    el.animate(gone ? [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(-14px) scale(.96)' }] : [{ opacity: 1 }, { opacity: .5 }],
+      { duration: 280, delay: d + 90, easing: ease, fill: 'forwards' });
+  });
+  const end = rows.length ? 130 + (rows.length - 1) * step + 280 : 0;
+  return wait(Math.max(0, end - 200)).then(() => {
+    btn.classList.add('done'); btn.innerHTML = ic('check') + '<span>Done</span>';
+    btn.animate([{ transform: 'scale(.86)' }, { transform: 'scale(1.08)' }, { transform: 'none' }], { duration: 320, easing: ease });
+    const css = getComputedStyle(document.documentElement), cols = ['--accent', '--star', '--accent-inv', '--muted'].map(v => css.getPropertyValue(v).trim() || 'currentColor');
+    for (let i = 0; i < 14; i++) {
+      const c = document.createElement('i'), a = i / 14 * Math.PI * 2 + Math.random() * .4, r = 36 + Math.random() * 28;
+      c.style.background = cols[i % cols.length]; btn.append(c);
+      c.animate([{ transform: 'translate(-50%,-50%) scale(1)', opacity: 1 },
+        { transform: `translate(calc(-50% + ${Math.cos(a) * r * 1.8}px), calc(-50% + ${Math.sin(a) * r}px)) rotate(${200 + i * 40}deg) scale(.4)`, opacity: 0 }],
+        { duration: 520, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'forwards' });
+    }
+    return wait(420);
+  });
+}
 function openOriginal(a = S.articles.get(S.selectedId)) { if (pairRole(a).vid) ytOpenApp(a); else if (safeUrl(a?.link)) window.open(safeUrl(a.link), '_blank', 'noopener'); }
 async function share(a = S.articles.get(S.selectedId)) {
   if (!a?.link) return;
@@ -5348,6 +5405,7 @@ function applyTheme() {
   st.setProperty('--fs', `calc(${s.fontSize}px + var(--fa))`); // the reader's own size, plus the iPhone's text size in the app
   st.setProperty('--rfont', s.readerFont === 'sans' ? 'var(--ui)' : 'var(--serif)');
   st.setProperty('--measure', { narrow: '58ch', normal: '68ch', wide: '84ch' }[s.width] || '68ch');
+  document.body.classList.toggle('menu-br', s.menuPos === 'br');
   $('meta[name=theme-color]').content = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
   // the app: the status bar follows the theme chosen here (Auto follows the iPhone, as the page does)
   if (nativeHas('theme')) window.native.call('theme', { style: s.theme === 'auto' ? 'auto' : t === 'dark' ? 'dark' : 'light' }).catch(() => {});
@@ -5850,7 +5908,7 @@ function renderFolders() {
   $('#m-tip').hidden = !fTip;
 }
 
-// the menu a long-press (touch) or right-click opens on a folder or feed in the sidebar or the phone's chips
+// the menu a long-press (touch) or right-click opens on a folder or feed in the sidebar (the drawer on a phone)
 let fmName = '', fmFeedId = '', fmFrom = null;
 function positionMenu(d, pt) {
   d.classList.remove('at'); d.style.left = d.style.top = '';
@@ -5946,7 +6004,7 @@ function askConfirm({ title = 'Confirm', body = '', confirmLabel = 'Confirm', ca
 let pressed = 0; // when a long-press opened the menu: the finger lifting isn't also a tap
 function folderPress(root) {
   let timer = null, sx = 0, sy = 0;
-  const hit = e => e.target.closest?.('.nav-item.folder, .nav-item.feed, .chip[data-view=folder]') || null;
+  const hit = e => e.target.closest?.('.nav-item.folder, .nav-item.feed') || null;
   const openFor = (b, pt) => b.matches('.nav-item.feed') ? feedMenu(b.dataset.id, b, pt) : folderMenu(b.dataset.name, b, pt);
   const cancel = () => { clearTimeout(timer); timer = null; };
   root.addEventListener('pointerdown', e => {
@@ -6016,7 +6074,7 @@ function renameSubmit(e) {
   // the keyboard / VoiceOver carry on from where the rename started (the folder's row, under its new name)
   let el = back?.isConnected ? back : null;
   if (!el && to && back?.dataset) el = back.dataset.rename !== undefined ? $(`#m-flist [data-rename="${CSS.escape(to)}"]`)
-    : back.matches('.chip') ? $(`#chips .chip[data-view=folder][data-name="${CSS.escape(to)}"]`) : $(`#nav .nav-item.folder[data-name="${CSS.escape(to)}"]`);
+    : $(`#nav .nav-item.folder[data-name="${CSS.escape(to)}"]`);
   if (el && !el.closest('[inert]')) focusSoon(el);
 }
 
@@ -6047,6 +6105,7 @@ function setSetting(k, v) {
   if (k === 'filter') S.sticky.clear();
   if (['sort', 'groupBy', 'layout', 'filter'].includes(k)) { if (k !== 'sort') S.collapsedGroups.clear(); renderNav(); renderList(); }
   if (k === 'keepDays') { prune(); render(); }
+  if (k === 'menuPos') renderNav(); // the title has room for more, or less
   if (k === 'refreshMins') scheduleAuto();
   if (/^dl|^offline/.test(k)) curate();
   if (k === 'ytPlaysInline' && pairRole(S.articles.get(S.selectedId)).vid) renderReader();
@@ -6107,10 +6166,6 @@ function bind() {
     if (t) { e.stopPropagation(); const k = t.dataset.toggle; S.settings.collapsed[k] = !S.settings.collapsed[k]; saveSettings(); renderNav(); return; }
     const b = e.target.closest('[data-view]'); if (b) setView(viewOf(b));
   });
-  $('#chips').addEventListener('click', e => {
-    const f = e.target.closest('[data-filter]'); if (f) return setFilter(f.dataset.filter);
-    const b = e.target.closest('[data-view]'); if (b) setView(viewOf(b));
-  });
 
   $('#list').addEventListener('click', e => {
     const act = e.target.closest('[data-act]')?.dataset.act;
@@ -6130,6 +6185,7 @@ function bind() {
     const grp = S.groups.get(e.target.closest('[data-g]')?.dataset.g);
     if (grp && act === 'gtoggle') { S.collapsedGroups.has(grp.key) ? S.collapsedGroups.delete(grp.key) : S.collapsedGroups.add(grp.key); renderList(); return; }
     if (grp && act === 'gread') return markRead(grp.items);
+    if (act === 'endread') return markAllRead(e.target.closest('button'));
     if (grp && act === 'gopen') return setView(grp.type === 'feed' ? { type: 'feed', id: grp.id } : { type: 'folder', name: grp.name });
     const li = e.target.closest('.item'); if (li) selectArticle(li.dataset.id, { fromList: true });
   });
@@ -6222,21 +6278,28 @@ function bind() {
   $('#btn-menu').onclick = openDrawer;
   $('#scrim').onclick = closeDrawer;
   $('#btn-refresh').onclick = () => refreshAll();
-  $('#btn-markall').onclick = markAllRead;
-  $('#btn-lmore').onclick = () => $('#dlg-lmore').showModal();
-  $('#lm-markall').onclick = () => { $('#dlg-lmore').close(); markAllRead(); };
+  $('#btn-markall').onclick = () => markAllRead();
+  $('#btn-layout').onclick = () => toggleLayout();
+  $('#btn-lmore').onclick = () => {
+    const uo = S.settings.filter === 'unread';
+    $('#lm-filter').innerHTML = ic(uo ? 'list' : 'dot') + (uo ? 'Show read articles too' : 'Show unread only');
+    $('#dlg-lmore').showModal();
+  };
+  $('#lm-view').onclick = () => { $('#dlg-lmore').close(); openView(); };
+  $('#lm-filter').onclick = () => { $('#dlg-lmore').close(); setFilter(S.settings.filter === 'unread' ? 'all' : 'unread'); };
   $('#lm-refresh').onclick = () => { $('#dlg-lmore').close(); refreshAll(); };
   $('#lm-add').onclick = () => { $('#dlg-lmore').close(); openAdd(); };
   $('#lm-manage').onclick = () => { $('#dlg-lmore').close(); openManage(); };
   $('#lm-settings').onclick = () => { $('#dlg-lmore').close(); openSettings(); };
   $('#btn-back').onclick = goBack;
-  $('#btn-view').onclick = () => {
+  const openView = () => {
     syncSettingsUI();
     const fo = S.view.type === 'folder' && S.view.name;
     $('#v-folder').hidden = !fo;
     if (fo) { $('#v-fname').textContent = `Folder: ${fo}`; $('#v-rename').setAttribute('aria-label', `Rename folder ${fo}`); }
     $('#dlg-view').showModal();
   };
+  $('#btn-view').onclick = openView;
   $('#btn-search').onclick = () => {
     const on = document.body.classList.toggle('searching');
     if (on) $('#search').focus();
@@ -6482,7 +6545,7 @@ function bind() {
   $('#m-flist').addEventListener('click', e => { const b = e.target.closest('[data-rename]'); if (b) openRename(b.dataset.rename, b); });
   $('#m-tip-x').onclick = () => { fTip = false; $('#m-tip').hidden = true; $('#m-flist button')?.focus(); };
   $('#dlg-manage').addEventListener('close', () => { fTip = false; });
-  folderPress($('#nav')); folderPress($('#chips'));
+  folderPress($('#nav'));
   $('#fm-rename').onclick = () => { $('#dlg-fmenu').close(); openRename(fmName, fmFrom); };
   $('#fm-read').onclick = () => { $('#dlg-fmenu').close(); markRead([...S.articles.values()].filter(a => inView(a, { type: 'folder', name: fmName }))); };
   $('#fm-refresh').onclick = () => { $('#dlg-fmenu').close(); const f = S.feedMap.get(fmFeedId); if (f) refreshAll([f]); };
@@ -6491,7 +6554,7 @@ function bind() {
   $('#fm-unsub').onclick = () => { $('#dlg-fmenu').close(); removeFeedWithUndo(fmFeedId); };
   $('#mv-chips').addEventListener('click', e => { const b = e.target.closest('[data-mv]'); if (b) applyMoveFeed(mvFeedId, b.dataset.mv); });
   $('#mv-form').addEventListener('submit', e => { if (e.submitter && e.submitter.value !== 'go') return; e.preventDefault(); applyMoveFeed(mvFeedId, $('#mv-input').value); });
-  $('#v-rename').onclick = () => { const v = S.view; $('#dlg-view').close(); if (v.type === 'folder') openRename(v.name, $('#btn-view')); };
+  $('#v-rename').onclick = () => { const v = S.view; $('#dlg-view').close(); if (v.type === 'folder') openRename(v.name, isPhone() ? $('#btn-lmore') : $('#btn-view')); };
   $('#rn-name').addEventListener('input', renameNote);
   // Return renames. WebKit keeps the Return that closes the field's suggestions from submitting: if it didn't pick one
   // (the name is unchanged) and nothing was submitted, submit now
@@ -6604,9 +6667,13 @@ function bindTouch() {
   ptr.innerHTML = ic('refresh');
   let sw = null, pull = null, suppressClick = 0;
   list.addEventListener('touchstart', e => {
-    if (e.touches.length > 1) { sw = pull = null; return; }
+    if (e.touches.length > 1) {
+      if (sw?.on) { sw.it.classList.remove('swiping'); sw.it.querySelector('.inner').style.transform = ''; sw.bg?.remove(); }
+      if (pull) resetPtr();
+      sw = pull = null; return;
+    }
     const t = e.touches[0], it = e.target.closest('.item');
-    sw = it && !it.closest('.shelf') ? { it, x: t.clientX, y: t.clientY, dx: 0, on: false } : null;
+    sw = it ? { it, x: t.clientX, y: t.clientY, dx: 0, on: false } : null;
     pull = list.scrollTop <= 0 && !S.refreshing ? { x: t.clientX, y: t.clientY, d: 0 } : null;
   }, { passive: true });
   list.addEventListener('touchmove', e => {
@@ -6661,6 +6728,19 @@ function bindTouch() {
     }, 200);
   };
   list.addEventListener('touchend', end); list.addEventListener('touchcancel', end);
+  // pinch the list: fingers apart for cards, together for the compact list (one switch per pinch). One finger scrolls
+  // as ever; two never scroll here anyway.
+  let pinch = null;
+  const span = ts => Math.hypot(ts[0].clientX - ts[1].clientX, ts[0].clientY - ts[1].clientY);
+  list.addEventListener('touchstart', e => { pinch = e.touches.length === 2 ? { d: span(e.touches), done: false } : null; }, { passive: true });
+  list.addEventListener('touchmove', e => {
+    if (!pinch || e.touches.length !== 2) return;
+    e.preventDefault();
+    const r = span(e.touches) / pinch.d;
+    if (!pinch.done && (r > 1.3 || r < .77)) { pinch.done = true; toggleLayout(r > 1 ? 'cards' : 'compact'); }
+  }, { passive: false });
+  const pinchEnd = e => { if (e.touches.length < 2) pinch = null; };
+  list.addEventListener('touchend', pinchEnd); list.addEventListener('touchcancel', pinchEnd);
   list.addEventListener('click', e => { if (Date.now() - suppressClick < 450) { e.stopImmediatePropagation(); e.preventDefault(); } }, true);
 
   // swipe in from the left edge of the reader to go back (iOS home-screen apps have no back gesture)
