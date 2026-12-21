@@ -29,6 +29,7 @@ The page and the app talk through `window.native` (injected by `FeedMe/bridge.js
 | `FeedMe/Tour.swift` | Debug-only walk through the screens a new person sees, for screenshots (`scripts/tour-sim.sh`) |
 | `FeedMeUITests/` | XCUITest: Xcode's accessibility audit on each screen, with local fixture feeds (`scripts/uitest-sim.sh`) |
 | `FeedMe/StoreShots.swift` | Debug-only driver for the App Store screenshots (`scripts/store-shots.sh`): runs steps fetched from the demo server, shows the real widget views on a wallpaper |
+| `FeedMe/ShowArt.swift` | The shows' pictures for the Listening widget: fetched, cropped square and kept in the App Group |
 | `FeedMe/ImageStore.swift` | Pictures saved for offline reading, and each site's icon (`feedme-img://`) |
 | `FeedMe/NativeSelfTest.swift` | Debug-only check of intents, links, sharing and the widgets' data, driven by `scripts/nativetest-sim.sh` |
 | `Shared/SharedStore.swift` | What the app shares with its extensions (App Group, or the app's own defaults without one): page and player snapshots; shared links, one file each |
@@ -160,7 +161,7 @@ stored addresses; one added in the app by an `http://` address is stored as http
 | `auth.signOut` | Forget the session and revoke its refresh token |
 | `auth.adopt {refresh_token, access_token, expires, clientId, ha, revoke}` | Take over the web app's own earlier sign-in (`feedme.ha`) when the Keychain is empty; refreshes keep its `clientId`. → `{adopted, reload}` |
 | `intents.ready` | The page has registered `native.on('intent', …)` → the intents that arrived before it was ready; later ones come as events |
-| `widget.snapshot {unread, starred, headlines, latest, next, rate}` | What the widgets, Siri and Shortcuts know of the page: counts, the newest unread headlines `{id, title, source, date}`, the newest unplayed episode and the one after it `{id, title, show, url, art, position, duration}` (`next` is what Play Latest takes when `latest` was just played to the end while the page was frozen) |
+| `widget.snapshot {unread, starred, headlines, latest, next, rate, shows}` | What the widgets, Siri and Shortcuts know of the page: counts, the newest unread headlines `{id, title, source, date}`, the newest unplayed episode and the one after it `{id, title, show, url, art, position, duration}` (`next` is what Play Latest takes when `latest` was just played to the end while the page was frozen), and up to 12 podcasts and video channels `{id, title, kind: podcast\|video, unread, art, priority}`, priority first, then most unread, then newest (the Listening widget's grid) |
 
 Bridge info: `native.ha` is Home Assistant's address (`https://homeassistant.local`), or null until it's connected
 (UserDefaults `haURL`); `caps` includes `auth`, and `intents` (the two calls above and the `intent` event). Errors that mean "signed out" start with `AUTH: `.
@@ -169,7 +170,7 @@ Bridge info: `native.ha` is Home Assistant's address (`https://homeassistant.loc
 `go` find the feed and subscribe at once; one dialog at a time; on a new install the first-launch topics stay open,
 and what they then follow joins the added feed), `{action: 'open', view}` (unread, starred, podcasts,
 today, all; unread and all set the Unread only switch as a tap would, and it stays; the other lists leave it alone),
-`{action: 'article', id}`, `{action: 'play', id, episode}` (an episode Siri or the widget started: show it; `episode`
+`{action: 'article', id}`, `{action: 'feed', id}` (that feed's list, as the drawer opens it), `{action: 'play', id, episode}` (an episode Siri or the widget started: show it; `episode`
 has its title, show, url, art, position and duration, which the page uses if it no longer has the article).
 
 The app answers with `native.on('audio', s => …)` events (`s.type` is an `<audio>` event name:
@@ -217,12 +218,18 @@ These give the app things a web page can't do (App Review guideline 4.2), all in
   `restore`), AudioEngine keeps the one playing (`pinned`) and tells the page again. "Resume" never restarts an episode
   played to the end: it plays the newest one instead. The others open the app and pass the page an `intent`.
 - **`feedme://` links**: `feedme://add?url=<address>` (only fills in Add: any app or page can open a link),
-  `feedme://open/<list>`, `feedme://article/<id>`. `feedme://auth-callback` stays the Home Assistant sign-in's.
+  `feedme://open/<list>`, `feedme://article/<id>`, `feedme://feed/<id>` (a feed's list). `feedme://auth-callback` stays the Home Assistant sign-in's.
 - **Widgets** (`Widgets/`): *Listening*, the episode in the player or the newest one, with a play/pause button that
   runs the podcast intents (small, medium, Lock Screen), and *Unread*, the count and newest headlines, each opening
-  its article (small, medium, large, Lock Screen). The page sends `widget.snapshot` a second after its lists change,
-  AudioEngine writes the player's state and a small copy of the episode artwork; the app reloads the widgets' timelines
-  when either changes.
+  its article (small, medium, large, Lock Screen). Two hours after the last play or pause (or with nothing ever played)
+  the Home Screen sizes of *Listening* turn to the shows: artwork tiles with unread badges, each opening its feed
+  (`feedme://feed/<id>`), the first tile kept for the last episode (Resume) or, without one, the newest (Play); small
+  2×2, medium 2×4. The Lock Screen sizes keep the episode. The timeline holds a second entry dated at the two-hour mark,
+  so it turns without the app. The page sends `widget.snapshot` a second after its lists change,
+  AudioEngine writes the player's state (with `updated`, when it last played) and a small copy of the episode artwork,
+  and `FeedMe/ShowArt.swift` keeps a 180 px square copy of each show's picture in the App Group (fetched once per
+  picture address, https only, removed when the show leaves the list). The app reloads only the widget whose data
+  changed (a new play time alone reloads nothing).
 - **"Add to Feed Me"** in the share sheet (`Share/`), for a web page or link. A share extension can't open its app, so
   the link waits in the App Group, one small file per link (written whole, removed once the app has it: no shared list
   two processes could both rewrite; a link already waiting isn't added again), and the app adds it with the page's usual feed discovery: at once if it's open

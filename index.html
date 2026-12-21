@@ -6917,6 +6917,10 @@ function appIntent(x) {
     if (!a) return toast("That article isn't here any more");
     if (!S.list.includes(a.id)) setView(S.feedMap.has(a.feedId) ? { type: 'feed', id: a.feedId } : { type: 'all' });
     selectArticle(a.id);
+  } else if (x.action === 'feed') { // feedme://feed/<id>, from the Listening widget's shows: as the drawer opens it
+    if (!S.feedMap.has(x.id)) return toast("You don't follow that show any more");
+    closeReader();
+    setView({ type: 'feed', id: x.id });
   }
 }
 function nextIntentAdd() {
@@ -6944,11 +6948,37 @@ function sendSnapshot() {
   const feedUrls = [...new Set(S.feeds.map(f => f.url).filter(Boolean))];
   const snap = { unread: c.total, starred: c.starred, rate: S.settings.speed || 1,
     headlines: arts.filter(a => !a.read).slice(0, 6).map(a => ({ id: a.id, title: a.title || '', source: S.feedMap.get(a.feedId)?.title || '', date: a.date || 0 })),
-    latest: episode(ep1), next: episode(ep2), folders, feedUrls };
+    latest: episode(ep1), next: episode(ep2), shows: widgetShows(c.byFeed), folders, feedUrls };
   const j = JSON.stringify(snap);
   if (j === snapLast) return;
   snapLast = j;
   window.native.call('widget.snapshot', snap).catch(() => { snapLast = ''; });
+}
+// The Listening widget's grid (after two hours without playback): the podcasts and video channels followed, up to 12,
+// priority first, then most unread, then newest. `art` is the feed's own picture, else the one most of its episodes
+// carry (the show's artwork; for a channel, the newest video's), else the site icon the app saved. The app fetches
+// and shrinks them for the widget.
+function widgetShows(byFeed) {
+  const per = new Map();
+  for (const a of S.articles.values()) {
+    if (!S.feedMap.has(a.feedId)) continue;
+    let p = per.get(a.feedId);
+    if (!p) per.set(a.feedId, p = { video: false, audio: false, last: 0, art: new Map() });
+    if (a.video) p.video = true; else if (a.audio && !a.mediaVideo) p.audio = true; // as isYtFeed / isPodFeed, in one pass
+    p.last = Math.max(p.last, a.date || 0);
+    if (a.image && (a.audio || a.video)) { const e = p.art.get(a.image) || { n: 0, d: 0 }; e.n++; e.d = Math.max(e.d, a.date || 0); p.art.set(a.image, e); }
+  }
+  const shows = [];
+  for (const f of S.feeds) {
+    const p = per.get(f.id), video = /^https:\/\/www\.youtube\.com\/feeds\//.test(f.url || '') || !!p?.video;
+    if (!video && !p?.audio) continue;
+    const common = p && [...p.art].sort((x, y) => y[1].n - x[1].n || y[1].d - x[1].d)[0]?.[0];
+    const h = host(f.siteUrl || f.url || ''), art = f.image || common || (h && !noIconHost(h) && iconCache()[h]?.u) || '';
+    shows.push({ id: f.id, title: f.title || h, kind: video ? 'video' : 'podcast', unread: byFeed.get(f.id) || 0,
+      art: art ? epUrl(art) : null, priority: !!f.priority, last: p?.last || 0 });
+  }
+  shows.sort((a, b) => b.priority - a.priority || b.unread - a.unread || b.last - a.last);
+  return shows.slice(0, 12).map(({ last, ...s }) => s);
 }
 function intentsInit() {
   if (!APP_INTENTS) return;

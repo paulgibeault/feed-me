@@ -99,6 +99,8 @@ enum NativeSelfTest {
         let unread = UnreadEntry.current(), listening = ListeningEntry.current()
         log("snapshot", ["group": SharedStore.group != nil, "unread": page?.unread ?? -1, "headlines": page?.headlines.map(\.title) ?? [],
                          "latest": page?.latest?.id ?? "", "latestTitle": page?.latest?.title ?? "",
+                         "shows": page?.shows.map { ["id": $0.id, "title": $0.title, "kind": $0.kind, "unread": $0.unread, "art": $0.art ?? "", "priority": $0.priority] } ?? [],
+                         "listeningGrid": listening.showsGrid,
                          "unreadEntry": unread.unread, "unreadHeadlines": unread.headlines.count, "listeningEpisode": listening.episode?.id ?? "",
                          "listeningIsLatest": listening.isLatest])
         render("unread-medium", UnreadView(entry: unread, family: .systemMedium), CGSize(width: 338, height: 158))
@@ -110,6 +112,11 @@ enum NativeSelfTest {
         log("open-starred", await js(web, "await new Promise(r => setTimeout(r, 800)); return { view: S.view.type };"))
         log("link-unread", await openLink(web, "feedme://open/unread", until: "S.view.type === 'all' && S.settings.filter === 'unread'"))
         log("link-all", await openLink(web, "feedme://open/all", until: "S.view.type === 'all' && S.settings.filter === 'all'"))
+        // feedme://feed/<id> (the Listening widget's shows) opens that feed as the drawer does
+        let feedId = page?.shows.first?.id ?? ""
+        let viaLink = FeedMeLink.feed(feedId).absoluteString
+        log("link-feed", (await openLink(web, viaLink, until: "S.view.type === 'feed' && S.view.id === \(json(feedId))") as? [String: Any] ?? [:])
+            .merging(["id": feedId, "link": viaLink, "viewId": await js(web, "return S.view.id || '';") ?? ""]) { a, _ in a })
         log("link-article", await openLink(web, "feedme://article/" + (newest.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""),
                                            until: "S.selectedId === \(json(newest))"))
         log("link-add", await openLink(web, "feedme://add?url=" + ("https://example.com/blog".addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""),
@@ -132,7 +139,10 @@ enum NativeSelfTest {
         let entry = ListeningEntry.current()
         log("player-snapshot", ["id": player?.episode.id ?? "", "title": player?.episode.title ?? "", "playing": player?.playing ?? true,
                                 "position": player?.episode.position ?? 0, "duration": player?.episode.duration ?? 0,
-                                "entryEpisode": entry.episode?.id ?? "", "entryIsLatest": entry.isLatest, "entryPlaying": entry.playing])
+                                "entryEpisode": entry.episode?.id ?? "", "entryIsLatest": entry.isLatest, "entryPlaying": entry.playing,
+                                "updatedAgo": player?.updated.map { Date().timeIntervalSince($0) } ?? -1, "entryGrid": entry.showsGrid,
+                                "timeline": ListeningEntry.currentTimeline().map { ["in": $0.date.timeIntervalSinceNow, "grid": $0.showsGrid] }])
+        shows(player)
         render("listening-paused-small", ListeningView(entry: entry, family: .systemSmall), CGSize(width: 158, height: 158))
         render("listening-paused-medium", ListeningView(entry: entry, family: .systemMedium), CGSize(width: 338, height: 158))
         render("listening-lock", ListeningView(entry: entry, family: .accessoryRectangular), CGSize(width: 172, height: 76), padding: 0)
@@ -155,6 +165,99 @@ enum NativeSelfTest {
             await new Promise(r => setTimeout(r, 1500));
             return { playing: S.settings.playing, older, newest };
             """, ["older": older, "newest": newest]))
+    }
+
+    /// The Listening widget's shows: entries before and after two hours, without shows, an old stored snapshot, the
+    /// pictures the app makes; draws them (light and dark) into Documents/widgets/.
+    private static func shows(_ live: PlayerSnapshot?) {
+        let now = Date()
+        let ep = EpisodeInfo(id: "st-ep", title: "Why Bread Rises: A Short History of Yeast", show: "The Kitchen Hour", url: "https://example.com/e.m4a",
+                             position: 1260, duration: 2940)
+        let art = Dictionary(uniqueKeysWithValues: ListeningEntry.sampleShows.enumerated().map { ($1.id, sampleArt($0)) })
+        let showArt: (ShowInfo) -> Data? = { $0.unread == 12 ? nil : art[$0.id] } // one without: its initial
+        let page = PageSnapshot(unread: 27, latest: EpisodeInfo(id: "st-new", title: "Ten Loaves", show: "The Kitchen Hour", url: "https://example.com/n.m4a"),
+                                shows: ListeningEntry.sampleShows)
+        func player(_ ago: TimeInterval?, playing: Bool = false, finished: Bool = false) -> PlayerSnapshot {
+            PlayerSnapshot(episode: ep, playing: playing, finished: finished, updated: ago.map { now.addingTimeInterval(-$0) })
+        }
+        let epArt = sampleArt(1)
+        let paused1h = ListeningEntry.timeline(now: now, page: page, player: player(3600), artwork: epArt, showArt: showArt)
+        let paused3h = ListeningEntry.make(page: page, player: player(3 * 3600), artwork: epArt, date: now, showArt: showArt)
+        let playing = ListeningEntry.timeline(now: now, page: page, player: player(10, playing: true), artwork: epArt, showArt: showArt)
+        let stalePlaying = ListeningEntry.make(page: page, player: player(3 * 3600, playing: true), artwork: epArt, date: now, showArt: showArt)
+        let never = ListeningEntry.make(page: page, player: nil, artwork: nil, date: now, showArt: showArt)
+        let finished = ListeningEntry.make(page: page, player: player(600, finished: true), artwork: nil, date: now, showArt: showArt)
+        var bare = page; bare.shows = []
+        let noShows = ListeningEntry.make(page: bare, player: player(3 * 3600), artwork: epArt, date: now)
+        let oldPlayer = player(nil)
+        let noStamp = ListeningEntry.make(page: page, player: oldPlayer, artwork: epArt, date: now, showArt: showArt)
+        // a snapshot stored by the previous version: no `shows`, and a player with no `updated`
+        let oldPage = try? SharedStore.decoder.decode(PageSnapshot.self, from: Data("""
+            {"unread":4,"starred":1,"headlines":[],"latest":{"id":"a","title":"T","show":"S","url":"https://example.com/a.m4a","position":0,"duration":0},"rate":1}
+            """.utf8))
+        let oldPlay = try? SharedStore.decoder.decode(PlayerSnapshot.self, from: Data("""
+            {"episode":{"id":"a","title":"T","show":"S","url":"https://example.com/a.m4a","position":3,"duration":9},"playing":false,"finished":false,"rate":1}
+            """.utf8))
+        // the picture the app keeps: square, 180 px, from a 16:9 one too
+        let wide = UIGraphicsImageRenderer(size: CGSize(width: 480, height: 270)).image { c in UIColor.systemTeal.setFill(); c.fill(CGRect(x: 0, y: 0, width: 480, height: 270)) }
+        let square = ShowArt.square(wide.pngData()!).flatMap(UIImage.init(data:))
+        var moreUnread = page; moreUnread.shows[0].unread += 1
+        var newHeadline = page; newHeadline.headlines = [Headline(id: "h", title: "H", source: "S", date: now)]
+        func entry(_ e: ListeningEntry) -> [String: Any] {
+            ["grid": e.showsGrid, "episode": e.episode?.id ?? "", "isLatest": e.isLatest, "playing": e.playing,
+             "tiles": e.shows.map(\.id), "art": e.shows.filter { $0.artwork != nil }.count, "episodeArt": e.artwork != nil]
+        }
+        var out: [String: Any] = [:]
+        var before = entry(paused1h[0])
+        before["entries"] = paused1h.count
+        before["switchIn"] = paused1h.count > 1 ? paused1h[1].date.timeIntervalSince(now) : -1
+        before["switchGrid"] = paused1h.last?.showsGrid ?? false
+        before["switchEpisode"] = paused1h.last?.episode?.id ?? ""
+        out["before2h"] = before
+        out["after2h"] = entry(paused3h)
+        var pl = entry(playing[0]); pl["entries"] = playing.count
+        out["playing"] = pl
+        out["stalePlaying"] = entry(stalePlaying)
+        out["never"] = entry(never)
+        out["finished"] = entry(finished)
+        out["noShows"] = entry(noShows)
+        out["noStamp"] = entry(noStamp)
+        out["oldPage"] = ["decoded": oldPage != nil, "shows": oldPage?.shows.count ?? -1, "unread": oldPage?.unread ?? -1] as [String: Any]
+        out["oldPlayer"] = ["decoded": oldPlay != nil, "updated": oldPlay?.updated != nil]
+        out["reload"] = ["showsOnlyUnread": moreUnread.unreadDiffers(page), "showsOnlyListening": moreUnread.listeningDiffers(page),
+                         "headlineUnread": newHeadline.unreadDiffers(page), "headlineListening": newHeadline.listeningDiffers(page),
+                         "stampOnly": player(5).sameShown(player(50))]
+        let w: CGFloat = square.map { $0.size.width * $0.scale } ?? 0, h: CGFloat = square.map { $0.size.height * $0.scale } ?? 0
+        out["art"] = ["w": w, "h": h]
+        out["link"] = FeedMeLink.feed("a/b c").absoluteString
+        out["liveUpdated"] = live?.updated != nil
+        log("shows", out)
+        let small = CGSize(width: 158, height: 158), medium = CGSize(width: 338, height: 158)
+        for dark in [false, true] {
+            let s = dark ? "-dark" : "-light"
+            render("F-before2h-small" + s, ListeningView(entry: paused1h[0], family: .systemSmall), small, dark: dark)
+            render("F-before2h-medium" + s, ListeningView(entry: paused1h[0], family: .systemMedium), medium, dark: dark)
+            render("F-after2h-small" + s, ListeningView(entry: paused3h, family: .systemSmall), small, dark: dark)
+            render("F-after2h-medium" + s, ListeningView(entry: paused3h, family: .systemMedium), medium, dark: dark)
+        }
+        render("F-after2h-medium-noart", ListeningView(entry: ListeningEntry.make(page: page, player: player(3 * 3600), artwork: nil, date: now), family: .systemMedium), medium)
+        render("F-never-small", ListeningView(entry: never, family: .systemSmall), small)
+        render("F-after2h-lock", ListeningView(entry: paused3h, family: .accessoryRectangular), CGSize(width: 172, height: 76), padding: 0)
+        render("F-gallery-medium", ListeningView(entry: .sampleShowsEntry, family: .systemMedium), medium)
+    }
+
+    /// Made-up artwork for the drawings: a colour and a symbol.
+    private static func sampleArt(_ i: Int) -> Data {
+        let colors: [UIColor] = [.systemOrange, .systemGreen, .systemIndigo, .systemBrown, .systemMint, .systemPink, .systemTeal, .systemPurple]
+        let symbols = ["fork.knife", "figure.hiking", "moon.stars.fill", "hammer.fill", "leaf.fill", "guitars.fill", "map.fill", "tram.fill"]
+        let size = CGSize(width: 180, height: 180)
+        return UIGraphicsImageRenderer(size: size).image { c in
+            colors[i % colors.count].setFill(); c.fill(CGRect(origin: .zero, size: size))
+            let cfg = UIImage.SymbolConfiguration(pointSize: 72, weight: .semibold)
+            if let s = UIImage(systemName: symbols[i % symbols.count], withConfiguration: cfg)?.withTintColor(.white, renderingMode: .alwaysOriginal) {
+                s.draw(in: CGRect(x: (180 - s.size.width) / 2, y: (180 - s.size.height) / 2, width: s.size.width, height: s.size.height))
+            }
+        }.jpegData(compressionQuality: 0.85)!
     }
 
     private static func cold(_ web: WKWebView) async {
@@ -219,12 +322,13 @@ enum NativeSelfTest {
     }
 
     /// Draws a widget view as the Home Screen would (16-point margins) into Documents/widgets/<name>.png.
-    private static func render(_ name: String, _ view: some View, _ size: CGSize, padding: CGFloat = 16) {
+    private static func render(_ name: String, _ view: some View, _ size: CGSize, padding: CGFloat = 16, dark: Bool = false) {
         let content = view
             .padding(padding)
             .frame(width: size.width, height: size.height)
             .background(Color(uiColor: .systemBackground))
             .clipShape(RoundedRectangle(cornerRadius: padding > 0 ? 22 : 8, style: .continuous))
+            .environment(\.colorScheme, dark ? .dark : .light)
         let r = ImageRenderer(content: content)
         r.scale = 3
         guard let png = r.uiImage?.pngData() else { return NSLog("SELFTEST native-widget %@ not drawn", name) }

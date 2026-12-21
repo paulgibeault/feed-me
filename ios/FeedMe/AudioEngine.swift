@@ -934,6 +934,15 @@ final class AudioEngine: NSObject {
                                                        position: position, duration: d.isFinite ? d : 0),
                                   playing: !isPaused, finished: atEnd, rate: Double(rate))
         }
-        if SharedStore.write(snap, SharedStore.playerKey), reload { Shortcuts.reloadWidgets(WidgetKind.listening) }
+        // when it last played (the Listening widget turns to the shows two hours later): now while it plays or as it
+        // stops; once paused, the moment it paused
+        let old = SharedStore.read(PlayerSnapshot.self, SharedStore.playerKey)
+        if var s = snap {
+            let kept = !s.playing && old?.playing == false && old?.episode.id == s.episode.id ? old?.updated : nil
+            s.updated = kept ?? Date()
+            snap = s
+        }
+        let shown = snap?.sameShown(old) ?? (old == nil)
+        if SharedStore.write(snap, SharedStore.playerKey), reload, !shown { Shortcuts.reloadWidgets(WidgetKind.listening) }
     }
 }

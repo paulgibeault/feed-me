@@ -1,7 +1,8 @@
 #!/bin/bash
 # Simulator check of the native features (FeedMe/Shortcuts.swift, FeedMe/NativeSelfTest.swift): Siri and Shortcuts
 # intents (Add Feed, Open List, Play Latest Episode, Pause, Resume), feedme:// links opened through iOS,
-# a link shared with "Add to Feed Me", the data the widgets show and their entries; then Play
+# a link shared with "Add to Feed Me", the data the widgets show and their entries (the Listening widget before and
+# after two hours without playback: the episode, then the shows; old stored snapshots; feedme://feed/<id>); then Play
 # Latest and Resume as the app starts, before its page, Resume after an episode ended, and an episode the page has
 # no article for. Draws the widgets to $WORK/widgets/*.png. Run by
 # selftest-sim.sh at its end; also on its own. Exits non-zero if a check fails.
@@ -119,7 +120,38 @@ u = get('cold-unknown'); up = u.get('page', {})
 check(re.search(r'native-launch started unknown', log) and up.get('id') == 'st-gone' and up.get('title') == 'Episode with no article'
       and up.get('paused') is False and u.get('nativeKey') == 'st-gone' and u.get('native', {}).get('paused') is False,
       'an episode the page has no article for: shown from the episode data, playing')
-check(len(re.findall(r'native-widget \S+ drawn', log)) == 8, 'widgets drawn')
+# the Listening widget's shows (after two hours without playback)
+shows = snap.get('shows', [])
+check(len(shows) == 1 and shows[0].get('title') == 'Self-test podcast' and shows[0].get('kind') == 'podcast' and shows[0].get('unread', 0) >= 1
+      and shows[0].get('art', '').endswith('/art.png') and shows[0].get('priority') is False,
+      "the page's snapshot names the podcast as a show: kind, unread, artwork")
+check(snap.get('listeningGrid') is True, 'Listening entry with nothing ever played: the shows')
+check(ps.get('entryGrid') is False and 0 <= ps.get('updatedAgo', -1) < 30 and len(ps.get('timeline', [])) == 2
+      and 7100 < ps['timeline'][1].get('in', 0) <= 7200 and ps['timeline'][1].get('grid') is True,
+      'just paused: the episode now, and an entry turning to the shows two hours after the pause')
+lf = get('link-feed')
+check(lf.get('ok') and lf.get('view') == 'feed' and lf.get('viewId') == shows[0].get('id') if shows else False,
+      'feedme://feed/<id> through iOS opens that feed')
+sh = get('shows'); b, a = sh.get('before2h', {}), sh.get('after2h', {})
+check(b.get('grid') is False and b.get('episode') == 'st-ep' and b.get('entries') == 2 and abs(b.get('switchIn', 0) - 3600) < 2
+      and b.get('switchGrid') is True and b.get('switchEpisode') == 'st-ep', 'paused 1 h ago: the episode, and the shows at the 2 h mark')
+check(a.get('grid') is True and a.get('episode') == 'st-ep' and a.get('isLatest') is False and len(a.get('tiles', [])) == 8 and a.get('art') == 7,
+      'paused 3 h ago: the shows, the paused episode in the reserved tile')
+check(sh.get('playing', {}).get('grid') is False and sh.get('playing', {}).get('entries') == 1, 'playing: the episode, no switch entry')
+check(sh.get('stalePlaying', {}).get('grid') is True and sh.get('stalePlaying', {}).get('playing') is False, '"playing" left 3 h ago by a stopped player: the shows')
+check(sh.get('never', {}).get('grid') is True and sh.get('never', {}).get('episode') == 'st-new' and sh.get('never', {}).get('isLatest') is True
+      and sh.get('never', {}).get('episodeArt') is True, "nothing ever played: the shows, the newest episode (its show's artwork) in the reserved tile")
+check(sh.get('finished', {}).get('grid') is True and sh.get('finished', {}).get('episode') == 'st-new', 'finished episode: the newest one in the reserved tile')
+check(sh.get('noShows', {}).get('grid') is False and sh.get('noShows', {}).get('episode') == 'st-ep', 'no shows: the episode, as before')
+check(sh.get('noStamp', {}).get('grid') is True, 'a player stored without a time (older version): counts as long ago')
+check(sh.get('oldPage') == {'decoded': True, 'shows': 0, 'unread': 4} and sh.get('oldPlayer') == {'decoded': True, 'updated': False},
+      'snapshots stored by the older version still decode')
+check(sh.get('reload') == {'showsOnlyUnread': False, 'showsOnlyListening': True, 'headlineUnread': True, 'headlineListening': False, 'stampOnly': True},
+      'reloads only the widget whose data changed; a new play time alone reloads nothing')
+check(sh.get('art') == {'w': 180, 'h': 180}, 'show artwork kept as a 180 px square')
+check(sh.get('link') == 'feedme://feed/a%2Fb%20c', 'FeedMeLink.feed percent-encodes the id')
+check(sh.get('liveUpdated') is True, 'AudioEngine stamps when it last played')
+check(len(re.findall(r'native-widget \S+ drawn', log)) == 20, 'widgets drawn')
 print('native checks: ' + ('all passed' if not bad else 'FAILED: ' + '; '.join(bad)))
 sys.exit(1 if bad else 0)
 PY
