@@ -42,6 +42,20 @@ final class AccessibilityAuditTests: XCTestCase {
         RunLoop.current.run(until: Date().addingTimeInterval(4)) // the "Subscribed" toast goes (mid-audit it can't be named)
         try audit("list")
 
+        // tapping the dimmed backdrop over an article closes the sheet and nothing else: WebKit's click from the same
+        // tap must not land on the article the closing sheet uncovers
+        let articleFrame = article.frame // (the list is inert, so unqueryable, while the sheet is open)
+        tap(web.buttons["View options"])
+        let groupBy = web.staticTexts["Group by"]
+        XCTAssertTrue(groupBy.waitForExistence(timeout: 10), "the View sheet")
+        let sheetTop = web.staticTexts["View"].frame.minY
+        let target = articleFrame.maxY < sheetTop - 24 ? articleFrame : CGRect(x: 0, y: app.frame.height * 0.2, width: app.frame.width, height: 1)
+        XCTAssertLessThan(target.midY, sheetTop - 12, "a spot over the list, outside the sheet")
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: target.midX, dy: target.midY)).tap()
+        XCTAssertTrue(wait(5) { !groupBy.exists }, "a backdrop tap closes the sheet")
+        RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+        XCTAssertFalse(web.buttons["Star"].exists, "the backdrop tap didn't also open the article underneath")
+
         // an article; the reader's buttons say what they do and what state they're in
         tap(article)
         let star = web.buttons["Star"]
@@ -125,8 +139,8 @@ final class AccessibilityAuditTests: XCTestCase {
         // folders: the podcast goes in a folder in Feeds (Return there is Done, and the keyboard goes), then the Feeds
         // manager's Folders list (with its one-time tip) and the rename dialog, the way there that needs no long-press
         tap(web.buttons["Close"])
-        if !web.buttons["Feeds"].waitForExistence(timeout: 3) || !web.buttons["Feeds"].isHittable { tap(web.buttons["Show feeds"]) }
-        tap(web.buttons["Feeds"])
+        if !web.buttons["Manage feeds"].waitForExistence(timeout: 3) || !web.buttons["Manage feeds"].isHittable { tap(web.buttons["Show feeds"]) }
+        tap(web.buttons["Manage feeds"])
         let folder = web.textFields["Folder for Fixture Podcast"]
         tap(folder)
         folder.typeText("Shows\n")
