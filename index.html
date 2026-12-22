@@ -3690,6 +3690,7 @@ const SAVED_IMG = /^feedme-img:\/\/p\/[\w.-]+$/;
 function sanitize(html, base, { saved = false } = {}) {
   const doc = new DOMParser().parseFromString(`<body>${html || ''}</body>`, 'text/html');
   const walk = node => {
+    for (const c of [...node.childNodes]) if (c.nodeType === Node.COMMENT_NODE) c.remove(); // <!-- … --> isn't kept
     for (const el of [...node.children]) {
       const tag = el.localName;
       if (DROP.has(tag)) { el.remove(); continue; }
@@ -3753,7 +3754,7 @@ function sanitize(html, base, { saved = false } = {}) {
 // opens before the pass gets to it. html is cleaned again from raw (the feed's own HTML) where it's kept, else as
 // stored; full (the page's text) as stored, keeping its saved pictures. Star snapshots from Home Assistant are cleaned
 // as they're read (applyStars).
-const SANITIZE_V = 1;
+const SANITIZE_V = 2; // 2: HTML comments dropped (#49)
 const RESAN = { todo: null, cleaned: 0 }; // todo: the ids the pass hasn't reached; cleaned: how many it changed
 function resanitize(a) {
   RESAN.todo?.delete(a.id);

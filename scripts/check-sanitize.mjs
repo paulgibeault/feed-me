@@ -49,6 +49,8 @@ const hostile = [
   ['protocol-relative link becomes https', '<a href="//evil.com/x">protocol-relative</a>', o => has(o, 'href="https://evil.com/x"')],
   ['mailto link kept', '<a href="mailto:x@y.com?body=hi">m</a>', o => has(o, 'href="mailto:x@y.com?body=hi"')],
   ['comment breakout', `<!--><img src=x onerror=${X(20)}>-->`],
+  ['comments are dropped', `<p>a<!-- note --></p><!----><div><!--[if IE]><img src=x onerror=${X(58)}><![endif]-->b</div><?php ${X(59)} ?>`,
+    o => /<!--|-->|<\?/.test(o) ? 'a comment was kept: ' + o : ''],
   ['table-foster-parented link', `<table><a href=javascript:${X(21)}>x</a></table>`],
   ['object and embed', `<object data="javascript:${X(22)}"></object><embed src=x>`],
   ['audio onplay', `<audio src="https://a/a.mp3" onplay=${X(23)}></audio>`],
