@@ -131,6 +131,14 @@ final class AccessibilityAuditTests: XCTestCase {
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
                 .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)))
         }
+        // and no line of the article's header left half under the status bar (the audit reads that as text drawn
+        // outside the accessibility API); where the scroll stops depends on the header's height (its icon, offline)
+        let date = web.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Dec 14'")).firstMatch
+        let top: CGFloat = 62 // the status bar (Dynamic Island iPhones)
+        for _ in 0..<4 where date.exists && date.frame.maxY > 0 && date.frame.minY < top + 4 && ytOpen.frame.minY > top + 200 {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.28)))
+        }
         try audit("video")
         let ytNext = web.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Next video:'")).firstMatch
         for _ in 0..<6 where !ytNext.isHittable || ytNext.frame.maxY > barTop - 8 {
