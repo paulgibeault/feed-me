@@ -70,24 +70,35 @@ const waitFor = async (fn, ms, step = 100) => { const end = Date.now() + ms; for
 
 // --- the stubbed app: what WebViewController injects, reduced to the auth bridge ---
 // window.native.ha and the signed-in user come from localStorage '__stub' over the device's defaults, so a test can
-// "connect" or "switch person" and reload, as the app does. ha.set records the address and accepts it, as Auth.swift's
-// normalize does today (http included); if H3 moves the https-only rule into the app, mirror it here.
+// "connect" or "switch person" and reload, as the app does. As a Debug build (native.debug), whose Auth.swift
+// normalize refuses plain http but to loopback (G12, #59): ha.set does the same, and records the address it accepts.
+// __stub.refresh plays Auth.swift's token refresh being refused (G9): '403' (no invalid_grant: an error, still signed
+// in), 'invalid_grant' (the app ends the session), 'auth' (an auth error the app keeps the session through).
 function stub(def) {
   const cfg = () => ({ ...def, ...JSON.parse(localStorage.getItem('__stub') || '{}') });
+  const set = p => localStorage.setItem('__stub', JSON.stringify({ ...JSON.parse(localStorage.getItem('__stub') || '{}'), ...p }));
   const on = {};
   window.__calls = [];
   window.native = {
-    caps: ['auth'],
+    caps: ['auth'], debug: true,
     get ha() { return cfg().ha; },
     async call(m, a = {}) {
       window.__calls.push({ m, a }); const c = cfg();
       if (m === 'auth.state') return { signedIn: !!(c.ha && c.user), ha: c.ha };
       if (m === 'auth.token' || m === 'auth.signIn') {
         if (!c.ha || !c.user) throw new Error('AUTH: Not signed in');
+        if (c.refresh === '403') throw new Error('Home Assistant refused to renew the sign-in (403); trying again later');
+        if (c.refresh === 'invalid_grant') { set({ user: '', refresh: '' }); throw new Error('AUTH: Your Home Assistant sign-in expired'); }
+        if (c.refresh === 'auth') throw new Error('AUTH: Your Home Assistant sign-in expired');
         return { access_token: 'tok-' + c.user, expires: Date.now() + 3600e3 };
       }
       if (m === 'auth.signOut') return {};
-      if (m === 'ha.set') { window.__haSet = a.url; return {}; }
+      if (m === 'ha.set') {
+        let u; try { u = new URL(/:\/\//.test(a.url) ? a.url : 'https://' + a.url); } catch { throw new Error("That isn't a web address"); }
+        if (u.protocol === 'http:' && !(window.native.debug && /^(127(\.\d{1,3}){3}|localhost|\[::1\])$/.test(u.hostname)))
+          throw new Error('Home Assistant needs an https:// address: plain http would send your sign-in across the network unencrypted.');
+        window.__haSet = a.url; return {};
+      }
       throw new Error('Unknown method ' + m);
     },
     on(e, f) { (on[e] ||= []).push(f); },
@@ -105,8 +116,10 @@ function stub(def) {
       S.articles.set(id, a); invalidateDups(); markDirty(a); return id;
     },
     star(id, on) { const a = S.articles.get(id); a.starred = on; markDirty(a); starChanged(a); },
+    // a sync now, after any already under way; the retry it may schedule after a failure is left to run (#59)
     async sync() {
-      clearTimeout(syncTimer); syncTimer = null;
+      clearTimeout(syncTimer); syncTimer = null; if (typeof syncRetry !== "undefined") syncRetry.ok(); // not in the older builds
+      while (AC.busy) await AC.busy;
       do { await sync(); } while (AC.busy);
       clearTimeout(syncTimer); syncTimer = null; AC.again = false;
       return { err: AC.err, last: AC.last };
@@ -312,7 +325,7 @@ try {
     await D.stub({ ha: HA, user: 'u1' }); // connect and sign in: the app reloads the page
     await D.reload();
     const st = await D.ev(() => S.articles.get('x1')?.starred), hs = (await mock.stars('u1')).x1;
-    expectFail('G11', 'the later unstar wins over HA\'s older star', st === false && hs?.on === 0, `starred=${st}, HA on=${hs?.on}`);
+    check('G11: the later unstar wins over HA\'s older star', st === false && hs?.on === 0, `starred=${st}, HA on=${hs?.on}`);
   });
 
   await scenario('a profile from a newer build', async () => {
@@ -466,8 +479,66 @@ try {
   await scenario('plain http address', async () => {
     await mock.reset();
     const D = await device('D', { ha: '', user: '' });
-    const r = await D.ev(async () => { T.account(); $('#s-ha-url').value = 'http://192.168.1.20:8123'; await accountAction('connect'); return window.__haSet || ''; });
-    expectFail('G12', 'Connect refuses an http:// Home Assistant address', !/^http:/i.test(r), `handed "${r}" to the app`);
+    const r = await D.ev(async HA => {
+      const connect = async url => { window.__haSet = ''; $('#toast').textContent = ''; T.account(); $('#s-ha-url').value = url; await accountAction('connect'); return { set: window.__haSet || '', toast: $('#toast').textContent }; };
+      const out = { lan: await connect('http://192.168.1.20:8123'), loop: await connect(HA), https: await connect('https://ha.example:8443'), bare: await connect('homeassistant.local') };
+      window.native.debug = false; out.release = await connect(HA); window.native.debug = true;
+      return out;
+    }, HA);
+    check('G12: Connect refuses an http:// Home Assistant address, and says why', !r.lan.set && /https:\/\//.test(r.lan.toast), JSON.stringify(r.lan));
+    check('G12: https, or no scheme (the app adds https://), is handed to the app', r.https.set === 'https://ha.example:8443' && r.bare.set === 'homeassistant.local', JSON.stringify([r.https, r.bare]));
+    check('G12: loopback http (the mocks) only in a Debug build', r.loop.set === HA && !r.release.set && /https:\/\//.test(r.release.toast), JSON.stringify([r.loop, r.release]));
+  });
+
+  await scenario('a refused token refresh (G9)', async () => {
+    await mock.reset({ users: { u1: profile([feed('f1', 'One')]) } });
+    const A = await device('A', {});
+    const signOuts = () => A.ev(() => window.__calls.filter(c => c.m === 'auth.signOut').length);
+    await A.stub({ refresh: '403' }); // HA's IP ban, or a proxy: a 403 without invalid_grant
+    const r = await A.ev(async () => { wsReset(); T.add('https://example.com/g9.xml', 'During the 403'); const r = await T.sync(); return { ...r, auth: !!AC.auth, acct: T.account() }; });
+    check('G9: a 403 on refresh leaves you signed in, the error in Settings', !!r.err && r.auth && /Couldn't sync: Home Assistant refused/.test(r.acct) && !(await signOuts()), r.acct);
+    await A.stub({ refresh: 'auth' }); // an auth error the app kept the session through (HA refused a fresh token, say)
+    const r2 = await A.ev(async () => { wsReset(); const r = await T.sync(); return { ...r, auth: !!AC.auth }; });
+    check('G9: an auth error while the app still holds the session doesn\'t sign you out', !!r2.err && r2.auth && !(await signOuts()), r2.err);
+    await A.stub({ refresh: '' });
+    const r3 = await A.sync();
+    check('G9: once refreshing works again, the change goes out', !r3.err && (await mock.doc('u1')).feeds.some(f => f.title === 'During the 403'), r3.err);
+    await A.stub({ refresh: 'invalid_grant' }); // HA says the refresh token is no good: the app ended the session
+    const r4 = await A.ev(async () => { wsReset(); await T.sync(); return { auth: !!AC.auth, acct: T.account(), toast: $('#toast').textContent }; });
+    check('G9: invalid_grant (the session is over) signs you out, asking to sign in again', !r4.auth && /Not signed in/.test(r4.acct) && /Sign in again/.test(r4.toast), r4.acct);
+  });
+
+  await scenario('sync status: Settings, Sync now, the overdue line', async () => {
+    await mock.reset({ users: { u1: profile([feed('f1', 'One')]) } });
+    const A = await device('A', {});
+    const acct = () => A.ev(() => T.account());
+    let a = await acct();
+    check('Settings: when sync last got through, nothing waiting, Sync now', /Last synced: just now/.test(a) && /Nothing waiting to sync/.test(a) && await A.ev(() => !!$('#s-account [data-acct="syncnow"]')), a);
+    await mock.config({ down: 'u1' }); // away from home
+    await A.ev(() => { T.add('https://example.com/w1.xml', 'Away one'); T.art('w2', 'f1'); T.star('w2', true); clearTimeout(syncTimer); syncTimer = null; });
+    await A.ev(() => accountAction('syncnow'));
+    a = await acct();
+    check('Settings: the changes waiting, and the last error with when', /2 changes waiting to sync/.test(a) && /Last error, just now: (Can't reach|Lost the connection)/.test(a) && /Last synced: just now/.test(a), a);
+    await A.reload();
+    check('the outbox outlives a relaunch', /2 changes waiting to sync/.test(await acct()));
+    await mock.config({ down: '' }); // home again
+    await A.ev(async () => { syncRetry.ok(); $('#s-account [data-acct="syncnow"]').click(); await new Promise(r => setTimeout(r, 50)); while (AC.busy) await AC.busy; });
+    a = await acct();
+    const doc = await mock.doc('u1'), st = await mock.stars('u1');
+    check('Sync now sends what waited; nothing waits, the error stays dated in Settings', doc.feeds.some(f => f.title === 'Away one') && st.w2?.on === 1 && /Nothing waiting to sync/.test(a) && /Last error, /.test(a), a);
+    const due = await A.ev(() => {
+      const show = h => { S.settings.syncWarnH = h; renderSyncDue(); return $('#sync-due').hidden ? '' : $('#sync-due').textContent; };
+      lsSet(SYNC_LOG, { ...syncLog(), ok: Date.now() - 25 * 3600e3, since: 0 });
+      const out = { def: show(24), h6: show(6), d3: show(72), off: show(0) };
+      S.settings.syncWarnH = 24; T.account();
+      out.opts = $$('#s-sync-warn option').map(o => (o.selected ? '*' : '') + o.textContent).join(',');
+      return out;
+    });
+    check('a last sync 25 h ago: a quiet "Last synced 1 day ago" under the feeds (24 h, the default; and 6 h)', due.def === 'Last synced 1 day ago' && due.h6 === due.def, JSON.stringify(due));
+    check('…not with 3 days, nor off', !due.d3 && !due.off, JSON.stringify(due));
+    check('Settings: the threshold is 6 h, 12 h, 24 h (chosen), 3 d, 7 d or never', due.opts === '6 hours,12 hours,*24 hours,3 days,7 days,Never', due.opts);
+    await A.sync();
+    check('a sync that gets through takes the line away', await A.ev(() => $('#sync-due').hidden));
   });
 
   // These wait (5 to 15 s each) for something to happen on its own, so they run side by side, one person each.
@@ -483,30 +554,28 @@ try {
         await sam.page.click('#dlg-welcome [aria-label="Decide later"]');
         await sam.ev(() => T.add('https://example.com/sam.xml', 'Sam by hand'));
         const got = await waitFor(async () => (await mock.doc('u3'))?.feeds?.some(f => f.title === 'Sam by hand'), 5000);
-        expectFail('G5', 'after "Decide later", a feed added by hand reaches HA within 5 s', !!got);
+        check('G5: after "Decide later", a feed added by hand reaches HA within 5 s', !!got);
       })(),
       (async () => {
         // the phone leaves home: offline events from WebKit, and HA out of reach for Ben (setOffline alone doesn't
         // stop WebKit reaching 127.0.0.1)
         await ben.ctx.setOffline(true); await mock.config({ down: 'u2' });
         await ben.ev(() => T.add('https://example.com/off.xml', 'Added offline'));
-        const r = await ben.sync();
-        check('offline: the sync fails with an error', !!r.err, `"${r.err}"`);
-        check('offline: Settings shows it', /Couldn't sync/.test(await ben.ev(() => T.account())));
+        const t = Date.now(), r = await ben.sync();
+        check('offline: the sync fails with an error within 15 s', !!r.err && Date.now() - t < 15e3, `"${r.err}"`);
+        const a = await ben.ev(() => T.account());
+        check('offline: Settings shows it, and the change waiting', /Couldn't sync/.test(a) && /1 change waiting to sync/.test(a), a);
         await mock.config({ down: '' }); await ben.ctx.setOffline(false);
         const got = await waitFor(async () => (await mock.doc('u2')).feeds.some(f => f.title === 'Added offline'), 5000);
-        expectFail('G1', 'back online, the offline change reaches HA within 5 s on its own', !!got);
-        const r2 = await ben.sync();
-        check('the next sync delivers it', !r2.err && (await mock.doc('u2')).feeds.some(f => f.title === 'Added offline'));
+        check('G1: back online, the offline change reaches HA within 5 s on its own', !!got);
+        check('…and nothing waits any more', await waitFor(() => ben.ev(() => !AC.busy && /Nothing waiting to sync/.test(T.account())), 3000));
       })(),
       (async () => {
         await mock.config({ hang: 'u1' }); // HA takes the owner's commands and never answers
         await own.ev(() => { T.add('https://example.com/hung.xml', 'Hung'); clearTimeout(syncTimer); syncTimer = null; sync(); });
         const t = Date.now(), done = () => own.ev(() => !AC.busy && AC.err && /Couldn't sync/.test(T.account()) && AC.err);
         const err = await waitFor(done, 15000, 250);
-        expectFail('G1', 'a hung HA ends in an error in Settings within 15 s (S3)', !!err, `"${err || 'still syncing'}"`);
-        const late = err || await waitFor(done, 7000, 250); // #44: each request gets WS_REPLY (20 s)
-        check('a hung HA ends in an error in Settings within 22 s (#44 reply timeout)', !!late, `"${late || 'still syncing'}" after ${((Date.now() - t) / 1000).toFixed(1)} s`);
+        check('G1: a hung HA ends in an error in Settings within 15 s', !!err, `"${err || 'still syncing'}" after ${((Date.now() - t) / 1000).toFixed(1)} s`);
         await mock.config({ hang: '' });
         const r = await own.sync();
         check('once HA answers again, the next sync delivers the change', !r.err && (await mock.doc('u1')).feeds.some(f => f.title === 'Hung'), r.err);
