@@ -7960,7 +7960,7 @@ function forgetLocal() {
   PAIR.cache.clear(); PAIR.cands.clear(); PAIR.run++;
   S.articles.clear(); invalidateDups(); DB.clear(); S.selectedId = null; S.view = { type: 'all' };
   ['feedme.gone', 'feedme.stars', 'feedme.place', 'feedme.podmarks'].forEach(k => localStorage.removeItem(k));
-  podMarks = null;
+  podMarks = null; STAR_HOLLOW.clear();
 }
 async function loadStarter() {
   try { const { value } = await haCall({ type: 'frontend/get_system_data', key: SYNC_KEY }); AC.starter = value?.starter?.length ? value : null; }

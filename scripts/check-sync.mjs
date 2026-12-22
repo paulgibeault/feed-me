@@ -256,13 +256,15 @@ try {
     await mock.reset({ users: { u1: profile([feed('f1', 'One')]) } });
     const A = await device('A', {});
     await mock.config({ drop_on: 'frontend/set_user_data' });
-    await A.ev(() => T.add('https://example.com/fd.xml', 'Dropped'));
+    await A.ev(() => { T.add('https://example.com/fd.xml', 'Dropped'); T.art('d1', 'f1'); T.star('d1', true); }); // a star too: its bucket is the first write
     const r = await A.sync();
     check('the failure is reported', /connection|reach/i.test(r.err), `"${r.err}"`);
     check('Settings shows it', /Couldn't sync/.test(await A.ev(() => T.account())));
     await mock.config({ drop_on: '' });
     const r2 = await A.sync();
     check('the next sync delivers the change', !r2.err && (await mock.doc('u1')).feeds.some(f => f.title === 'Dropped'), `"${r2.err}"`);
+    const d = await mock.doc('u1');
+    check('and the star, with the index pointing at its bucket', (await mock.stars('u1')).d1?.on === 1 && Object.values(d.chunks).reduce((t, c) => t + c.n, 0) === 1);
   });
 
   await scenario('people stay separate; switching person on one device', async () => {
