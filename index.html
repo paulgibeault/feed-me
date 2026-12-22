@@ -1838,7 +1838,11 @@ function buildFeedMap() { S.feedMap = new Map([...(homeOn() ? [HOME] : []), ...(
 let flushTimer;
 // after a failed write the next try waits 1 s, 2 s, 4 s… up to a minute
 function flushLater() { clearTimeout(flushTimer); flushTimer = setTimeout(flush, DB.fails ? DB.backoff() : 400); }
-function markDirty(a) { S.dirty.add(a.id); flushLater(); }
+// Caches over the articles, dropped whenever one is written (markDirty), the dup index is dropped (articles came or
+// went), or pairing is (feeds changed): FF, each feed's media facts (feedMedia); CM, counts() within one render (inFrame).
+const FF = { map: null, size: -1 }, CM = { depth: 0, c: null };
+const invalidateFacts = () => { FF.map = null; CM.c = null; };
+function markDirty(a) { S.dirty.add(a.id); invalidateFacts(); flushLater(); }
 function flush() {
   clearTimeout(flushTimer);
   // reopen first; the changes stay in S.dirty until then (and through a reopen that fails: tried again later)
@@ -2159,18 +2163,29 @@ const YTW = {
 
 /* ---------- feed & episode pairing (YouTube ↔ Podcast) ---------- */
 const PAIR = { byId: new Map(), dirty: true, syncing: false, modal: null, run: 0, busy: false, cache: new Map(), cands: new Map() };
-const invalidatePairs = () => { PAIR.dirty = true; };
-const isYtFeed = f => {
-  if (!f || f.home) return false;
-  if (/^https:\/\/www\.youtube\.com\/feeds\//.test(f.url || '')) return true;
-  for (const a of S.articles.values()) if (a.feedId === f.id && a.video) return true;
-  return false;
-};
-const isPodFeed = f => {
-  if (!f || f.home || isYtFeed(f)) return false;
-  for (const a of S.articles.values()) if (a.feedId === f.id && a.audio && !a.mediaVideo) return true;
-  return false;
-};
+const invalidatePairs = () => { PAIR.dirty = true; invalidateFacts(); };
+// What each feed's articles carry, from one pass over them, kept until they change (FF, above; a different article
+// count also drops it, for articles that came or went some other way). The one rule for what kind a feed is:
+// YouTube if its address is a YouTube feed or any article has a YouTube video; else a podcast if any article has
+// audio that isn't a video file (mediaVideo); else a site. A feed of video files only is a site, as it always was for
+// pairing, Shows and Prioritize. `art`: the first audio episode's picture; `arts`: picture → { n, d } over its episodes
+// and videos; `last`: its newest article's date.
+function feedMedia() {
+  if (FF.map && FF.size === S.articles.size) return FF.map;
+  const m = new Map();
+  for (const a of S.articles.values()) {
+    let p = m.get(a.feedId);
+    if (!p) m.set(a.feedId, p = { video: false, audio: false, art: '', last: 0, arts: new Map() });
+    if (a.video) p.video = true; else if (a.audio && !a.mediaVideo) { p.audio = true; p.art ||= a.image || ''; }
+    p.last = Math.max(p.last, a.date || 0);
+    if (a.image && (a.audio || a.video)) { const e = p.arts.get(a.image) || { n: 0, d: 0 }; e.n++; e.d = Math.max(e.d, a.date || 0); p.arts.set(a.image, e); }
+  }
+  FF.map = m; FF.size = S.articles.size;
+  return m;
+}
+const ytUrl = f => /^https:\/\/www\.youtube\.com\/feeds\//.test(f?.url || '');
+const isYtFeed = f => !!f && !f.home && (ytUrl(f) || !!feedMedia().get(f.id)?.video);
+const isPodFeed = f => !!f && !f.home && !isYtFeed(f) && !!feedMedia().get(f.id)?.audio;
 const isShowFeed = f => isYtFeed(f) || isPodFeed(f);
 const pairedFeed = f => {
   const o = f?.pair ? S.feedMap.get(f.pair) : null;
@@ -4429,7 +4444,7 @@ function dupKey(a) {
   dupMemo.set(a, [a.link, a.audio, su, k]); return k;
 }
 const XD = { map: null, size: -1 };
-const invalidateDups = () => { XD.map = null; };
+const invalidateDups = () => { XD.map = null; invalidateFacts(); };
 function dupIndex() {
   if (XD.map && XD.size === S.articles.size) return XD.map;
   const m = new Map();
@@ -4534,18 +4549,22 @@ function mergeItems(feed, items) {
       // stored before keys: the same address (one story in this fetch) and the same title or day; it keeps its id
       else if (x.l && ln.get(x.l).size === 1) ex = (l.get(x.l) || []).filter(a => !claimed.has(a.id) && (a.title === it.title || Math.abs((a.date || 0) - (it.date || now)) <= 36 * 36e5)).sort((a, b) => (a.added || 0) - (b.added || 0))[0];
     }
-    if (ex && ex.k === undefined && x.k) { ex.k = x.k; idx?.k.set(x.k, ex); } // found by its key from now on
+    let ch = false; // something to write
+    if (ex && ex.k === undefined && x.k) { ex.k = x.k; idx?.k.set(x.k, ex); ch = true; } // found by its key from now on
     if (ex) {
       if (claimed.has(ex.id)) continue; // the same entry listed twice
       claimed.add(ex.id);
-      ex.lastSeen = now; // its date stays: a republished story doesn't move up the list (decision 0002)
-      if (it.title && it.title !== ex.title) ex.title = it.title;
-      if (it.video && !ex.video) ex.video = it.video;
-      if (it.audio && it.audio !== ex.audio) { ex.audio = it.audio; invalidateDups(); }
-      if (it.mediaVideo && !ex.mediaVideo) ex.mediaVideo = true;
-      if (it.dur && !ex.dur) ex.dur = it.dur;
-      if (it.html && it.html !== ex.raw) { const s = sanitize(it.html, it.link || feed.url); ex.raw = it.html; ex.html = s.html; ex.text = s.text.slice(0, 400); ex.words = s.words; }
-      markDirty(ex); continue;
+      // its date stays: a republished story doesn't move up the list (decision 0002)
+      if (it.title && it.title !== ex.title) { ex.title = it.title; ch = true; }
+      if (it.video && !ex.video) { ex.video = it.video; ch = true; }
+      if (it.audio && it.audio !== ex.audio) { ex.audio = it.audio; invalidateDups(); ch = true; }
+      if (it.mediaVideo && !ex.mediaVideo) { ex.mediaVideo = true; ch = true; }
+      if (it.dur && !ex.dur) { ex.dur = it.dur; ch = true; }
+      if (it.html && it.html !== ex.raw) { const s = sanitize(it.html, it.link || feed.url); ex.raw = it.html; ex.html = s.html; ex.text = s.text.slice(0, 400); ex.words = s.words; ch = true; }
+      // still listed: lastSeen (what prune goes by) moves on when the article is written anyway, or once it's a day
+      // old; not on every fetch, which rewrote every stored article each refresh (#48). prune allows for the day.
+      if (ch || !(now - (ex.lastSeen || 0) < 864e5)) { ex.lastSeen = now; markDirty(ex); }
+      continue;
     }
     if (it.audio && (it.date || now) < recent && !newest.has(it)) continue;
     if (isShort(it)) continue; // YouTube Shorts are never shown
@@ -4614,24 +4633,28 @@ async function refreshAll(feeds = S.feeds, { quiet = false } = {}) {
     $('#btn-refresh').classList.add('spin');
     bar.style.opacity = 1; bar.style.width = '4%';
     const queue = [...feeds];
+    // the list and nav catch up as feeds come in, at most every 500 ms after the last render ends (#48); the full
+    // render after the refresh has the rest
+    const paint = () => { if (!paintTimer) paintTimer = setTimeout(() => { paintTimer = 0; scheduleRender(); }, Math.max(0, renderedAt + 500 - Date.now())); };
     const worker = async () => {
       while (queue.length) {
         const f = queue.shift();
         try { added += await refreshFeed(f); } catch (e) { f.error = e.message; failed++; }
         done++; bar.style.width = (4 + 96 * done / feeds.length) + '%';
-        if (done % 3 === 0) scheduleRender();
+        paint();
       }
     };
     await Promise.all(Array.from({ length: 5 }, worker));
     prune(); saveFeeds(); flush();
   } finally {
+    clearTimeout(paintTimer); paintTimer = 0;
     S.refreshing = false; S.lastRefresh = Date.now();
     $('#btn-refresh').classList.remove('spin');
     setTimeout(() => { bar.style.opacity = 0; setTimeout(() => (bar.style.width = 0), 400); }, 300);
     refreshQueued();
   }
-  renderNav(); renderList({ bg: true });
-  if (!S.selectedId) renderReader(); else { updateReaderBar(); if (added > 0) { updateVideoUI(); doctorSync(true); } }
+  inFrame(() => { renderNav(); renderList({ bg: true }); if (!S.selectedId) renderReader(); });
+  if (S.selectedId) { updateReaderBar(); if (added > 0) { updateVideoUI(); doctorSync(true); } }
   curate();
   if (!quiet) toast((added ? `${added} new article${added === 1 ? '' : 's'}` : 'All caught up') + (failed ? ` · ${failed} feed${failed === 1 ? '' : 's'} failed` : ''));
   offerOld();
@@ -4650,7 +4673,8 @@ function prune() {
   const cutoff = Date.now() - S.settings.keepDays * 864e5, dels = [];
   for (const a of S.articles.values()) {
     if (a.starred || a.id === S.selectedId || a.id === P.id || (a.pos && !a.done)) continue;
-    if (!S.feedMap.has(a.feedId) || (a.lastSeen < cutoff && a.date < cutoff)) dels.push(a.id);
+    // lastSeen is written at most daily while a feed still lists the article (mergeItems): a day's grace
+    if (!S.feedMap.has(a.feedId) || (a.lastSeen < cutoff - 864e5 && a.date < cutoff)) dels.push(a.id);
   }
   dels.forEach(id => S.articles.delete(id));
   if (dels.length) invalidateDups();
@@ -5153,11 +5177,13 @@ function seenWatch(arr) {
   for (const el of $('#list').children) if (el.dataset.id && !SEEN.has(el.dataset.id)) seenIO.observe(el);
 }
 
-let renderQueued = false;
-function scheduleRender() { if (renderQueued) return; renderQueued = true; requestAnimationFrame(() => { renderQueued = false; if (clearing) return void setTimeout(scheduleRender, 250); renderNav(); renderList({ bg: true }); }); }
-function render() { renderNav(); renderList(); renderReader(); }
-
-function counts() {
+let renderQueued = false, renderedAt = 0, paintTimer = 0;
+function scheduleRender() { if (renderQueued) return; renderQueued = true; requestAnimationFrame(() => { renderQueued = false; if (clearing) return void setTimeout(scheduleRender, 250); inFrame(() => { renderNav(); renderList({ bg: true }); }); renderedAt = Date.now(); }); }
+function render() { inFrame(() => { renderNav(); renderList(); renderReader(); }); }
+// counts() is worked out once for a render (nav, Shows, the empty reader), unless an article is written meanwhile (CM)
+function inFrame(f) { CM.depth++; try { return f(); } finally { if (!--CM.depth) CM.c = null; } }
+function counts() { return CM.depth ? (CM.c ||= countsNow()) : countsNow(); }
+function countsNow() {
   ensurePairs();
   const byFeed = new Map(), byFolder = new Map();
   let total = 0, today = 0, starred = 0, video = 0, audio = 0, showUnread = 0, hasVideo = false, hasAudio = false, hasShow = false;
@@ -6530,15 +6556,15 @@ function pickCount() {
 // Manage feeds: the list (M.q filters it) or, pushed in the same sheet, one feed's page (M.id). Facts about each feed
 // come from one pass over the articles, so the list stays quick with hundreds of feeds.
 function feedFacts() {
-  const m = new Map();
+  const m = new Map(), media = feedMedia();
   for (const a of S.articles.values()) {
-    let x = m.get(a.feedId); if (!x) m.set(a.feedId, x = { n: 0, unread: 0, video: false, audio: false, art: '' });
+    let x = m.get(a.feedId); if (!x) m.set(a.feedId, x = { n: 0, unread: 0, art: media.get(a.feedId)?.art || '' });
     x.n++; if (!a.read) x.unread++;
-    if (a.video || a.mediaVideo) x.video = true; else if (a.audio) { x.audio = true; x.art ||= a.image || ''; }
   }
   return m;
 }
-const factKind = (f, x) => /^https:\/\/www\.youtube\.com\/feeds\//.test(f.url || '') || x?.video ? 'youtube' : x?.audio ? 'podcast' : 'site';
+// the kind is isYtFeed / isPodFeed's (feedMedia): a feed with video files (mediaVideo) used to show as YouTube here only
+const factKind = f => isYtFeed(f) ? 'youtube' : isPodFeed(f) ? 'podcast' : 'site';
 function feedIcon(f, kind, x) {
   const art = kind === 'podcast' && x?.art ? toHttps(safeUrl(x.art)) : '';
   return `<span class="mf-ic${kind === 'youtube' ? ' yt' : ''}" aria-hidden="true">${art ? `<img class="add-art" data-k="podcast" src="${esc(art)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : favicon(f)}</span>`;
@@ -8904,22 +8930,10 @@ function sendSnapshot() {
 // Shared artwork & ordering helpers for the Shows view and the Listening widget:
 // `art` is the feed's own picture, else the one most of its episodes carry (the show's artwork; for a channel,
 // the newest video's), else the site icon the app saved.
-function showStats() {
-  const per = new Map();
-  for (const a of S.articles.values()) {
-    if (!S.feedMap.has(a.feedId)) continue;
-    let p = per.get(a.feedId);
-    if (!p) per.set(a.feedId, p = { video: false, audio: false, last: 0, art: new Map() });
-    if (a.video) p.video = true; else if (a.audio && !a.mediaVideo) p.audio = true; // as isYtFeed / isPodFeed, in one pass
-    p.last = Math.max(p.last, a.date || 0);
-    if (a.image && (a.audio || a.video)) { const e = p.art.get(a.image) || { n: 0, d: 0 }; e.n++; e.d = Math.max(e.d, a.date || 0); p.art.set(a.image, e); }
-  }
-  return per;
-}
 function showArt(f, p) {
   if (!f) return '';
   if (f.image) return epUrl(f.image);
-  let artMap = p?.art;
+  let artMap = p?.arts;
   if (!artMap) {
     artMap = new Map();
     for (const a of S.articles.values()) {
@@ -8935,10 +8949,10 @@ function showArt(f, p) {
   return u ? epUrl(u) : '';
 }
 function showList(byFeed = counts().byFeed, { limit = 0, kind = 'all' } = {}) {
-  const per = showStats(), out = [];
+  const per = feedMedia(), out = [];
   for (const f of S.feeds) {
-    const p = per.get(f.id), video = /^https:\/\/www\.youtube\.com\/feeds\//.test(f.url || '') || !!p?.video;
-    if (!video && !p?.audio) continue;
+    const p = per.get(f.id), video = isYtFeed(f);
+    if (!video && !isPodFeed(f)) continue;
     const k = video ? 'video' : 'podcast';
     if (kind !== 'all' && k !== kind) continue;
     const h = host(f.siteUrl || f.url || ''), art = showArt(f, p);
