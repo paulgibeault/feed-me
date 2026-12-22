@@ -2116,6 +2116,9 @@ function parseFeed(text, baseUrl) {
 }
 const isShort = it => !!it.short || /youtube\.com\/shorts\//.test(it.link || '');
 const ytValid = id => /^[\w-]{11}$/.test(id || '') ? id : '';
+// a YouTube feed's address (YT_FEED_RE), and a channel's, with its id (YT_CHANNEL_FEED_RE: [1]); ytFeedUrl makes one
+const YT_FEED_RE = /^https?:\/\/(?:www\.)?youtube\.com\/feeds\//i;
+const YT_CHANNEL_FEED_RE = /^https?:\/\/(?:www\.)?youtube\.com\/feeds\/videos\.xml\?channel_id=(UC[\w-]{22})$/i;
 // YouTube video id from a watch/shorts/embed/youtu.be URL
 function ytId(u) {
   const m = /^https?:\/\/(?:(?:www|m)\.)?(?:youtube(?:-nocookie)?\.com\/(?:watch\?(?:.*&)?v=|shorts\/|embed\/|live\/|v\/)|youtu\.be\/)([\w-]{11})/.exec(u || '');
@@ -2181,7 +2184,7 @@ function feedMedia() {
   FF.map = m; FF.size = S.articles.size;
   return m;
 }
-const ytUrl = f => /^https:\/\/www\.youtube\.com\/feeds\//.test(f?.url || '');
+const ytUrl = f => YT_FEED_RE.test(f?.url || '');
 const isYtFeed = f => !!f && !f.home && (ytUrl(f) || !!feedMedia().get(f.id)?.video);
 const isPodFeed = f => !!f && !f.home && !isYtFeed(f) && !!feedMedia().get(f.id)?.audio;
 const isShowFeed = f => isYtFeed(f) || isPodFeed(f);
@@ -2605,10 +2608,10 @@ async function pairResolveYtChannel(rawUrl, depth = 0) {
   const links = (html.match(/<link\b[^>]*>/gi) || []).join('');
   const feed = $$('link[rel~="alternate"][href]', new DOMParser().parseFromString(links, 'text/html'))
     .map(l => absUrl(l.getAttribute('href'), url))
-    .find(x => /^https:\/\/www\.youtube\.com\/feeds\/videos\.xml\?channel_id=UC[\w-]{22}$/.test(x));
+    .find(x => YT_CHANNEL_FEED_RE.test(x));
   if (feed) {
-    const cid = /channel_id=(UC[\w-]{22})/.exec(feed)[1];
-    return { channelId: cid, feedUrl: feed };
+    const cid = YT_CHANNEL_FEED_RE.exec(feed)[1];
+    return { channelId: cid, feedUrl: ytFeedUrl(cid) };
   }
   return null;
 }
@@ -4579,7 +4582,7 @@ function mergeItems(feed, items) {
 async function refreshFeed(feed) {
   if (feed.home) return refreshHome().catch(e => { HOME.error = e.message; return 0; }); // never counts as a failed feed
   // YouTube's feed server answers a share of requests with a spurious 404/500; a retry usually works
-  const yt = /^https:\/\/www\.youtube\.com\/feeds\//.test(feed.url);
+  const yt = YT_FEED_RE.test(feed.url);
   let result;
   for (let i = 0; ; i++) {
     try { result = await fetchText(feed.url, t => parseFeed(t, feed.url)); break; }
@@ -4741,7 +4744,7 @@ async function resolveSpecial(url) {
 
 function alreadySubscribed(url) {
   const norm = pairNormFeedUrl(url);
-  const cid = /^https?:\/\/(?:www\.)?youtube\.com\/feeds\/videos\.xml\?channel_id=(UC[\w-]{22})$/i.exec(url)?.[1];
+  const cid = YT_CHANNEL_FEED_RE.exec(url)?.[1];
   return S.feeds.some(f => f.url === url || pairNormFeedUrl(f.url) === norm || (cid && ytChan(f) === cid));
 }
 
@@ -5201,7 +5204,7 @@ function countsNow() {
       if (!sameFolderDup) byFolder.set(feed.folder, (byFolder.get(feed.folder) || 0) + 1);
     }
   }
-  const hasShows = hasShow || S.feeds.some(f => /^https:\/\/www\.youtube\.com\/feeds\//.test(f.url || ''));
+  const hasShows = hasShow || S.feeds.some(f => YT_FEED_RE.test(f.url || ''));
   return { byFeed, byFolder, total, today, starred, video, audio, showUnread, hasVideo, hasAudio, hasShows };
 }
 
@@ -6094,7 +6097,7 @@ function addCatalog() {
       siteUrl: f.siteUrl || '',
       desc: f.desc || '',
       topic: t.topic,
-      kind: f.podcast ? 'podcast' : /^https?:\/\/(?:www\.)?youtube\.com\/feeds\/videos\.xml/i.test(f.url) ? 'youtube' : 'site',
+      kind: f.podcast ? 'podcast' : YT_FEED_RE.test(f.url) ? 'youtube' : 'site',
     })));
   } catch { addCatalogCache = []; }
   return addCatalogCache;
@@ -6122,7 +6125,7 @@ function addShow(state) {
   if (state !== 'pick') $('#add-pick').innerHTML = '';
   renderAddFolders();
 }
-const parsedKind = (p, url) => /youtube\.com\/feeds\//.test(url || '') || p?.items?.some(i => i.video) ? 'youtube' : p?.items?.some(i => i.audio) ? 'podcast' : 'site';
+const parsedKind = (p, url) => YT_FEED_RE.test(url || '') || p?.items?.some(i => i.video) ? 'youtube' : p?.items?.some(i => i.audio) ? 'podcast' : 'site';
 const kindName = k => k === 'podcast' ? 'Podcast' : k === 'youtube' ? 'Video' : 'Article';
 const kindPill = k => `<span class="add-pill${k === 'podcast' ? ' pod' : k === 'youtube' ? ' yt' : ''}">${kindName(k)}</span>`;
 function addArtHtml(art, kind) {
@@ -6516,7 +6519,7 @@ function openAdd(prefill = '', { folder = '', search = false } = {}) {
 }
 
 /* ---------- YouTube feed helpers ---------- */
-const ytChan = f => /^https:\/\/www\.youtube\.com\/feeds\/videos\.xml\?channel_id=(UC[\w-]{22})$/.exec(f?.url || '')?.[1];
+const ytChan = f => YT_CHANNEL_FEED_RE.exec(f?.url || '')?.[1];
 const ytFeedUrl = id => 'https://www.youtube.com/feeds/videos.xml?channel_id=' + id;
 
 function pickUrlHint(url) {
