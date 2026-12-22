@@ -13,6 +13,7 @@ final class AccessibilityAuditTests: XCTestCase {
     private var app: XCUIApplication!
     private var env: [String: String] { ProcessInfo.processInfo.environment }
     private var found: [String] = []
+    private var screenHeight: CGFloat = 0 // app.frame.height, read once (tap())
 
     override func setUp() {
         continueAfterFailure = true // one run reports every screen
@@ -88,6 +89,9 @@ final class AccessibilityAuditTests: XCTestCase {
         // the "Subscribed to Fixture Podcast · Add another" toast stays 6 s (mid-audit it can't be named)
         RunLoop.current.run(until: Date().addingTimeInterval(5))
         try audit("episode")
+        // at Accessibility XXXL the episode's header can push Play below the reader bar, even off the screen, where
+        // WebKit still calls it hittable (and a tap there lands on the bar, or nowhere): scroll it fully into view first
+        reveal(play, above: web.buttons["Star"].frame.minY)
         tap(play)
         let close = web.buttons["Close player"]
         XCTAssertTrue(close.waitForExistence(timeout: 10), "the full-screen player")
@@ -133,7 +137,7 @@ final class AccessibilityAuditTests: XCTestCase {
         }
         // and no line of the article's header left half under the status bar (the audit reads that as text drawn
         // outside the accessibility API); where the scroll stops depends on the header's height (its icon, offline)
-        let date = web.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Dec 14'")).firstMatch
+        let date = web.staticTexts.matching(NSPredicate(format: "label CONTAINS ' at 8:00'")).firstMatch
         let top: CGFloat = 62 // the status bar (Dynamic Island iPhones)
         for _ in 0..<4 where date.exists && date.frame.maxY > 0 && date.frame.minY < top + 4 && ytOpen.frame.minY > top + 200 {
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
@@ -213,8 +217,32 @@ final class AccessibilityAuditTests: XCTestCase {
     private func tap(_ e: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertTrue(e.waitForExistence(timeout: 15), "waiting for \(e)", file: file, line: line)
         // at large text sizes a button can be further down a sheet: scroll to it
-        for _ in 0..<12 where !e.isHittable { app.swipeUp(velocity: .slow) }
-        if !e.isHittable { e.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() } else { e.tap() }
+        // (WebKit calls an element hittable even when its middle is off the screen, where a tap lands on nothing)
+        // (each read of an element is a query of the whole tree, and too many make XCTest's own logging crash the
+        // app: one read of the frame per check, the screen's height only once)
+        if screenHeight == 0 { screenHeight = app.frame.height }
+        let screenBottom = screenHeight - 4
+        let onScreen = { () -> Bool in
+            guard e.isHittable else { return false }
+            let y = e.frame.midY; return y > 4 && y < screenBottom
+        }
+        for _ in 0..<12 where !onScreen() { app.swipeUp(velocity: .slow) }
+        if !onScreen() { e.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() } else { e.tap() }
+    }
+
+    /// Scrolls the page (by short drags from above the middle) until `e` sits wholly between the status bar and
+    /// `barTop`, the top of a bar pinned to the bottom of the screen that would take the tap.
+    private func reveal(_ e: XCUIElement, above barTop: CGFloat, file: StaticString = #filePath, line: UInt = #line) {
+        let top: CGFloat = 62 // the status bar (Dynamic Island iPhones)
+        for _ in 0..<8 {
+            let f = e.frame
+            if f.minY >= top && f.maxY <= barTop - 8 { break }
+            if f.height > barTop - 8 - top && f.midY > top && f.midY < barTop - 8 { break } // too tall to fit: its middle will do
+            let up = f.maxY > barTop - 8 // below the space (or taller than it): scroll the page up
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: up ? 0.4 : 0.2))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: up ? 0.2 : 0.4)))
+        }
+        XCTAssertLessThan(e.frame.midY, barTop - 8, "\(e) scrolled above the bottom bar", file: file, line: line)
     }
 
     private func subscribe(_ web: XCUIElement, _ url: String) {

@@ -23,7 +23,12 @@ BASE="http://127.0.0.1:$MEDIA_PORT"
 [ -f "$FIX/episode.m4a" ] || say -r 170 --file-format=m4af --data-format=aac -o "$FIX/episode.m4a" \
   "$(for i in $(seq 1 30); do printf 'This is part %s of the Feed Me accessibility test episode. ' "$i"; done)"
 cp ios/FeedMe/Assets.xcassets/AppIcon.appiconset/icon-1024.png "$FIX/pic.png"
-now=$(date -u "+%a, %d %b %Y %H:%M:%S GMT")
+# fixed times, so the layout doesn't change with the clock: yesterday at 9:00 (the videos at 8:00 and 7:00), local
+# time, as the app shows them ("Dec 21 at 9:00 AM"). Not a fixed day: the app drops items older than 30 days (keepDays).
+# (Dates taken from the clock once moved the podcast's Play button under the reader bar at the largest text size, on
+# a morning when "Dec 22 at 10:14 AM" wrapped onto one more line than "… 9:14 AM" had.)
+day() { date -u -r "$(date -v-1d -v"$1"H -v0M -v0S +%s)" "+$2"; }
+now=$(day 9 "%a, %d %b %Y %H:%M:%S GMT"); vid1=$(day 8 "%Y-%m-%dT%H:%M:%SZ"); vid2=$(day 7 "%Y-%m-%dT%H:%M:%SZ")
 para="<p>This paragraph has enough words in it to read like the body of a real story, so the reader treats it as one and the list shows a snippet of it under the title.</p>"
 { echo "<?xml version=\"1.0\"?><rss version=\"2.0\"><channel><title>Fixture News</title><link>$BASE/</link><description>Local test feed</description>"
   echo "<item><title>A calm first article about reading</title><link>$BASE/a1.html</link><guid>fx-a1</guid><pubDate>$now</pubDate><description><![CDATA[<img src=\"$BASE/pic.png\" alt=\"The Feed Me icon\">$para$para$para]]></description></item>"
@@ -34,8 +39,8 @@ para="<p>This paragraph has enough words in it to read like the body of a real s
   for n in one two; do echo "<item><title>Episode $n of the fixture podcast</title><guid>fx-ep-$n</guid><pubDate>$now</pubDate><enclosure url=\"$BASE/episode.m4a\" type=\"audio/mp4\" length=\"100000\"/><itunes:duration>2:00</itunes:duration><description><![CDATA[<p>Show notes for episode $n. 0:10 The start. 1:00 The middle.</p>]]></description></item>"; done
   echo "</channel></rss>"; } > "$FIX/podcast.xml"
 { echo "<?xml version=\"1.0\"?><feed xmlns=\"http://www.w3.org/2005/Atom\" xmlns:yt=\"http://www.youtube.com/xml/schemas/2015\"><title>Fixture Videos</title><link href=\"$BASE/\"/>"
-  echo "<entry><id>yt:video:dQw4w9WgXcQ</id><yt:videoId>dQw4w9WgXcQ</yt:videoId><title>First fixture video</title><link rel=\"alternate\" href=\"https://www.youtube.com/watch?v=dQw4w9WgXcQ\"/><published>2026-12-14T12:00:00Z</published><summary>Video notes for the fixture item. 0:10 The start. 1:30 The middle.</summary></entry>"
-  echo "<entry><id>yt:video:M7lc1UVf-VE</id><yt:videoId>M7lc1UVf-VE</yt:videoId><title>Second fixture video</title><link rel=\"alternate\" href=\"https://www.youtube.com/watch?v=M7lc1UVf-VE\"/><published>2026-12-14T11:00:00Z</published><summary>Another video in the queue.</summary></entry>"
+  echo "<entry><id>yt:video:dQw4w9WgXcQ</id><yt:videoId>dQw4w9WgXcQ</yt:videoId><title>First fixture video</title><link rel=\"alternate\" href=\"https://www.youtube.com/watch?v=dQw4w9WgXcQ\"/><published>$vid1</published><summary>Video notes for the fixture item. 0:10 The start. 1:30 The middle.</summary></entry>"
+  echo "<entry><id>yt:video:M7lc1UVf-VE</id><yt:videoId>M7lc1UVf-VE</yt:videoId><title>Second fixture video</title><link rel=\"alternate\" href=\"https://www.youtube.com/watch?v=M7lc1UVf-VE\"/><published>$vid2</published><summary>Another video in the queue.</summary></entry>"
   echo "</feed>"; } > "$FIX/videos.xml"
 cat > "$FIX/yt.html" <<'HTML'
 <!doctype html><html lang="en"><head><meta charset="utf-8"><title>Video stub</title></head>
