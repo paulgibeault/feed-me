@@ -84,9 +84,10 @@ enum ShowArt {
             guard let raw = URL(string: art), raw.isWebURL else { return nil }
             var req = URLRequest(url: raw.upgradedToHTTPS, timeoutInterval: 15)
             req.httpShouldHandleCookies = false
-            guard let (d, resp) = try? await NativeFetch.mediaSession.data(for: req, delegate: UpgradeRedirects.shared),
-                  let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-                  http.mimeType?.hasPrefix("text/") != true, d.count <= maxBytes else { return nil }
+            guard let (d, _) = try? await NativeFetch.mediaSession.limitedData(for: req, max: maxBytes, delegate: UpgradeRedirects.shared, check: { r in
+                guard let http = r as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+                      http.mimeType?.hasPrefix("text/") != true else { throw NativeFetch.FetchError("Not a picture") }
+            }) else { return nil }
             data = d
         }
         return await Task.detached(priority: .utility) { square(data) }.value
@@ -99,8 +100,9 @@ enum ShowArt {
               let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
               let pw = props[kCGImagePropertyPixelWidth] as? Double, let ph = props[kCGImagePropertyPixelHeight] as? Double,
               min(pw, ph) >= 16 else { return nil }
-        // the short side at `side` pixels
-        let longest = Double(side) * max(pw, ph) / min(pw, ph)
+        // the short side at `side` pixels; the long one at most 8 times that (a 16×40000 strip isn't decoded 4.5 million
+        // pixels long: it's drawn a little blurry instead)
+        let longest = min(Double(side) * 8, Double(side) * max(pw, ph) / min(pw, ph))
         guard let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,

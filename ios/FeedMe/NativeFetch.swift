@@ -43,10 +43,10 @@ enum NativeFetch {
         var req = URLRequest(url: url, timeoutInterval: min(max(timeout, 3), 60))
         req.httpShouldHandleCookies = false
         let data: Data, response: URLResponse
-        do { (data, response) = try await session.data(for: req, delegate: UpgradeRedirects.shared) }
+        // at most maxBytes, refused as it arrives (LimitedDownload.swift): a 500 MB video at a feed's address isn't read
+        do { (data, response) = try await session.limitedData(for: req, max: maxBytes, delegate: UpgradeRedirects.shared) }
         catch { throw HTTPSOnly.explain(error, upgraded: url != original) }
         guard let http = response as? HTTPURLResponse else { throw FetchError("Not a web response") }
-        guard data.count <= maxBytes else { throw FetchError("Response too large") }
         let final = http.url?.absoluteString ?? url.absoluteString
         if binary {
             return ["status": http.statusCode, "url": final, "mime": http.mimeType ?? "", "base64": data.base64EncodedString()]

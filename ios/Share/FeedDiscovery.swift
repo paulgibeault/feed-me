@@ -319,27 +319,15 @@ enum FeedDiscovery {
     private static func fetchBounded(_ url: URL, maxBytes: Int, allowBinary: Bool) async -> (Data, HTTPURLResponse)? {
         var req = URLRequest(url: url)
         req.httpShouldHandleCookies = false
-        guard let (bytes, resp) = try? await session.bytes(for: req, delegate: RedirectUpgrader.shared),
-              let http = resp as? HTTPURLResponse,
-              (200..<300).contains(http.statusCode) else { return nil }
-        if http.expectedContentLength > Int64(maxBytes) { return nil }
-        if !allowBinary, let mime = http.mimeType?.lowercased() {
-            let blocked = mime.hasPrefix("audio/") || mime.hasPrefix("video/") || mime.hasPrefix("image/")
-                || mime == "application/pdf" || mime == "application/octet-stream" || mime == "application/zip"
-            if blocked { return nil }
-        }
-        var data = Data()
-        if http.expectedContentLength > 0 && http.expectedContentLength <= Int64(maxBytes) {
-            data.reserveCapacity(Int(http.expectedContentLength))
-        }
-        do {
-            for try await byte in bytes {
-                if data.count >= maxBytes { return nil }
-                data.append(byte)
+        // the shared size-limited download (Shared/LimitedDownload.swift); refused before the body when the headers say no
+        guard let (data, resp) = try? await session.limitedData(for: req, max: maxBytes, delegate: RedirectUpgrader.shared, check: { r in
+            guard let http = r as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { throw URLError(.badServerResponse) }
+            if !allowBinary, let mime = http.mimeType?.lowercased() {
+                let blocked = mime.hasPrefix("audio/") || mime.hasPrefix("video/") || mime.hasPrefix("image/")
+                    || mime == "application/pdf" || mime == "application/octet-stream" || mime == "application/zip"
+                if blocked { throw URLError(.cannotDecodeContentData) } // not a page or a feed
             }
-        } catch {
-            return nil
-        }
+        }), let http = resp as? HTTPURLResponse else { return nil }
         return (data, http)
     }
 
