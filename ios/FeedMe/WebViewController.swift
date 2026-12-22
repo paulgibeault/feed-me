@@ -30,6 +30,8 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
     private let errorView = UIStackView()
     private var migration: Migration? // the one run allowed at a time; a run that is no longer this one is ignored
     private var pageStyle: UIUserInterfaceStyle = .unspecified // the page's theme (bridge `theme`)
+    private var syncTask: UIBackgroundTaskIdentifier = .invalid // app.keepAlive: a sync finishing as the app leaves
+    private var syncTaskEnd: DispatchWorkItem?
 
     override func loadView() {
         let config = WKWebViewConfiguration()
@@ -85,6 +87,29 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         nc.addObserver(self, selector: #selector(appBackground), name: UIApplication.didEnterBackgroundNotification, object: nil)
         nc.addObserver(self, selector: #selector(appForeground), name: UIApplication.willEnterForegroundNotification, object: nil)
         nc.addObserver(self, selector: #selector(appDidBecomeActive), name: UIApplication.didBecomeActiveNotification, object: nil)
+        // the network came back or changed: the page sends what waits (sync's outbox, the Home outbox)
+        nc.addObserver(forName: NetState.changed, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { if let self, self.hasPage { self.emit("net", NetState.shared.state) } }
+        }
+    }
+
+    /// app.keepAlive: the page's sync on leaving (with changes to send) holds the app awake until it's done, at most
+    /// 25 s (iOS gives about 30), so the write isn't cut off as the app is suspended (#59).
+    private func keepAlive(_ on: Bool) {
+        syncTaskEnd?.cancel(); syncTaskEnd = nil
+        if on {
+            if syncTask == .invalid {
+                syncTask = UIApplication.shared.beginBackgroundTask(withName: "FeedMeSync") { [weak self] in
+                    MainActor.assumeIsolated { self?.keepAlive(false) }
+                }
+            }
+            let end = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.keepAlive(false) } }
+            syncTaskEnd = end
+            DispatchQueue.main.asyncAfter(deadline: .now() + 25, execute: end)
+        } else if syncTask != .invalid {
+            UIApplication.shared.endBackgroundTask(syncTask)
+            syncTask = .invalid
+        }
     }
 
     deinit {
@@ -295,13 +320,14 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
     static func bridgeScript() -> String {
         let url = Bundle.main.url(forResource: "bridge", withExtension: "js")!
         var info: [String: Any] = [
-            "caps": ["audio", "video", "doctor", "openApp", "fetch", "download", "net", "images", "auth", "icons", "share", "haptics", "announce", "theme"],
+            "caps": ["audio", "video", "doctor", "openApp", "fetch", "download", "net", "images", "auth", "icons", "share", "haptics", "announce", "theme", "keepAlive"],
             "ha": HAAuth.shared.haURL ?? NSNull(), // Home Assistant's address, null until it's connected (Auth.swift)
             "bridge": 1,
             "app": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "",
         ]
         info["caps"] = (info["caps"] as? [String] ?? []) + Shortcuts.caps // Siri, Shortcuts, widgets (Shortcuts.swift)
         #if DEBUG
+        info["debug"] = true // a Debug build: the page's Connect takes a loopback http address (the mocks), as normalize does
         // another copy of the YouTube player page (site/yt.html), e.g. -ytWrapper http://localhost:8612/yt.html
         if let s = UserDefaults.standard.string(forKey: "ytWrapper") { info["ytWrapper"] = s }
         #endif
@@ -387,6 +413,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         case "download.all":
             Task { replyHandler(await Downloads.shared.all(), nil) }
         case "net": replyHandler(NetState.shared.state, nil)
+        case "app.keepAlive": keepAlive(args["on"] as? Bool ?? false); replyHandler(true, nil)
         case "icon.save": // a site's icon, from the site itself (the page finds it; see findIcon in index.html)
             guard let s = args["url"] as? String, let u = URL(string: s), u.isWebURL else { return replyHandler(nil, "Bad URL") }
             Task {

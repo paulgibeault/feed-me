@@ -5,6 +5,8 @@ import Network
 /// and network path transitions for `StreamDoctor` (e.g. Wi-Fi → cellular handoff recovery).
 final class NetState: @unchecked Sendable {
     static let shared = NetState()
+    /// Posted on the main queue with each change, for listeners besides `onChange` (StreamDoctor's): the page's sync.
+    static let changed = Notification.Name("FeedMeNetChanged")
     private let monitor = NWPathMonitor()
     private var path: NWPath?
     private let lock = NSLock()
@@ -24,7 +26,10 @@ final class NetState: @unchecked Sendable {
             if changed {
                 let st = self.state
                 let k = Self.kind(for: p)
-                DispatchQueue.main.async { self.onChange?(st, k) }
+                DispatchQueue.main.async {
+                    self.onChange?(st, k)
+                    NotificationCenter.default.post(name: Self.changed, object: nil) // the page's sync (WebViewController)
+                }
             }
         }
         monitor.start(queue: DispatchQueue(label: "feedme.network"))

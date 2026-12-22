@@ -130,6 +130,8 @@ final class HAAuth: NSObject, ASWebAuthenticationPresentationContextProviding {
     // MARK: where HA is
 
     /// "homeassistant.local" → "https://homeassistant.local"; keeps scheme, host and port only.
+    /// HTTPS only (G12, #59): plain http would carry the sign-in and its tokens across the network unencrypted. Plain
+    /// http to this device itself (loopback) is allowed in Debug builds only, for the development mocks.
     static func normalize(_ raw: String) throws -> String {
         var s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         if !s.contains("://") { s = "https://" + s }
@@ -137,9 +139,21 @@ final class HAAuth: NSObject, ASWebAuthenticationPresentationContextProviding {
         guard let c = URLComponents(string: s), let scheme = c.scheme?.lowercased(), scheme == "https" || scheme == "http",
               let host = c.host?.lowercased(), !host.isEmpty,
               host.unicodeScalars.allSatisfy({ hostAllowed.contains($0) }) else { throw AuthError("That isn't a web address") }
+        if scheme == "http" && !httpAllowed(host) { throw AuthError(httpsOnly) }
         let out = "\(scheme)://\(host.contains(":") ? "[\(host)]" : host)" + (c.port.map { ":\($0)" } ?? "")
         guard URL(string: out + "/auth/providers") != nil else { throw AuthError("That isn't a web address") }
         return out
+    }
+
+    static let httpsOnly = "Home Assistant needs an https:// address: plain http would send your sign-in across the network unencrypted."
+
+    /// Plain http: only to this device itself, and only in a Debug build (the mocks in ios/scripts and scripts/).
+    static func httpAllowed(_ host: String) -> Bool {
+        #if DEBUG
+        return host == "localhost" || host == "::1" || host.range(of: #"^127(\.\d{1,3}){3}$"#, options: .regularExpression) != nil
+        #else
+        return false
+        #endif
     }
 
     /// Connects (checks that a Home Assistant answers there) or, with no address, disconnects. A different HA signs out.
@@ -373,7 +387,13 @@ final class HAAuth: NSObject, ASWebAuthenticationPresentationContextProviding {
             defer { refreshing = nil }
             let (status, json) = try await tokenRequest(s.ha, ["grant_type": "refresh_token", "refresh_token": s.refresh, "client_id": s.clientID])
             if status == 400 || status == 403 {
-                // revoked, or a user who may no longer sign in: this session is over
+                // Only Home Assistant's own word ends the session: the refresh token is unknown or revoked
+                // (invalid_grant), or the user may no longer sign in (access_denied). A 400 or 403 without it (HA's
+                // IP ban, a proxy, a hiccup) is tried again later, still signed in (G9, #59).
+                let err = json["error"] as? String
+                guard err == "invalid_grant" || err == "access_denied" else {
+                    throw AuthError("Home Assistant refused to renew the sign-in (\(status)); trying again later")
+                }
                 if session?.refresh == s.refresh { clear() }
                 throw AuthError("Your Home Assistant sign-in expired", auth: true)
             }
