@@ -8,6 +8,15 @@ class H(http.server.SimpleHTTPRequestHandler):
     def __init__(self, *a, **k): super().__init__(*a, directory=ROOT, **k)
     def log_message(self, *a): pass
     def send_head(self):
+        if self.path.startswith('/nolen/'):  # the file with no Content-Length: its size is known only as it arrives
+            path = self.translate_path(self.path[6:])
+            if not os.path.isfile(path): return super().send_head()
+            self.send_response(200)
+            self.send_header('Content-Type', self.guess_type(path))
+            self.send_header('Connection', 'close')
+            self.end_headers()
+            self.close_connection = True
+            return open(path, 'rb')
         path = self.translate_path(self.path)
         m = re.match(r'bytes=(\d*)-(\d*)', self.headers.get('Range', ''))
         if not m or not os.path.isfile(path): return super().send_head()

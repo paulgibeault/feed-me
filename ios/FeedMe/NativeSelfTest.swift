@@ -15,6 +15,9 @@ import WebKit
 ///   Then that episode plays to the end, and Resume must play the newest unplayed one rather than start it over.
 /// - `cold-unknown`: an episode whose article the page doesn't have, started as the app starts: the page shows it
 ///   from the episode data the app sends.
+/// - `hardening` (#43): answers over the size limits are refused (with and without a Content-Length), not held in
+///   memory; a very tall picture is kept at most 4000 px long; NaN, ∞ and huge numbers through the bridge don't crash;
+///   saved places evict the oldest and still read the older format; switching episodes saves the place left.
 /// Logs `SELFTEST native-<step> <json>` lines.
 @MainActor
 enum NativeSelfTest {
@@ -45,6 +48,7 @@ enum NativeSelfTest {
             case "picker": await picker(web)
             case "intents": await intents(web)
             case "cold", "cold-resume", "cold-unknown": await cold(web)
+            case "hardening": await hardening(web)
             default: break
             }
             NSLog("SELFTEST native-done")
@@ -277,6 +281,76 @@ enum NativeSelfTest {
         }
         _ = try? await PausePodcastIntent().perform()
         try? await Task.sleep(for: .seconds(1))
+    }
+
+    private static func hardening(_ web: WKWebView) async {
+        let base = (UserDefaults.standard.string(forKey: "FeedMeNativeFeed") ?? "").replacingOccurrences(of: "feed.xml", with: "")
+        func err(_ f: () async throws -> Any?) async -> String {
+            do { _ = try await f(); return "ok" } catch { return error.localizedDescription }
+        }
+        var out: [String: Any] = [:]
+        // over the limits: big.mp4 (40 MB) and big.jpg (20 MB, image/jpeg), with a Content-Length and, under /nolen/, without
+        out["fetchBig"] = await err { try await NativeFetch.fetch(URL(string: base + "big.mp4")!, timeout: 20) }
+        out["fetchBigStream"] = await err { try await NativeFetch.fetch(URL(string: base + "nolen/big.mp4")!, timeout: 20) }
+        out["pictureBig"] = await err { try await ImageStore.shared.save(URL(string: base + "big.jpg")!) }
+        out["pictureBigStream"] = await err { try await ImageStore.shared.save(URL(string: base + "nolen/big.jpg")!) }
+        out["iconBig"] = await err { try await ImageStore.shared.saveIcon(URL(string: base + "nolen/big.jpg")!) }
+        out["showArtBig"] = await ShowArt.picture(base + "nolen/big.jpg") == nil ? "refused" : "kept"
+        // under the limits, still read in full (streamed without a Content-Length too)
+        let small = try? await NativeFetch.fetch(URL(string: base + "nolen/feed.xml")!, timeout: 20)
+        out["fetchSmallStream"] = (small?["text"] as? String)?.contains("Self-test podcast") == true
+        out["pictureSmall"] = await err { try await ImageStore.shared.save(URL(string: base + "art.png")!) }
+        // a very tall picture (500×12000) is kept at most maxPictureEdge long; Now Playing artwork at ~600 px
+        let fmt = UIGraphicsImageRendererFormat(); fmt.scale = 1
+        let tall = UIGraphicsImageRenderer(size: CGSize(width: 500, height: 12000), format: fmt).pngData { ctx in
+            UIColor.systemTeal.setFill(); ctx.fill(CGRect(x: 0, y: 0, width: 500, height: 12000))
+        }
+        let kept = (try? ImageStore.shrink(tall)).flatMap(UIImage.init(data:))
+        out["tall"] = ["w": kept?.size.width ?? 0, "h": kept?.size.height ?? 0]
+        let wide = UIGraphicsImageRenderer(size: CGSize(width: 1500, height: 1000), format: fmt).pngData { ctx in
+            UIColor.systemPink.setFill(); ctx.fill(CGRect(x: 0, y: 0, width: 1500, height: 1000))
+        }
+        let art = AudioEngine.artworkImage(wide, maxPixels: 600)
+        out["artwork"] = ["w": art?.size.width ?? 0, "h": art?.size.height ?? 0]
+
+        // saved places: the older format (key → seconds) still reads; trimming keeps the newest
+        let d = UserDefaults.standard, key = "feedme.audio.saved"
+        d.set(["st-old": 12.5], forKey: key)
+        out["oldFormat"] = AudioEngine.saved()["st-old"] ?? -1
+        var many: [String: [Double]] = ["st-old": [12.5, 0]]
+        for i in 1...54 { many["k\(i)"] = [Double(i), 1_700_000_000 + Double(i)] }
+        let trimmed = AudioEngine.trimmed(many)
+        out["trim"] = ["count": trimmed.count, "newest": trimmed["k54"] != nil, "dropped": trimmed["k14"] != nil,
+                       "lastKept": trimmed["k15"] != nil, "oldFormat": trimmed["st-old"] != nil]
+
+        // switching episodes saves the place left: A starts at 30 s (no save of its own), then B replaces it
+        let a = AudioEngine.shared
+        a.unload() // the episode the page reopened (an earlier phase's) would be "kept" rather than replaced
+        d.removeObject(forKey: key)
+        _ = a.load(url: URL(string: base + "episode.m4a")!, key: "st-a", gen: -1, at: 30, rate: 1, restore: false)
+        // until it's ready and has sought to 30 s (before it's ready, "t" is the start position)
+        for _ in 0..<40 where a.state()["d"] == nil { try? await Task.sleep(for: .milliseconds(250)) }
+        try? await Task.sleep(for: .seconds(1))
+        for _ in 0..<20 where ((a.state()["t"] as? Double) ?? 0) < 29 { try? await Task.sleep(for: .milliseconds(250)) }
+        d.removeObject(forKey: key)
+        _ = a.load(url: URL(string: base + "episode2.m4a")!, key: "st-b", gen: -1, at: 0, rate: 1, restore: false)
+        out["switchSaved"] = AudioEngine.saved()["st-a"] ?? -1
+
+        // numbers the page should never send, through the bridge: each of these trapped in Int(_:) before
+        let bridge = await js(web, """
+            const r = [];
+            const call = async (m, a) => { try { await native.call(m, a); r.push('ok'); } catch (e) { r.push(String(e)); } };
+            await call('audio.load', { url: base + 'episode.m4a', dl: 'st-nan', gen: NaN, at: Infinity, rate: Infinity });
+            await call('audio.load', { url: base + 'episode2.m4a', dl: 'st-huge', gen: 1e300, at: 1e300, rate: -1 });
+            await new Promise(res => setTimeout(res, 3000)); // ready: the start position is logged as Int(startAt)
+            await call('audio.seek', { t: NaN }); await call('audio.seek', { t: -Infinity }); await call('audio.seek', { t: 1e300 });
+            await call('doctor.sync', { ytTime: 1e300, ytDur: Infinity, syncOffset: NaN, rate: NaN });
+            await call('audio.unload', {});
+            return r;
+            """, ["base": base])
+        out["bridge"] = bridge ?? NSNull()
+        d.removeObject(forKey: key)
+        log("hardening", out)
     }
 
     // MARK: helpers

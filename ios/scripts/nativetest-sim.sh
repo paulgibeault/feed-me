@@ -4,7 +4,8 @@
 # a link shared with "Add to Feed Me", the data the widgets show and their entries (the Listening widget before and
 # after two hours without playback: the episode, then the shows; old stored snapshots; feedme://feed/<id>); then Play
 # Latest and Resume as the app starts, before its page, Resume after an episode ended, and an episode the page has
-# no article for. Draws the widgets to $WORK/widgets/*.png. Run by
+# no article for; then the hardening checks (#43: size limits, bad numbers from the page, saved places). Draws the
+# widgets to $WORK/widgets/*.png. Run by
 # selftest-sim.sh at its end; also on its own. Exits non-zero if a check fails.
 # First, on a new install, a feed added while the first-launch topics are open must not lose the topics.
 # Usage: ios/scripts/nativetest-sim.sh ["iPhone 16 Pro"]   (EXTENSIONS=NO: the free team's build, no App Group)
@@ -19,6 +20,8 @@ APP="$WORK/dd/Build/Products/Debug-iphonesimulator/FeedMe.app"
   "$(for i in $(seq 1 25); do printf 'This is part %s of the Feed Me native features test episode. ' "$i"; done)"
 cp "$MEDIA/episode.m4a" "$MEDIA/episode2.m4a"
 cp ios/FeedMe/Assets.xcassets/AppIcon.appiconset/icon-1024.png "$MEDIA/art.png"
+# over the size limits (hardening phase): a 40 MB "video" and a 20 MB "picture", sparse, so they cost no disk
+python3 -c 'import sys; [open(p, "wb").truncate(n) for p, n in ((sys.argv[1], 40 << 20), (sys.argv[2], 20 << 20))]' "$MEDIA/big.mp4" "$MEDIA/big.jpg"
 # a podcast with two episodes, and a feed of articles to share
 rss() { # rss <title> <items…>
   printf '<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><title>%s</title><link>http://127.0.0.1:%s/</link><description>Self-test</description><image><url>http://127.0.0.1:%s/art.png</url></image>%s</channel></rss>\n' \
@@ -55,7 +58,7 @@ run() { # run <phase>: launch the bundled page with -FeedMeNativeTest <phase>
   kill $l 2>/dev/null || true; xcrun simctl terminate "$SIM" dev.garage.feedme 2>/dev/null || true
   grep -o "SELFTEST native-.*" "$log" | tee -a "$WORK/native.log" || true
 }
-run picker; run intents; run cold; run cold-resume; run cold-unknown
+run picker; run intents; run cold; run cold-resume; run cold-unknown; run hardening
 # the widgets and the share extension, as iOS registered them from the installed app
 PLUGINS=$(xcrun simctl spawn "$SIM" pluginkit -mA 2>/dev/null || true) # whole, not piped to grep -q (pipefail)
 for x in widgets share; do
@@ -152,6 +155,19 @@ check(sh.get('art') == {'w': 180, 'h': 180}, 'show artwork kept as a 180 px squa
 check(sh.get('link') == 'feedme://feed/a%2Fb%20c', 'FeedMeLink.feed percent-encodes the id')
 check(sh.get('liveUpdated') is True, 'AudioEngine stamps when it last played')
 check(len(re.findall(r'native-widget \S+ drawn', log)) == 20, 'widgets drawn')
+# hardening (#43)
+h = get('hardening')
+check(h.get('fetchBig') == 'Response too large' and h.get('fetchBigStream') == 'Response too large',
+      'fetch over 15 MB refused, with and without a Content-Length')
+check(h.get('pictureBig') == 'Picture too large' and h.get('pictureBigStream') == 'Picture too large'
+      and h.get('iconBig') == 'Icon too large' and h.get('showArtBig') == 'refused', 'pictures, icons and show art over their limits refused')
+check(h.get('fetchSmallStream') is True and h.get('pictureSmall') == 'ok', 'answers under the limits still read in full')
+check(0 < h.get('tall', {}).get('h', 0) <= 4000 and h.get('artwork') == {'w': 600, 'h': 400},
+      'a very tall picture kept at most 4000 px long; Now Playing artwork at 600 px')
+check(h.get('oldFormat') == 12.5, 'saved places in the older format still read')
+check(h.get('trim') == {'count': 40, 'newest': True, 'dropped': False, 'lastKept': True, 'oldFormat': False}, 'saved places: the oldest go first')
+check(29 <= h.get('switchSaved', -1) <= 32, 'switching episodes saves the place left')
+check(h.get('bridge') == ['ok'] * 7, 'NaN, inf and huge numbers through the bridge: answered, no crash')
 print('native checks: ' + ('all passed' if not bad else 'FAILED: ' + '; '.join(bad)))
 sys.exit(1 if bad else 0)
 PY
