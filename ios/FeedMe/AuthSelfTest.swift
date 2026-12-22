@@ -51,6 +51,9 @@ enum AuthSelfTest {
                 out.oldTokenLeft = localStorage.getItem('feedme.ha'); out.feeds = S.feeds.map(f => f.title);
                 out.state = await window.native.call('auth.state');
                 out.homeOn = typeof homeOn === 'function' ? homeOn() : false;
+                // Home (#67): the owner is an admin, so the app makes the list (ha.createHomeFeed, REST) and reads it
+                for (let i = 0; i < 60 && !HOME.lastFetched; i++) await new Promise(r => setTimeout(r, 250));
+                out.home = { fetched: !!HOME.lastFetched, err: HOME.error || '', row: !!$('#nav [data-id="home"]') };
                 S.articles.set('st-v2', { id: 'st-v2', feedId: S.feeds[0]?.id, title: 'A video', link: 'https://www.youtube.com/watch?v=x', video: 'x', date: Date.now(), html: '', text: '', read: false, starred: false, added: Date.now() });
                 selectArticle('st-v2'); await new Promise(r => setTimeout(r, 200)); out.tvShown = !!$('[data-act="tv"]'); S.articles.delete('st-v2');
                 try { await window.native.call('ha.api', { path: '/api/' }); out.haApi = 'still?'; } catch (e) { out.haApi = e.message; }

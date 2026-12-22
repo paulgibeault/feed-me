@@ -1,6 +1,7 @@
 #!/bin/bash
-# Home Assistant in the app, against a mock HA (scripts/mock_ha.py): no HA, adopting the web app's sign-in, sync-only
-# (no Home feed, no Play on TV, no REST or service calls), sign-out (revoke), sign-in through the sign-in sheet (PKCE,
+# Home Assistant in the app, against a mock HA (scripts/mock_ha.py): no HA, adopting the web app's sign-in, sync and
+# the Home feed only (the app makes its to-do list through ha.createHomeFeed; no Play on TV, no other REST or service
+# calls), sign-out (revoke), sign-in through the sign-in sheet (PKCE,
 # client_id page checked like HA does), "Don't sync on this phone", disconnect. Then the choice of client_id for an HA
 # that can't reach the public page: the sheet is cancelled, "Try the other sign-in method" signs in with
 # <ha>/local/feed-me/, which is then tried first. Prints the SELFTEST-AUTH lines (FeedMe/AuthSelfTest.swift); exits
@@ -48,12 +49,21 @@ ml = final.get('log', [])
 bad = []
 def check(ok, what):
     if not ok: bad.append(what)
-check(adopted.get('homeOn') is False, 'homeOn must be false in the app')
+noha, disc = grab('no-ha'), grab('disconnected')
+check(noha.get('homeOn') is False and disc.get('homeOn') is False, 'Home must be off without Home Assistant')
+check(adopted.get('homeOn') is True, 'Home must be on once signed in')
+home = adopted.get('home') or {}
+check(home.get('fetched') is True and home.get('row') is True, f'Home must load for an admin, making its list: {home}')
+check(final.get('todo') == [], f"the app must have made the Home Feed list (todo.home_feed): {final.get('todo')}")
+check(any('config_entries/flow/f1' in l and '"todo_list_name": "Home Feed"' in l for l in ml), 'the list is made with the Local To-do flow, named Home Feed')
 check(adopted.get('tvShown') is False, 'Play on TV must be hidden in the app')
 check('Unknown method ha.api' in str(adopted.get('haApi', '')), 'ha.api must not exist in the app')
 check(bool(ml), 'mock HA log must be non-empty')
-check(not any(l.startswith(('api ', 'ws todo/', 'ws call_service')) for l in ml), f'unexpected HA control/todo calls: {[l for l in ml if l.startswith(("api ", "ws todo/", "ws call_service"))]}')
-print('sync-only checks: ' + ('all passed' if not bad else 'FAILED: ' + '; '.join(bad)))
+api = [l for l in ml if l.startswith('api ') and not l.startswith('api /api/config/config_entries/flow')]
+check(not api, f'unexpected REST calls: {api}')
+other = [c for c in final.get('calls', []) if c.get('domain') != 'todo']
+check(not other, f'unexpected service calls: {other}')
+print('sync and Home checks: ' + ('all passed' if not bad else 'FAILED: ' + '; '.join(bad)))
 sys.exit(1 if bad else 0)
 PY
 echo "screenshot: $WORK/screen.png"

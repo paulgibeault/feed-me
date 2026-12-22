@@ -16,8 +16,16 @@ Serves, on plain http:
                                    own client_id, as in HA
   POST /auth/revoke
   GET  /api/websocket              auth, auth/current_user, frontend/get|set_user_data, get|set_system_data,
-                                   todo/item/list, call_service
-  POST /api/config/config_entries/flow[/<id>]   bearer-checked REST (the Home feed's list set-up)
+                                   get_states (the people), get_services, todo/item/list, call_service
+  POST /api/config/config_entries/flow[/<id>]   bearer-checked REST, admins only, as in HA: the Local To-do config flow
+                                   that makes the Home feed's list (todo.home_feed)
+
+The Home feed (#67): todo.home_feed is a Local To-do list (missing until an admin's Feed Me makes it, or a reset
+gives it), which every user may read and write, as in HA: todo/item/list, and call_service todo.add_item,
+update_item and remove_item (item: a uid or a summary, or a list of them for remove_item). The people are person
+entities (get_states), each with a user id and device trackers; notify.mobile_app_<tracker> exists for the owner's
+and Ben's phones only (Sam's tracker has no notify service; the guest has no account). Every call_service is in the
+call log (/mock/state "calls": user, domain, service, data, target); a notify service that doesn't exist is an error.
   GET  /mock/state                 what happened, for the test to check
   GET  /mock/keys?user=U[&key=K]   a user's user data keys with their sizes in bytes; with key, that key's value
   GET  /mock/config?offline=1|0    offline=1: like an HA firewalled from the internet, it can't fetch any client_id page
@@ -35,11 +43,12 @@ Serves, on plain http:
          delay=TYPE:MS[,...]       answers commands of this type MS milliseconds late
          fail=TYPE[,TYPE]          answers commands of these types with an error
   POST /mock/reset                 forgets every switch, the log and the counts. Body (JSON, optional):
-                                   {"users": {USER_ID: feed_me doc or null}, "system": doc or null}; users not named go
-                                   back to their start (the owner's profile has one feed, the others are empty)
+                                   {"users": {USER_ID: feed_me doc or null}, "system": doc or null, "todo": [items] or
+                                   null}; users not named go back to their start (the owner's profile has one feed, the
+                                   others are empty); without "todo" the Home feed's list is missing
 
-Users: the owner u1 ("Test Person", admin; every token from the sign-in flow is theirs), Ben u2 (admin) and Sam u3
-(not an admin), each with their own user data. As in HA, frontend/set_system_data needs an admin and
+Users: the owner u1 ("Test Person", admin; every token from the sign-in flow is theirs), Ben u2 and Sam u3 (neither
+is an admin), each with their own user data. As in HA, frontend/set_system_data needs an admin and
 frontend/get_system_data doesn't. The fixed access tokens tok-u1, tok-u2 and tok-u3 never expire, for
 tests that skip the sign-in flow.
 
@@ -59,10 +68,21 @@ ME = f'http://127.0.0.1:{PORT}'
 lock = threading.Lock()
 USERS = {
     'u1': {'id': 'u1', 'name': 'Test Person', 'is_admin': True},  # the owner
-    'u2': {'id': 'u2', 'name': 'Ben', 'is_admin': True},
+    'u2': {'id': 'u2', 'name': 'Ben', 'is_admin': False},
     'u3': {'id': 'u3', 'name': 'Sam', 'is_admin': False},
 }
 FIXED = {'tok-' + u: u for u in USERS}  # test tokens: never expire
+HOME = 'todo.home_feed'
+PEOPLE = [  # person entities, as get_states has them
+    {'entity_id': 'person.test_person', 'state': 'home', 'attributes': {
+        'friendly_name': 'Test Person', 'user_id': 'u1', 'device_trackers': ['device_tracker.test_phone'], 'id': 'test_person'}},
+    {'entity_id': 'person.ben', 'state': 'home', 'attributes': {
+        'friendly_name': 'Ben', 'user_id': 'u2', 'device_trackers': ['device_tracker.bens_iphone'], 'id': 'ben'}},
+    {'entity_id': 'person.sam', 'state': 'not_home', 'attributes': {
+        'friendly_name': 'Sam', 'user_id': 'u3', 'device_trackers': ['device_tracker.sams_tablet'], 'id': 'sam'}},
+    {'entity_id': 'person.guest', 'state': 'unknown', 'attributes': {'friendly_name': 'Guest', 'device_trackers': [], 'id': 'guest'}},
+]
+NOTIFY = {'mobile_app_test_phone', 'mobile_app_bens_iphone', 'persistent_notification'}
 
 
 def conf0():
@@ -82,7 +102,8 @@ S = {
     'access': {},  # token -> (expiry, user id)
     'users': seed(),  # user id -> {key: value}
     'system_data': {},
-    'todo': False,
+    'todo': None,  # the Home feed's items, or None: no list yet
+    'calls': [],  # every call_service: {user, domain, service, data, target}
     'offline': False,
     'flows': set(),
     'conf': conf0(),
@@ -215,6 +236,7 @@ class H(BaseHTTPRequestHandler):
                 return self.send(200, {'log': S['log'], 'user_data': S['users']['u1'],
                                        'users': {u: d.get('feed_me') for u, d in S['users'].items()},
                                        'system_data': S['system_data'], 'counts': S['counts'], 'open': len(S['socks']),
+                                       'todo': S['todo'], 'calls': S['calls'],
                                        'revoked': [k for k, v in S['refresh'].items() if v['revoked']]})
         if u.path == '/mock/keys':  # one user's user data keys and their JSON sizes in bytes (?user=u1); ?key=K: that value
             with lock:
@@ -234,7 +256,8 @@ class H(BaseHTTPRequestHandler):
             d = json.loads(self.rfile.read(n) or b'{}')
             with lock:
                 for h in list(S['socks']): kill(h)
-                S['conf'], S['log'], S['counts'], S['users'] = conf0(), [], {}, seed()
+                S['conf'], S['log'], S['counts'], S['users'], S['calls'] = conf0(), [], {}, seed(), []
+                S['todo'] = [dict(it) for it in d['todo']] if isinstance(d.get('todo'), list) else None
                 for uid, v in (d.get('users') or {}).items():
                     S['users'][uid] = {} if v is None else {'feed_me': v}
                 S['system_data'] = {'feed_me': d['system']} if d.get('system') else {}
@@ -282,14 +305,19 @@ class H(BaseHTTPRequestHandler):
         if u.path.startswith('/api/'):
             n = int(self.headers.get('Content-Length') or 0)
             body = json.loads(self.rfile.read(n) or b'null')
-            if not valid(self.bearer()):
+            who = user_of(self.bearer())
+            if not who:
                 log('api 401', u.path); return self.send(401, {'message': 'Unauthorized'})
             log('api', u.path, json.dumps(body))
+            if u.path.startswith('/api/config/') and not USERS[who]['is_admin']:  # HA: config flows are admin-only
+                log('api 401 (not an admin)', who, u.path); return self.send(401, {'message': 'Unauthorized'})
             if u.path == '/api/config/config_entries/flow':
-                return self.send(200, {'flow_id': 'f1', 'type': 'form'})
+                if (body or {}).get('handler') != 'local_todo': return self.send(400, {'message': 'Invalid handler specified'})
+                return self.send(200, {'flow_id': 'f1', 'type': 'form', 'step_id': 'user'})
             if u.path == '/api/config/config_entries/flow/f1':
-                S['todo'] = True
-                return self.send(200, {'type': 'create_entry'})
+                if (body or {}).get('todo_list_name') == 'Home Feed' and S['todo'] is None:
+                    S['todo'] = []
+                return self.send(200, {'type': 'create_entry', 'title': (body or {}).get('todo_list_name')})
         self.send(404, {'message': 'Not found'})
 
     def do_DELETE(self):
@@ -365,10 +393,47 @@ class H(BaseHTTPRequestHandler):
                     if not me['is_admin']: no('unauthorized', 'Unauthorized')
                     else: S['system_data'][m.get('key')] = m.get('value'); ok()
                 elif t == 'todo/item/list':
-                    if S['todo']: ok({'items': []})
-                    else: self.ws_send({'id': i, 'type': 'result', 'success': False, 'error': {'code': 'not_found', 'message': 'Entity not found'}})
-                elif t == 'call_service': ok({})
+                    if m.get('entity_id') == HOME and S['todo'] is not None: ok({'items': [dict(it) for it in S['todo']]})
+                    else: no('not_found', 'Entity not found')
+                elif t == 'get_states':
+                    st = [dict(p) for p in PEOPLE]
+                    if S['todo'] is not None: st.append({'entity_id': HOME, 'state': str(len(S['todo'])), 'attributes': {'friendly_name': 'Home Feed'}})
+                    ok(st)
+                elif t == 'get_services':
+                    ok({'notify': {n: {} for n in sorted(NOTIFY)}, 'todo': {k: {} for k in ('add_item', 'update_item', 'remove_item')}, 'light': {'turn_on': {}}})
+                elif t == 'call_service':
+                    self.service(user, m, ok, no)
                 else: self.ws_send({'id': i, 'type': 'result', 'success': False, 'error': {'code': 'unknown_command', 'message': 'Unknown command'}})
+
+    def service(self, user, m, ok, no):
+        dom, svc, data, target = m.get('domain'), m.get('service'), m.get('service_data') or {}, m.get('target') or {}
+        S['calls'].append({'user': user, 'domain': dom, 'service': svc, 'data': data, 'target': target})
+        if dom == 'notify':
+            return ok({}) if svc in NOTIFY else no('service_not_found', f'Service {dom}.{svc} not found.')
+        if dom != 'todo':
+            return ok({})
+        ents = target.get('entity_id')
+        if (ents if isinstance(ents, str) else (ents or [None])[0]) != HOME or S['todo'] is None:
+            return no('not_found', 'Entity not found')
+        items = S['todo']
+        find = lambda k: next((it for it in items if it['uid'] == k or it['summary'] == k), None)
+        if svc == 'add_item':
+            items.append({'uid': secrets.token_hex(8), 'summary': data.get('item', ''), 'status': 'needs_action',
+                          **({'description': data['description']} if data.get('description') else {})})
+        elif svc == 'update_item':
+            it = find(data.get('item'))
+            if not it: return no('service_validation_error', 'Unable to find to-do list item')
+            if 'rename' in data: it['summary'] = data['rename']
+            if 'description' in data: it['description'] = data['description']
+            if data.get('status'): it['status'] = data['status']
+        elif svc == 'remove_item':
+            keys = data.get('item'); keys = keys if isinstance(keys, list) else [keys]
+            gone = [find(k) for k in keys]
+            if not all(gone): return no('service_validation_error', 'Unable to find to-do list item')
+            S['todo'] = [it for it in items if it not in gone]
+        else:
+            return no('service_not_found', f'Service {dom}.{svc} not found.')
+        ok({})
 
     def ws_recv(self):
         try:
