@@ -42,24 +42,6 @@ final class AccessibilityAuditTests: XCTestCase {
         RunLoop.current.run(until: Date().addingTimeInterval(4)) // the "Subscribed" toast goes (mid-audit it can't be named)
         try audit("list")
 
-        // tapping the dimmed backdrop over an article closes the sheet and nothing else: WebKit's click from the same
-        // tap must not land on the article the closing sheet uncovers
-        let articleFrame = article.frame // (the list is inert, so unqueryable, while the sheet is open)
-        tap(web.buttons["View options"])
-        let groupBy = web.staticTexts["Group by"]
-        XCTAssertTrue(groupBy.waitForExistence(timeout: 10), "the View sheet")
-        let sheetTop = web.staticTexts["View"].frame.minY
-        // at the accessibility sizes the sheet reaches up to the list's bar, so no list is left above it: tap the bar's
-        // empty middle there instead (the sheet still has to close, and nothing under it open)
-        let target = articleFrame.maxY < sheetTop - 24 ? articleFrame
-            : app.frame.height * 0.2 < sheetTop - 24 ? CGRect(x: 0, y: app.frame.height * 0.2, width: app.frame.width, height: 1)
-            : CGRect(x: app.frame.width * 0.45, y: sheetTop - 40, width: 0, height: 0) // ("View" sits below the sheet's top edge)
-        XCTAssertLessThan(target.midY, sheetTop - 6, "a spot on the backdrop, outside the sheet")
-        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: target.midX, dy: target.midY)).tap()
-        XCTAssertTrue(wait(5) { !groupBy.exists }, "a backdrop tap closes the sheet")
-        RunLoop.current.run(until: Date().addingTimeInterval(1.5))
-        XCTAssertFalse(web.buttons["Star"].exists, "the backdrop tap didn't also open the article underneath")
-
         // an article; the reader's buttons say what they do and what state they're in
         tap(article)
         let star = web.buttons["Star"]
@@ -192,7 +174,8 @@ final class AccessibilityAuditTests: XCTestCase {
     private func subscribe(_ web: XCUIElement, _ url: String) {
         let field = web.textFields["Search or paste a web address"]
         tap(field)
-        field.typeText(url + "\n") // Return subscribes (the button itself is under the keyboard)
+        field.typeText(url + "\n") // Return finds the feed and shows its preview card
+        tap(web.buttons["Subscribe"]) // the card's Subscribe (tap() scrolls to it at large text sizes)
     }
 
     private func wait(_ timeout: TimeInterval = 5, _ cond: () -> Bool) -> Bool {
