@@ -4,17 +4,15 @@
 // carry a page-section counter that changes between fetches (…/articles/c804wxv7nl65o#1 → #2, #1 → #5) and even
 // appears twice in one fetch (#1 and #9), which made every shift or republish a new article.
 //
-//   NODE_PATH=<a node_modules with playwright> node scripts/check-dedup.mjs
+//   npm run check:dedup        (after `npm install` at the repo root; or NODE_PATH=<a node_modules with playwright> node scripts/check-dedup.mjs)
 //
 // Exits non-zero if a check fails.
-import { createRequire } from 'node:module';
 import { readFileSync, readdirSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { dirname, join, resolve } from 'node:path';
 
-const require = createRequire(import.meta.url);
-const { webkit } = require('playwright');
+import { webkit } from './playwright.mjs';
 const here = dirname(fileURLToPath(import.meta.url)), root = resolve(here, '..');
 const fx = join(here, 'fixtures', 'bbc');
 const snap = (n, f) => readFileSync(join(fx, n, f), 'utf8');

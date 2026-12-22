@@ -6,14 +6,12 @@
 //       # also saved article pages (DIR/*.html, named <site><n>.html): NPR, Wired and Ars Technica pages must come out
 //       # exactly as OLD.html's extractor makes them (the behaviour PR #14 set up); the rest are listed when they change
 //
-// Needs Playwright (NODE_PATH pointing at a node_modules that has it). Exits non-zero if a check fails.
-import { createRequire } from 'node:module';
+// Needs Playwright: `npm install` at the repo root (npm run check:extract), or NODE_PATH pointing at a node_modules that has it. Exits non-zero if a check fails.
 import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, join, resolve } from 'node:path';
 
-const require = createRequire(import.meta.url);
-const { chromium } = require('playwright');
+import { chromium } from './playwright.mjs';
 const here = dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2), opt = k => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : null; };
 const page = resolve(here, '..', 'index.html');
