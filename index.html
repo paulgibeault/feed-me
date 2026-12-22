@@ -2027,23 +2027,21 @@ async function keepPictures(html) {
   }
   return doc.body.innerHTML;
 }
-async function fetchVia(url, prefer, accept = t => t, { page = false } = {}) {
-  const direct = location.protocol === 'https:' ? url.replace(/^http:/i, 'https:') : toHttps(url);
-  // The app reads every site itself through NativeFetch (no proxies); direct fetch stays as a fallback for local tests.
-  const routes = APP_FETCH ? [{ via: 'app', u: url }] : [{ via: 'direct', u: direct }];
-  let lastErr;
-  for (const r of routes) {
-    try {
-      const res = r.via === 'app' ? await appFetch(r.u)
-        : await fetch(r.u, { signal: AbortSignal.timeout(8000), cache: 'no-cache', credentials: 'omit' });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const text = await res.text();
-      if (!text.trim()) throw new Error('Empty response');
-      return { result: accept(text), via: r.via };
-    } catch (e) { lastErr = e; }
+// A page or feed as text, through accept (which may throw: its error is the fetch's). The app reads every site itself
+// (NativeFetch: no CORS, no proxies); outside it (the web checks, a page served to the app in development) a plain
+// fetch.
+async function fetchText(url, accept = t => t) {
+  try {
+    const res = APP_FETCH ? await appFetch(url)
+      : await fetch(location.protocol === 'https:' ? url.replace(/^http:/i, 'https:') : toHttps(url), { signal: AbortSignal.timeout(8000), cache: 'no-cache', credentials: 'omit' });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const text = await res.text();
+    if (!text.trim()) throw new Error('Empty response');
+    return accept(text);
+  } catch (e) {
+    const m = e?.name === 'TimeoutError' ? 'Timed out' : (e?.message || 'Network error');
+    throw new Error(m === 'Failed to fetch' || m === 'Load failed' ? 'Network error' : m);
   }
-  const m = lastErr?.name === 'TimeoutError' ? 'Timed out' : (lastErr?.message || 'Network error');
-  throw new Error(m === 'Failed to fetch' || m === 'Load failed' ? 'Network error' : m);
 }
 
 /* ---------- parsing ---------- */
@@ -2576,16 +2574,16 @@ function pairExtractYtLinks(raw) {
 
 async function pairItunesSearch(term, entity = 'podcast', limit = 10) {
   const url = `https://itunes.apple.com/search?media=podcast&entity=${encodeURIComponent(entity)}&term=${encodeURIComponent(term)}&limit=${limit}`;
-  const { result } = await fetchVia(url, null, t => JSON.parse(t));
+  const result = await fetchText(url, t => JSON.parse(t));
   return Array.isArray(result?.results) ? result.results : [];
 }
 async function pairItunesLookup(id) {
-  const { result } = await fetchVia(`https://itunes.apple.com/lookup?id=${encodeURIComponent(id)}&entity=podcast`, null, t => JSON.parse(t));
+  const result = await fetchText(`https://itunes.apple.com/lookup?id=${encodeURIComponent(id)}&entity=podcast`, t => JSON.parse(t));
   return Array.isArray(result?.results) ? result.results.find(r => r.feedUrl) || null : null;
 }
 async function pairYtOembed(videoId) {
   const url = `https://www.youtube.com/oembed?url=${encodeURIComponent('https://www.youtube.com/watch?v=' + videoId)}&format=json`;
-  const { result } = await fetchVia(url, null, t => JSON.parse(t));
+  const result = await fetchText(url, t => JSON.parse(t));
   const au = toHttps(safeUrl(result?.author_url || ''));
   return /^https?:\/\/(?:www\.|m\.)?youtube\.com\//i.test(au) ? au : '';
 }
@@ -2603,7 +2601,7 @@ async function pairResolveYtChannel(rawUrl, depth = 0) {
     const au = await pairYtOembed(vid).catch(() => '');
     return au ? pairResolveYtChannel(au, depth + 1) : null;
   }
-  const { result: html } = await fetchVia(url, null, undefined, { page: true });
+  const html = await fetchText(url);
   const links = (html.match(/<link\b[^>]*>/gi) || []).join('');
   const feed = $$('link[rel~="alternate"][href]', new DOMParser().parseFromString(links, 'text/html'))
     .map(l => absUrl(l.getAttribute('href'), url))
@@ -2632,13 +2630,13 @@ async function pairWikidataYt(title, author = '') {
   const entityIds = new Set();
   await pairMapLimit(queries.slice(0, 3), 3, async q => {
     const u = `https://www.wikidata.org/w/api.php?action=wbsearchentities&language=en&format=json&origin=*&limit=4&search=${encodeURIComponent(q)}`;
-    const { result } = await fetchVia(u, null, t => JSON.parse(t));
+    const result = await fetchText(u, t => JSON.parse(t));
     for (const h of result?.search || []) if (/^Q\d+$/.test(h.id || '')) entityIds.add(h.id);
   });
   const ids = [...entityIds].slice(0, 8);
   if (!ids.length) return [];
   const u2 = `https://www.wikidata.org/w/api.php?action=wbgetentities&ids=${encodeURIComponent(ids.join('|'))}&props=claims&format=json&origin=*`;
-  const { result } = await fetchVia(u2, null, t => JSON.parse(t));
+  const result = await fetchText(u2, t => JSON.parse(t));
   const cids = new Set();
   for (const ent of Object.values(result?.entities || {})) {
     for (const c of ent?.claims?.P2397 || []) {
@@ -2687,8 +2685,8 @@ const FEED_MIME_RE = /^(?:application\/(?:rss|atom|rdf)\+xml|application\/feed\+
 
 async function fetchOrDiscoverFeed(url, { publicOnly = false } = {}) {
   if (publicOnly && !isPublicWebUrl(url)) throw new Error('Blocked non-public address');
-  let { result: text, via } = await fetchVia(url, null);
-  try { return { url, parsed: parseFeed(text, url), via }; } catch {}
+  const text = await fetchText(url);
+  try { return { url, parsed: parseFeed(text, url) }; } catch {}
   const doc = new DOMParser().parseFromString(text, 'text/html');
   let cands = $$('link[rel~="alternate"]', doc)
     .filter(l => FEED_MIME_RE.test((l.getAttribute('type') || '').trim()) && l.getAttribute('href'))
@@ -2696,7 +2694,7 @@ async function fetchOrDiscoverFeed(url, { publicOnly = false } = {}) {
   if (!cands.length) cands = ['/feed', '/rss', '/feed.xml', '/rss.xml', '/atom.xml'].map(p => absUrl(p, url));
   for (const c of [...new Set(cands)]) {
     if (!safeUrl(c) || (publicOnly && !isPublicWebUrl(c))) continue;
-    try { const r = await fetchVia(c, via, t => parseFeed(t, c)); return { url: c, parsed: r.result, via: r.via }; } catch {}
+    try { return { url: c, parsed: await fetchText(c, t => parseFeed(t, c)) }; } catch {}
   }
   throw new Error("Couldn't find a feed at that address");
 }
@@ -2807,14 +2805,9 @@ async function discoverPodcastCandidates(ytFeed, { query = '', onProgress } = {}
 
   const verifiedMap = new Map();
   await pairMapLimit(toVerify, 5, async c => {
-    let feedUrl = c.feedUrl, parsed, via;
-    if (c.sources.has('manual-url')) {
-      const r = await fetchOrDiscoverFeed(c.feedUrl);
-      feedUrl = r.url; parsed = r.parsed; via = r.via;
-    } else {
-      const r = await fetchVia(c.feedUrl, null, t => parseFeed(t, c.feedUrl));
-      parsed = r.result; via = r.via;
-    }
+    let feedUrl = c.feedUrl, parsed;
+    if (c.sources.has('manual-url')) ({ url: feedUrl, parsed } = await fetchOrDiscoverFeed(c.feedUrl));
+    else parsed = await fetchText(c.feedUrl, t => parseFeed(t, c.feedUrl));
     const podItems = (parsed?.items || []).filter(i => i.audio && !i.mediaVideo).sort((a, b) => (b.date || 0) - (a.date || 0)).slice(0, 35);
     if (!podItems.length) return;
     const ov = pairVerifyEpisodes(ytItems, podItems, ytFeed.title, parsed.title || c.name);
@@ -2845,7 +2838,6 @@ async function discoverPodcastCandidates(ytFeed, { query = '', onProgress } = {}
       siteUrl: parsed.link || '', trackCount: Math.max(c.trackCount, parsed.items.length),
       tier, epMatches: ov.total, ytTotal: ov.ytTotal, direct: ov.direct, chIdHit,
       creatorLinked, exactArtist, mirrorPenalty, bestRank: c.bestRank,
-      via: via === 'app' ? undefined : via,
       existingFeedId: existing?.id || '', parsed: pairTrimParsed(parsed),
     });
   });
@@ -2861,7 +2853,7 @@ async function discoverPodcastCandidates(ytFeed, { query = '', onProgress } = {}
         kind: 'podcast', feedUrl: c.feedUrl, title: c.name || host(c.feedUrl), author: c.artist || '',
         art: safeUrl(toHttps(c.art || '')), siteUrl: '', trackCount: c.trackCount, tier: 'search',
         epMatches: 0, ytTotal: nonShorts.length, direct: 0, chIdHit: false, creatorLinked: false,
-        exactArtist: false, mirrorPenalty: 0, bestRank: c.bestRank, via: undefined,
+        exactArtist: false, mirrorPenalty: 0, bestRank: c.bestRank,
         existingFeedId: existing?.id || '', parsed: null,
       });
     }
@@ -2938,7 +2930,7 @@ async function discoverYoutubeCandidates(podFeed, { query = '', onProgress } = {
       return;
     }
     const p = (async () => {
-      const { result: parsed, via } = await fetchVia(feedUrl, null, t => parseFeed(t, feedUrl));
+      const parsed = await fetchText(feedUrl, t => parseFeed(t, feedUrl));
       const ytItems = (parsed?.items || []).filter(i => i.video);
       if (!ytItems.length && !forceInclude) return;
       const ytTitle = parsed.title || handle || 'YouTube channel';
@@ -2953,7 +2945,6 @@ async function discoverYoutubeCandidates(podFeed, { query = '', onProgress } = {
         art: cleanImg, siteUrl: 'https://www.youtube.com/channel/' + channelId,
         trackCount: ytItems.length, tier, epMatches: ov.total, ytTotal: ov.ytTotal, direct: ov.direct,
         boilerEps: epCount, showSim, sources: srcSet, _ov: ov,
-        via: via === 'app' ? undefined : via,
         existingFeedId: existing?.id || '', parsed: pairTrimParsed(parsed),
       });
     })().finally(() => pendingByCid.delete(channelId));
@@ -2991,7 +2982,7 @@ async function discoverYoutubeCandidates(podFeed, { query = '', onProgress } = {
     // 2. Scan the show's own first-party homepage (public hosts only) concurrently with oEmbed on RSS video links
     const site = safeUrl(toHttps(podFeed.siteUrl || ''));
     const homeTask = (site && isPublicWebUrl(site) && !/^https?:\/\/(?:(?:www|m|music)\.)?(?:youtube\.com|youtu\.be)\//i.test(site))
-      ? fetchVia(site, null, undefined, { page: true }).then(({ result: html }) => {
+      ? fetchText(site).then(html => {
           const { channels, videos } = pairExtractYtLinks(html.slice(0, 500000));
           channels.forEach(c => addCh(c, 'homepage'));
           videos.slice(0, 3).forEach(v => addVid(v, 'homepage'));
@@ -3051,13 +3042,7 @@ async function subscribeAndPair(sourceFeedId, cand, expectedRun = null) {
   }
   const url = safeUrl(toHttps(cand.feedUrl));
   if (!url) throw new Error('Invalid feed address');
-  let parsed = cand.parsed;
-  let via = cand.via;
-  if (!parsed) {
-    const r = await fetchVia(url, null, t => parseFeed(t, url));
-    parsed = r.result;
-    via = r.via === 'app' ? undefined : r.via;
-  }
+  const parsed = cand.parsed || await fetchText(url, t => parseFeed(t, url));
   // Re-validate after any await: user may have cancelled/closed dialog, deleted source feed, or subscribed concurrently
   if (expectedRun !== null && expectedRun !== PAIR.run) return false;
   const src = S.feedMap.get(sourceFeedId); if (!src) return false;
@@ -3071,7 +3056,7 @@ async function subscribeAndPair(sourceFeedId, cand, expectedRun = null) {
     title: parsed.title || cand.title || host(url),
     siteUrl: safeUrl(cand.siteUrl || parsed.link || '') || (cand.channelId ? 'https://www.youtube.com/channel/' + cand.channelId : new URL(url).origin),
     folder: cand.kind === 'podcast' ? 'Podcasts' : 'YouTube',
-    via, lastFetched: parsed.trimmed ? 0 : Date.now(), error: '',
+    lastFetched: parsed.trimmed ? 0 : Date.now(), error: '',
   };
   S.feeds.push(feed);
   saveFeeds();
@@ -4635,13 +4620,11 @@ async function refreshFeed(feed) {
   if (feed.home) return refreshHome().catch(e => { HOME.error = e.message; return 0; }); // never counts as a failed feed
   // YouTube's feed server answers a share of requests with a spurious 404/500; a retry usually works
   const yt = /^https:\/\/www\.youtube\.com\/feeds\//.test(feed.url);
-  let r;
+  let result;
   for (let i = 0; ; i++) {
-    try { r = await fetchVia(feed.url, feed.via, t => parseFeed(t, feed.url)); break; }
+    try { result = await fetchText(feed.url, t => parseFeed(t, feed.url)); break; }
     catch (e) { if (!yt || i >= 3 || !/^HTTP (404|5\d\d)/.test(e.message)) throw e; await new Promise(res => setTimeout(res, 1500 * 2 ** i)); }
   }
-  const { result, via } = r;
-  if (via !== 'app') feed.via = via; // 'app' means nothing on other devices, and subscriptions sync
   feed.error = ''; feed.lastFetched = Date.now();
   if (!feed.title && result.title) feed.title = result.title;
   if (!feed.siteUrl && result.link) { feed.siteUrl = result.link; invalidateDups(); }
@@ -4775,7 +4758,7 @@ async function resolveSpecial(url) {
   if (h === 'podcasts.apple.com' || h === 'itunes.apple.com') {
     const id = path.match(/\/id(\d+)/)?.[1];
     if (!id) return null;
-    const { result: j } = await fetchVia(`https://itunes.apple.com/lookup?id=${id}&entity=podcast`, null, t => JSON.parse(t));
+    const j = await fetchText(`https://itunes.apple.com/lookup?id=${id}&entity=podcast`, t => JSON.parse(t));
     const feedUrl = j.results?.find(r => r.feedUrl)?.feedUrl;
     if (!feedUrl) throw new Error("Apple doesn't list a public feed for that podcast");
     return feedUrl;
@@ -4803,7 +4786,7 @@ function alreadySubscribed(url) {
 }
 
 // Finds the feed behind what was typed (a feed, a page that names its feed, or an address resolveSpecial knows)
-// without subscribing, so Add can show it first: { url, parsed, via }, or { multiple } when a site offers several.
+// without subscribing, so Add can show it first: { url, parsed }, or { multiple } when a site offers several.
 async function discoverFeed(input, { pickMultiple = false } = {}) {
   let url = input.trim();
   const masto = url.match(/^@([\w.-]+)@([\w.-]+\.[a-z]{2,})$/i);
@@ -4811,7 +4794,7 @@ async function discoverFeed(input, { pickMultiple = false } = {}) {
   else if (!/^https?:\/\//i.test(url)) url = 'https://' + url.replace(/^\/+/, '');
   url = (await resolveSpecial(url)) || url;
   if (alreadySubscribed(url)) throw new Error("You're already subscribed to that feed");
-  let { result: text, via } = await fetchVia(url, null);
+  const text = await fetchText(url);
   let parsed = null;
   try { parsed = parseFeed(text, url); } catch {}
   if (!parsed) {
@@ -4834,18 +4817,18 @@ async function discoverFeed(input, { pickMultiple = false } = {}) {
     let cands = altLinks.map(c => c.url);
     if (!cands.length) cands = ['/feed', '/rss', '/feed.xml', '/rss.xml', '/atom.xml', '/index.xml', '/feed/'].map(p => absUrl(p, url));
     for (const c of [...new Set(cands)]) {
-      try { const r = await fetchVia(c, via, t => parseFeed(t, c)); url = c; parsed = r.result; via = r.via; break; } catch {}
+      try { parsed = await fetchText(c, t => parseFeed(t, c)); url = c; break; } catch {}
     }
   }
   if (!parsed) throw new Error("Couldn't find a feed at that address");
   if (alreadySubscribed(url)) throw new Error("You're already subscribed to that feed");
-  // in the app an http address that worked was fetched over https (fetchVia): keep the address that works
-  if (via === 'app' && toHttps(url) !== url) { url = toHttps(url); if (alreadySubscribed(url)) throw new Error("You're already subscribed to that feed"); }
-  return { url, parsed, via };
+  // in the app an http address that worked was fetched over https (fetchText): keep the address that works
+  if (APP_FETCH && toHttps(url) !== url) { url = toHttps(url); if (alreadySubscribed(url)) throw new Error("You're already subscribed to that feed"); }
+  return { url, parsed };
 }
-function subscribeFound({ url, parsed, via }, folder) {
+function subscribeFound({ url, parsed }, folder) {
   if (alreadySubscribed(url)) throw new Error("You're already subscribed to that feed"); // (added meanwhile)
-  const feed = { id: hash(url), url, title: parsed.title || host(url), siteUrl: parsed.link || new URL(url).origin, folder: (folder || '').trim(), via: via === 'app' ? undefined : via, lastFetched: Date.now(), error: '' };
+  const feed = { id: hash(url), url, title: parsed.title || host(url), siteUrl: parsed.link || new URL(url).origin, folder: (folder || '').trim(), lastFetched: Date.now(), error: '' };
   S.feeds.push(feed); saveFeeds();
   const n = mergeItems(feed, parsed.items); flush();
   return { feed, n };
@@ -6028,11 +6011,10 @@ async function share(a = S.articles.get(S.selectedId)) {
 // the extracted page is shown when the reader asked for it, or by default when it was saved for offline reading
 const fullShown = a => !!a.full && (a.showFull ?? !!a.offline);
 async function loadFull(a) {
-  const f = S.feedMap.get(a.feedId);
-  const { result } = await fetchVia(a.link, f?.via === 'direct' ? null : f?.via, t => {
+  const result = await fetchText(a.link, t => {
     if (/^\s*[{[]/.test(t) || !/<(html|body|p|article)[\s>]/i.test(t)) throw new Error('Not a web page');
     return t;
-  }, { page: true });
+  });
   const ex = extractArticle(result, a.link);
   if (!ex || ex.words < 60) throw new Error("Couldn't find the article text on that page");
   return ex;
@@ -6376,11 +6358,11 @@ function renderAddResults() {
 }
 async function addSearchWikidata(query) {
   const u = `https://www.wikidata.org/w/api.php?action=wbsearchentities&language=en&format=json&origin=*&limit=6&search=${encodeURIComponent(query)}`;
-  const { result } = await fetchVia(u, null, t => JSON.parse(t));
+  const result = await fetchText(u, t => JSON.parse(t));
   const ids = (result?.search || []).map(h => h.id).filter(id => /^Q\d+$/.test(id || ''));
   if (!ids.length) return { ytIds: [], sites: [] };
   const u2 = `https://www.wikidata.org/w/api.php?action=wbgetentities&ids=${encodeURIComponent(ids.join('|'))}&props=claims|labels|descriptions&languages=en&format=json&origin=*`;
-  const { result: entRes } = await fetchVia(u2, null, t => JSON.parse(t));
+  const entRes = await fetchText(u2, t => JSON.parse(t));
   const ytIds = [], seenYt = new Set(), sites = [], seenSite = new Set();
   for (const id of ids) {
     const ent = entRes?.entities?.[id]; if (!ent) continue;
@@ -6469,7 +6451,7 @@ async function runAddSearch(rawQuery) {
     tasks.push((async () => {
       const res = await pairResolveYtChannel('https://www.youtube.com/@' + slug);
       if (gen !== ADD.gen || !res?.feedUrl) return;
-      const { result: parsed } = await fetchVia(res.feedUrl, null, t => parseFeed(t, res.feedUrl));
+      const parsed = await fetchText(res.feedUrl, t => parseFeed(t, res.feedUrl));
       if (gen !== ADD.gen || !parsed) return;
       addItem({
         feedUrl: res.feedUrl,
@@ -6491,7 +6473,7 @@ async function runAddSearch(rawQuery) {
     await Promise.allSettled([
       ...ytIds.map(async ({ cid, label, desc }) => {
         const fu = ytFeedUrl(cid);
-        const { result: parsed } = await fetchVia(fu, null, t => parseFeed(t, fu));
+        const parsed = await fetchText(fu, t => parseFeed(t, fu));
         if (gen !== ADD.gen || !parsed) return;
         addItem({
           feedUrl: fu,
@@ -6658,7 +6640,6 @@ function renderFeedDetail() {
   const x = feedFacts().get(f.id), kind = factKind(f, x), pair = pairedFeed(f);
   const canPair = isYtFeed(f) || isPodFeed(f) || !!f.pair;
   const other = isYtFeed(f) ? 'podcast' : 'YouTube channel', site = safeUrl(f.siteUrl || '');
-  const via = f.via && f.via !== 'direct' && f.via !== 'app' ? ' via ' + host(f.via) : '';
   $('#m-title').textContent = f.title;
   d.innerHTML = `<div class="md-head">${feedIcon(f, kind, x)}<h3 tabindex="-1">${esc(f.title)}</h3><span class="add-meta">${kindPill(kind)}<span>${x?.unread || 0} unread · ${x?.n || 0} saved</span></span></div>`
     + `<div class="sgroup">`
@@ -6671,7 +6652,7 @@ function renderFeedDetail() {
     + (canPair ? `<p class="scaption">Pair a YouTube channel with the same show's podcast, and a video carries on as audio when you lock your phone.</p>` : '')
     + (isShowFeed(f) || f.priority ? `<p class="scaption">Unread episodes of a prioritized show lead the list until you've watched or heard them.</p>` : '')
     + `<div class="sect">Updates</div><div class="sgroup">`
-    + `<div class="setrow"><span>Last checked</span><span class="md-val">${f.lastFetched ? esc(agoSpoken(f.lastFetched) + via) : 'Not yet'}</span></div>`
+    + `<div class="setrow"><span>Last checked</span><span class="md-val">${f.lastFetched ? esc(agoSpoken(f.lastFetched)) : 'Not yet'}</span></div>`
     + (f.error ? `<div class="setrow md-err"><span>Couldn't update</span><span>${esc(f.error)}</span></div>` : '')
     + `<button type="button" class="setrow srow-btn" data-md="refresh"><span>Refresh now</span><span class="ach">${ic('refresh')}</span></button></div>`
     + `<div class="sect">Address</div><div class="sgroup">`
