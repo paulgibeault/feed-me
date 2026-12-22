@@ -522,6 +522,7 @@ final class HAAuth: NSObject, ASWebAuthenticationPresentationContextProviding {
         c.httpShouldSetCookies = false
         c.httpCookieAcceptPolicy = .never
         c.urlCache = nil
+        OfflineGuard.apply(c) // the self-tests' no-internet mode (Debug)
         return URLSession(configuration: c)
     }()
 

@@ -1,22 +1,24 @@
 #!/usr/bin/env python3
 """Asserts the audio self-test's results (FeedMe/SelfTest.swift), read from its console log.
 
-    python3 ios/scripts/check-selftest.py "$WORK/console.log"
+    python3 ios/scripts/check-selftest.py "$WORK/console.log" [--network]
 
 selftest-sim.sh runs this after the `SELFTEST done` line; it can also be run on a saved log. Each step logs
 `SELFTEST <step> page=<json> native=<Swift dictionary>` or `SELFTEST <step> <json>`. Exits non-zero if a step is
-missing, a local result is wrong, or any local step's output contains FAILED.
+missing, a result is wrong, or any local step's output contains FAILED.
 
-The fetch and https steps read live third-party sites (npr.org, httpbin, acast, feedburner…). Their failures are
-printed as `WARN (network)` and don't fail the run: those sites going away or rate-limiting isn't an app regression.
-Moving them behind NETWORK=1 is a separate part of #46. Their app-side results that don't depend on a third party
-(toHttps, the http-only refusal, the reader's https rewrite) are asserted.
+By default the run needs no internet (#46): the fetch and https steps use the self-test's own servers (feedme.localhost
+answers https), and the app's no-internet mode must have been on; the addresses it refused are listed.
+--network (NETWORK=1 selftest-sim.sh, the internet smoke test): the fetch-net and https-net steps on real sites (NPR,
+the starter feeds, the old built-in http feeds, httpbin, httpforever, acast) are asserted too, except that one
+third-party feed being down or rate-limiting (gamespot's 404, idahopress's 429) prints `WARN (network)` instead.
 """
 import json
 import re
 import sys
 
 log = open(sys.argv[1], errors='replace').read()
+NETWORK = '--network' in sys.argv[2:]
 bad, warn = [], []
 
 
@@ -113,29 +115,59 @@ check(c.get('afterPlayed') is None and c.get('nextUnplayed') == 'done', 'curate:
 check(c.get('testFilesLeft') == 0, 'curate: downloads whose episode is gone are removed')
 check(c.get('overLimitStarted') is False, 'curate: nothing new starts over the space limit')
 
-# fetch and https: live sites; their failures are warnings (see the docstring)
-f = js('fetch') or {}
-net(isinstance(f.get('feed'), dict) and f['feed'].get('via') == 'app' and f['feed'].get('result', 0) > 0, f"fetch: NPR feed through the app ({f.get('feed')})")
-net(isinstance(f.get('page'), dict) and f['page'].get('result') is True, f"fetch: NPR page through the app ({f.get('page')})")
-net(f.get('missing') == 'HTTP 404', f"fetch: a missing page is a 404 ({f.get('missing')})")
-net(not f.get('failed') and f.get('refreshed') == f.get('feeds'), f"fetch: refresh of every feed ({f.get('failed')})")
-h = js('https') or {}
-for u, v in (h.get('feeds') or {}).items():
-    net('FAILED' not in v and not v.endswith(' 0 items'), f'https: {u}: {v}')
-net(h.get('finalUrl', '').startswith('https://'), f"https: an http feed is fetched over https ({h.get('finalUrl')})")
-net(str(h.get('redirect', '')).startswith('200 https://'), f"https: a redirect to http is followed over https ({h.get('redirect')})")
-net(str(h.get('httpPicture', '')).endswith('https://') and not str(h.get('httpPicture', '')).startswith('0 '), f"https: an http picture loads over https ({h.get('httpPicture')})")
-net(str(h.get('picture', '')).startswith('feedme-img://'), f"https: image.save over https ({h.get('picture')})")
-net(all(str(e).startswith('loadedmetadata') for e in h.get('episodes', ['missing'])), f"https: http episodes play over https ({h.get('episodes')})")
-net(str(h.get('download', '')).startswith('done'), f"https: an http episode downloads over https ({h.get('download')})")
-# …and the app-side parts that don't depend on those sites
 ONLY_HTTP = "This site only works over http, which the app doesn't allow"
-check(h.get('httpOnly') == ONLY_HTTP or 'httpOnly' not in h and not h, f"https: an http-only site is refused plainly ({h.get('httpOnly')})")
-check(h.get('toHttps') == ['https://example.com/a.jpg', 'http://127.0.0.1:8/x', 'http://mac.local/x', 'http://localhost/x'],
-      f"https: toHttps upgrades internet addresses only ({h.get('toHttps')})")
-check(h.get('reader') == '<img src="https://httpbin.org/image/png" srcset="https://a.com/1.jpg 1x, http://192.168.1.2/2.jpg 2x"><video poster="https://b.org/p.jpg"></video>',
-      f"https: the reader's pictures go over https ({h.get('reader')})")
-check(ONLY_HTTP in str(h.get('episodeHttpOnly', '')), f"https: an http-only episode says why it can't play ({h.get('episodeHttpOnly')})")
+
+
+def downloaded(v):
+    """A download result 'state p [error]': finished, or under way (bytes arriving) over https."""
+    m = re.match(r'(done|progress) ([\d.e-]+)', str(v))
+    return bool(m) and (m.group(1) == 'done' or float(m.group(2)) > 0)
+
+
+def fetch_and_https(fs, hs, check, site):
+    """The fetch and https steps: the app's own fetch, a refresh, and http addresses asked for over https.
+    `check` asserts; `site` is for results that hang on one third-party site (a warning with NETWORK=1)."""
+    f = js(fs) or {}
+    check(isinstance(f.get('feed'), dict) and f['feed'].get('via') == 'app' and f['feed'].get('result', 0) > 0, f"{fs}: a feed through the app ({f.get('feed')})")
+    check(isinstance(f.get('page'), dict) and f['page'].get('result') is True, f"{fs}: a page through the app ({f.get('page')})")
+    check(f.get('missing') == 'HTTP 404', f"{fs}: a missing page is a 404 ({f.get('missing')})")
+    site(not f.get('failed') and f.get('refreshed') == f.get('feeds') and f.get('feeds', 0) > 0, f"{fs}: refresh of every feed ({f.get('refreshed')} of {f.get('feeds')}; {f.get('failed')})")
+    h = js(hs) or {}
+    for u, v in (h.get('feeds') or {}).items():
+        site('FAILED' not in v and not v.endswith(' 0 items'), f'{hs}: {u}: {v}')
+    check(h.get('feeds'), f'{hs}: http feeds read')
+    check(str(h.get('finalUrl', '')).startswith('https://'), f"{hs}: an http feed is fetched over https ({h.get('finalUrl')})")
+    check(str(h.get('redirect', '')).startswith('200 https://'), f"{hs}: a redirect to http is followed over https ({h.get('redirect')})")
+    check(str(h.get('httpPicture', '')).endswith('https://') and not str(h.get('httpPicture', '')).startswith('0 '), f"{hs}: an http picture loads over https ({h.get('httpPicture')})")
+    check(str(h.get('picture', '')).startswith('feedme-img://'), f"{hs}: image.save over https ({h.get('picture')})")
+    check(h.get('episodes') and all(str(e).startswith('loadedmetadata https://') for e in h['episodes']), f"{hs}: http episodes play over https ({h.get('episodes')})")
+    check(downloaded(h.get('download')), f"{hs}: an http episode downloads over https ({h.get('download')})")
+    check(h.get('httpOnly') == ONLY_HTTP, f"{hs}: an http-only site is refused plainly ({h.get('httpOnly')})")
+    check(h.get('httpOnlyPage') == ONLY_HTTP, f"{hs}: …and the page's fetch says so ({h.get('httpOnlyPage')})")
+    check(h.get('toHttps') == ['https://example.com/a.jpg', 'http://127.0.0.1:8/x', 'http://mac.local/x', 'http://localhost/x'],
+          f"{hs}: toHttps upgrades internet addresses only ({h.get('toHttps')})")
+    check(h.get('reader') == '<img src="https://httpbin.org/image/png" srcset="https://a.com/1.jpg 1x, http://192.168.1.2/2.jpg 2x"><video poster="https://b.org/p.jpg"></video>',
+          f"{hs}: the reader's pictures go over https ({h.get('reader')})")
+    check(ONLY_HTTP in str(h.get('episodeHttpOnly', '')), f"{hs}: an http-only episode says why it can't play ({h.get('episodeHttpOnly')})")
+
+
+# the local servers: everything asserted
+fetch_and_https('fetch', 'https', check, check)
+f = js('fetch') or {}
+check(f.get('articles', 0) >= 6, f"fetch: the self-test's feeds' articles stored ({f.get('articles')})")
+
+if NETWORK:
+    # the internet: asserted, but a third-party feed that is down or rate-limited (the old built-in http feeds, the
+    # starter feeds) is a warning, not an app regression
+    for s in ('fetch-net', 'https-net'):
+        check(raw(s) is not None, f'{s}: step logged (NETWORK=1)')
+    fetch_and_https('fetch-net', 'https-net', check, net)
+else:
+    # no-internet mode: on, and what the app tried to reach is listed (refused, as with no network)
+    check('SELFTEST offline mode' in log, 'offline: the no-internet mode was on (FEEDME_OFFLINE=1)')
+    check(raw('fetch-net') is None, 'offline: no internet steps ran')
+    hosts = re.findall(r'SELFTEST offline-blocked (\S+)', log)
+    print(f"offline: {len(hosts)} requests off this machine refused" + (f" ({', '.join(sorted(set(hosts)))})" if hosts else ''))
 
 for w in warn:
     print('WARN (network) ' + w)

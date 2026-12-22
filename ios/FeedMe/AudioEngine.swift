@@ -189,7 +189,7 @@ final class AudioEngine: NSObject {
     private func makeItem(_ source: URL) -> AVPlayerItem {
         source.isFileURL
             ? AVPlayerItem(url: source)
-            : AVPlayerItem(asset: AVURLAsset(url: source, options: [AVURLAssetHTTPCookiesKey: [] as [HTTPCookie]]))
+            : AVPlayerItem(asset: AVURLAsset(url: OfflineGuard.url(source), options: [AVURLAssetHTTPCookiesKey: [] as [HTTPCookie]]))
     }
 
     private func attachItem(_ item: AVPlayerItem) {

@@ -8,6 +8,9 @@
 #   - ios/scripts/check-release.sh, selftest-sim.sh (with nativetest-sim.sh), uitest-sim.sh, authtest-sim.sh
 # Prints a summary at the end (each step, pass/FAIL/skipped, and how long it took) and exits non-zero if a step failed.
 # Each step's output is shown and also kept in $WORK/logs/<step>.log.
+# No internet needed (#46): the simulator steps run the app in its no-internet mode (FeedMe/OfflineGuard.swift: only
+# loopback addresses), and the web checks abort or never make outside requests. The internet smoke test is separate:
+# NETWORK=1 ios/scripts/selftest-sim.sh (docs/app-store.md, the by-hand table).
 #
 # Usage: ios/scripts/release-gate.sh [--quick] ["iPhone 16 Pro Max"]
 #   --quick   only the JS and Python checks (a minute or two; no Xcode, no simulator)

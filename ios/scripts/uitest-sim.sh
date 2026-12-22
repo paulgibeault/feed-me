@@ -2,7 +2,8 @@
 # Accessibility audits in the simulator: FeedMeUITests (XCUITest, performAccessibilityAudit) walks a fresh install of
 # the bundled page through the first-launch picker, add, list, article, podcast episode, player, settings, Feeds and renaming a folder, with
 # local fixture feeds (served here, so no internet is needed), at the default text size and at the largest
-# accessibility size. Prints the UITEST lines; exits non-zero if a test fails.
+# accessibility size. The app runs in its no-internet mode (FeedMe/OfflineGuard.swift: only loopback addresses are
+# reachable; FEEDME_OFFLINE=0 turns that off). Prints the UITEST lines; exits non-zero if a test fails.
 # Usage: ios/scripts/uitest-sim.sh ["iPhone 16 Pro"]   (SIZES="large" runs one size; WORK, MEDIA_PORT as in selftest-sim.sh)
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -77,7 +78,7 @@ for size in $SIZES; do
   xcrun simctl ui "$UDID" content_size "$size"
   echo "== $size"
   rm -rf "$WORK/result-$size.xcresult"
-  TEST_RUNNER_FEEDME_FIXTURES="$BASE" TEST_RUNNER_FEEDME_CONTENT_SIZE="$cat_name" TEST_RUNNER_FEEDME_SHOTS="$SHOTS" \
+  TEST_RUNNER_FEEDME_OFFLINE="${FEEDME_OFFLINE:-1}" TEST_RUNNER_FEEDME_FIXTURES="$BASE" TEST_RUNNER_FEEDME_CONTENT_SIZE="$cat_name" TEST_RUNNER_FEEDME_SHOTS="$SHOTS" \
   TEST_RUNNER_FEEDME_SHOT_PREFIX="$size-" TEST_RUNNER_FEEDME_DUMP="${DUMP:-0}" xcodebuild -project ios/FeedMe.xcodeproj -scheme FeedMe \
     -destination "id=$UDID" -derivedDataPath "$WORK/dd" -resultBundlePath "$WORK/result-$size.xcresult" \
     test-without-building > "$WORK/test-$size.log" 2>&1 || status=1

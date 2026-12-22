@@ -12,6 +12,8 @@ cd "$(dirname "$0")/../.."
 SIM=${1:-iPhone 16 Pro}
 WORK=${WORK:-${TMPDIR:-/tmp}/feedme-authtest}; mkdir -p "$WORK"
 APP_PORT=${APP_PORT:-8095}; HA_PORT=${HA_PORT:-8096}
+# no internet: the app reaches only loopback addresses (FeedMe/OfflineGuard.swift); FEEDME_OFFLINE=0 turns that off
+export SIMCTL_CHILD_FEEDME_OFFLINE=${FEEDME_OFFLINE:-1}
 
 python3 ios/scripts/range_serve.py . $APP_PORT & P1=$!
 python3 ios/scripts/mock_ha.py $HA_PORT --expires-in ${EXPIRES_IN:-1800} & P2=$!

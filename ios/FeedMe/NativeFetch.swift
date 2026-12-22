@@ -17,6 +17,7 @@ enum NativeFetch {
         ]
         c.requestCachePolicy = .reloadIgnoringLocalCacheData
         c.waitsForConnectivity = false
+        OfflineGuard.apply(c) // the self-tests' no-internet mode (Debug)
         return URLSession(configuration: c)
     }()
 
@@ -29,6 +30,7 @@ enum NativeFetch {
         c.httpAdditionalHeaders = ["User-Agent": userAgent]
         c.requestCachePolicy = .reloadIgnoringLocalCacheData
         c.waitsForConnectivity = false
+        OfflineGuard.apply(c) // the self-tests' no-internet mode (Debug)
         return URLSession(configuration: c)
     }()
 

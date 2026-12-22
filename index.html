@@ -3735,7 +3735,11 @@ const ATTRS = { a: ['href', 'title'], img: ['src', 'srcset', 'alt', 'title', 'wi
 const TRACKER = /feedburner\.com\/~|feeds\.feedblitz|feedsportal|pixel\.|\/pixel|stats\.wordpress|doubleclick|\/~r\/|\/~ff\/|share-buttons|gravatar\.com\/avatar/i;
 const EMBED = /^https:\/\/((www\.)?youtube(-nocookie)?\.com\/embed\/|player\.vimeo\.com\/video\/|w\.soundcloud\.com\/player\/|open\.spotify\.com\/embed\/|player\.twitch\.tv\/)/;
 
-function sanitize(html, base) {
+// saved: the stored full text of an article saved for offline reading (keepPictures), cleaned again (SANITIZE_V): its
+// pictures point at the app's copies (feedme-img://p/<name>) with the web address in data-src, and both are kept.
+// Anything from a feed, a page or another device is cleaned without it.
+const SAVED_IMG = /^feedme-img:\/\/p\/[\w.-]+$/;
+function sanitize(html, base, { saved = false } = {}) {
   const doc = new DOMParser().parseFromString(`<body>${html || ''}</body>`, 'text/html');
   const walk = node => {
     for (const el of [...node.children]) {
@@ -3743,17 +3747,18 @@ function sanitize(html, base) {
       if (DROP.has(tag)) { el.remove(); continue; }
       walk(el);
       if (!KEEP.has(tag)) { el.replaceWith(...el.childNodes); continue; }
-      if (tag === 'img') {
+      const local = saved && tag === 'img' && SAVED_IMG.test(el.getAttribute('src') || '');
+      if (tag === 'img' && !local) {
         const lazy = el.getAttribute('data-src') || el.getAttribute('data-lazy-src') || el.getAttribute('data-original');
         if (lazy) el.setAttribute('src', lazy);
         const ls = el.getAttribute('data-srcset') || el.getAttribute('data-lazy-srcset');
         if (ls) el.setAttribute('srcset', ls);
       }
       const allowed = ATTRS[tag] || [];
-      for (const at of [...el.attributes]) if (!allowed.includes(at.name)) el.removeAttribute(at.name);
-      for (const at of ['href', 'src', 'poster']) {
+      for (const at of [...el.attributes]) if (!allowed.includes(at.name) && !(local && at.name === 'data-src')) el.removeAttribute(at.name);
+      for (const at of local ? ['src', 'data-src'] : ['href', 'src', 'poster']) {
         if (!el.hasAttribute(at)) continue;
-        const v = safeUrl(el.getAttribute(at), base, { mailto: at === 'href' });
+        const v = safeUrl(el.getAttribute(at), base, { mailto: at === 'href', localImg: local && at === 'src' });
         if (!v) el.removeAttribute(at); else el.setAttribute(at, v);
       }
       if (el.hasAttribute('srcset')) {
@@ -3792,6 +3797,47 @@ function sanitize(html, base) {
   const text = doc.body.textContent.replace(/\s+/g, ' ').trim();
   const img = doc.body.querySelector('img');
   return { html: doc.body.innerHTML.trim(), text, words: text ? text.split(' ').length : 0, image: img ? img.getAttribute('src') : '' };
+}
+
+// Stored articles were cleaned by the sanitize() of the build that fetched them. SANITIZE_V goes up with any change to
+// sanitize() (or what it keeps) that must reach what's already stored too: the next start cleans every stored article,
+// starred ones included, again in the background, a batch at a time (resanitizeStored), and the reader cleans one it
+// opens before the pass gets to it. html is cleaned again from raw (the feed's own HTML) where it's kept, else as
+// stored; full (the page's text) as stored, keeping its saved pictures. Star snapshots from Home Assistant are cleaned
+// as they're read (applyStars).
+const SANITIZE_V = 1;
+const RESAN = { todo: null, cleaned: 0 }; // todo: the ids the pass hasn't reached; cleaned: how many it changed
+function resanitize(a) {
+  RESAN.todo?.delete(a.id);
+  const base = a.link || S.feedMap.get(a.feedId)?.url || '';
+  let changed = false;
+  if (a.raw || a.html) {
+    const s = sanitize(a.raw || a.html, base);
+    if (s.html !== a.html) { a.html = s.html; a.words = s.words; if (a.raw) a.text = s.text.slice(0, 400); changed = true; }
+  }
+  if (a.full) {
+    const f = sanitize(a.full, base, { saved: true });
+    if (f.html !== a.full) { a.full = f.html; a.fullWords = f.words; changed = true; }
+  }
+  if (changed) { RESAN.cleaned++; markDirty(a); }
+}
+// at start-up, before anything is shown: which articles the pass must clean (none when SANITIZE_V is current)
+function resanitizePlan() {
+  if (lsGet('feedme.sanitizeV', 0) !== SANITIZE_V) RESAN.todo = new Set(S.articles.keys());
+}
+async function resanitizeStored() {
+  if (!RESAN.todo) return;
+  try {
+    let n = 0;
+    for (const id of [...RESAN.todo]) {
+      const a = RESAN.todo.has(id) && S.articles.get(id); // not opened (and cleaned) since, nor deleted
+      if (a) resanitize(a);
+      RESAN.todo.delete(id);
+      if (++n % 25 === 0) await new Promise(r => setTimeout(r, 0)); // a batch at a time: the page stays responsive
+    }
+    lsSet('feedme.sanitizeV', SANITIZE_V);
+  } catch (e) { console.warn('Feed Me: cleaning stored articles again failed', e); } // tried again next start
+  finally { RESAN.todo = null; }
 }
 
 /* ---------- podcast player ---------- */
@@ -4662,7 +4708,8 @@ async function refreshAll(feeds = S.feeds, { quiet = false } = {}) {
 // A new install of the iPhone app (nothing moved over from before) fills up with every article its feeds still list:
 // once the first feeds have loaded, offer to mark everything from before today as read.
 function offerOld() {
-  if (!localStorage.getItem('feedme.offerOld') || !S.feeds.length) return;
+  // (none loaded yet, as on a first launch with no network: the offer waits for a refresh that brings some)
+  if (!localStorage.getItem('feedme.offerOld') || !S.feeds.length || !S.articles.size) return;
   localStorage.removeItem('feedme.offerOld');
   const today = new Date().setHours(0, 0, 0, 0);
   const old = [...S.articles.values()].filter(a => !a.read && !a.home && (a.date || 0) < today);
@@ -5454,6 +5501,8 @@ function readerHtml(a) {
   const showFull = fullShown(a);
   // For paired episodes, prefer whichever side carries richer show notes (often the podcast RSS has chapters & links).
   const notesArt = paired && ((pPod.words || 0) > (pVid.words || 0) * 1.15 || (/\d:\d\d/.test(pPod.text || '') && !/\d:\d\d/.test(pVid.text || ''))) ? pPod : a;
+  // stored by an older sanitize() and not yet cleaned again (SANITIZE_V): cleaned before it's shown
+  if (RESAN.todo) for (const x of new Set([a, notesArt])) if (RESAN.todo.has(x.id)) resanitize(x);
   const content = ytWrapHtml(httpsHtml(showFull ? a.full : notesArt.html));
   const words = showFull ? a.fullWords : notesArt.words;
   const mins = Math.max(1, Math.round((words || 0) / 230));
@@ -9010,6 +9059,7 @@ async function init() {
   const shorts = [];
   for (const a of await DB.all()) { delete a.showFull; if (isShort(a)) shorts.push(a.id); else S.articles.set(a.id, a); }
   if (shorts.length) DB.write([], shorts); // stored before Shorts were filtered out
+  resanitizePlan();
   try { S.feeds = JSON.parse(localStorage.getItem('feedme.feeds') || 'null'); } catch { S.feeds = null; }
   if (window.native?.caps?.includes('auth') && localStorage.getItem('feedme.feeds') === null) lsPut('feedme.offerOld', '1'); // a new install
   // On Home Assistant a new device waits for the person's account (or their pick from the starter list); anywhere
@@ -9037,6 +9087,7 @@ async function init() {
   if (S.feeds.some(f => !f.lastFetched || f.error) || Date.now() - S.lastRefresh > 60e3) refreshAll(S.feeds, { quiet: true });
   else homeTick();
   setInterval(() => { homeTick(); syncTick(); }, 60e3);
+  if (RESAN.todo) setTimeout(resanitizeStored, 1500); // in the background, once the page is up
   if (AC.auth) { sync(); renderList(); }
   renderSyncDue();
   // changes made just before leaving go out now, the app held awake for it; coming back sends what waits, and picks

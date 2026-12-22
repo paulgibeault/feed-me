@@ -4,7 +4,8 @@ import XCTest
 /// episode, player, settings, the Feeds manager and renaming a folder) with local fixture feeds, so nothing depends on
 /// the internet, and runs Xcode's accessibility audit (`performAccessibilityAudit`, iOS 17) on each. Driven by
 /// `scripts/uitest-sim.sh`, which serves the fixtures and passes their address as `FEEDME_FIXTURES`
-/// (TEST_RUNNER_FEEDME_FIXTURES), the text size as `FEEDME_CONTENT_SIZE` and a folder for screenshots as `FEEDME_SHOTS`.
+/// (TEST_RUNNER_FEEDME_FIXTURES), the text size as `FEEDME_CONTENT_SIZE` and a folder for screenshots as `FEEDME_SHOTS`;
+/// `FEEDME_OFFLINE=1` is handed on to the app, which then reaches nothing but loopback (FeedMe/OfflineGuard.swift).
 ///
 /// Every issue the audit finds is logged (`UITEST audit …`). Issues are failures unless `ignored(_:)` explains why
 /// they don't apply.
@@ -22,6 +23,8 @@ final class AccessibilityAuditTests: XCTestCase {
         if let fixtures = env["FEEDME_FIXTURES"], !fixtures.isEmpty {
             app.launchArguments += ["-ytWrapper", "\(fixtures)/yt.html"]
         }
+        // no internet: the app reaches only loopback addresses (FeedMe/OfflineGuard.swift), FEEDME_OFFLINE=1 from the script
+        if let offline = env["FEEDME_OFFLINE"] { app.launchEnvironment["FEEDME_OFFLINE"] = offline }
         app.launch()
     }
 

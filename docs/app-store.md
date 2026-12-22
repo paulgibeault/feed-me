@@ -155,13 +155,16 @@ failure and ends with a summary: `release gate: all passed` is the pass line, an
 iPhone 16 Pro Max simulator unless given another (`release-gate.sh "iPhone 16 Pro"`; `SIM`, `WORK` and the port
 variables are in its header); `--quick` runs only the JS and Python checks. `ios/scripts/testflight.sh` runs the gate
 itself before archiving and won't upload from a checkout with uncommitted changes. The gate is local: there is no CI.
+The gate needs no internet: in the simulator the app reaches only loopback addresses (`FeedMe/OfflineGuard.swift`;
+`selftest-sim.sh` prints how many requests off the machine it refused), and the web checks block outside requests.
 
 Then run the rest by hand, which the gate doesn't cover (it needs live feeds, or a person to look). The table also says
 what each of the gate's own steps prints when it passes.
 
 | Command | Expect |
 | --- | --- |
-| `ios/scripts/selftest-sim.sh "iPhone 16 Pro Max"` | `SELFTEST done`, `bundle checks: all passed`, `native checks: all passed`, exit 0 (audio, storage, the data move, Siri and Shortcuts intents, `feedme://` links, the share extension's hand-off, widget entries) |
+| `ios/scripts/selftest-sim.sh "iPhone 16 Pro Max"` | `SELFTEST done`, `bundle checks: all passed`, `native checks: all passed`, exit 0 (audio, storage, the data move, Siri and Shortcuts intents, `feedme://` links, the share extension's hand-off, widget entries; the http-to-https upgrade, redirects and saved pictures against its own servers) |
+| `NETWORK=1 ios/scripts/selftest-sim.sh "iPhone 16 Pro Max"` | the internet smoke test, not in the gate: `audio self-test checks: all passed` (NPR through the app, the starter feeds and the old http feeds over https, httpbin's redirect and pictures, httpforever refused plainly, an acast episode played and downloaded over https), `YouTube checks (network): all passed` (the player through `yt.html` on GitHub Pages, and an article's own iframe), exit 0. A `WARN (network)` line names a third-party feed that is down or rate-limiting (gamespot's 404, idahopress's 429): look, but it doesn't fail the run |
 | `EXTENSIONS=NO ios/scripts/nativetest-sim.sh "iPhone 16 Pro Max"` | `native checks: all passed` (the build without the App Group still works) |
 | `ios/scripts/authtest-sim.sh "iPhone 16 Pro Max"` | `SELFTEST-AUTH done`, `client_id checks: all passed` |
 | `ios/scripts/uitest-sim.sh "iPhone 16 Pro Max"` | the `UITEST` lines and exit 0: Xcode's accessibility audit passes on every screen, at the default and the largest text size |

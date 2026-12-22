@@ -4,12 +4,22 @@
 # move of data from the HA origin; then the native features (scripts/nativetest-sim.sh). Prints the SELFTEST lines and
 # asserts them (the audio steps with scripts/check-selftest.py); exits non-zero if a run doesn't finish or a check fails.
 # Usage: ios/scripts/selftest-sim.sh ["iPhone 16 Pro"]   (EXTENSIONS=NO: build as the free team does, no widgets)
+#
+# No internet needed (#46): the app runs in its no-internet mode (FeedMe/OfflineGuard.swift: only loopback addresses
+# are reachable, everything else fails as if offline and is logged as `SELFTEST offline-blocked <host>`). The
+# http-to-https upgrade, redirects and saved pictures are checked against the media server, which also answers https
+# as feedme.localhost, with a self-signed certificate made here ($WORK/tls) and added to the simulator's trusted roots.
+# NETWORK=1 is the separate internet smoke test: no-internet mode off, and the steps on real sites run too (NPR, the
+# starter feeds, the old built-in http feeds, httpbin, httpforever, acast; then the YouTube player through yt.html).
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 SIM=${1:-iPhone 16 Pro}
 # WORK, APP_PORT and MEDIA_PORT can be set so several checkouts can run self-tests at once (on different simulators).
 WORK=${WORK:-${TMPDIR:-/tmp}/feedme-selftest}; mkdir -p "$WORK/media"
 APP_PORT=${APP_PORT:-8093}; MEDIA_PORT=${MEDIA_PORT:-8094}
+NETWORK=${NETWORK:-0}
+# every launch below (and nativetest-sim.sh's) inherits this: only loopback addresses, unless NETWORK=1
+if [ "$NETWORK" = 1 ]; then export SIMCTL_CHILD_FEEDME_OFFLINE=0; else export SIMCTL_CHILD_FEEDME_OFFLINE=1; fi
 
 # a ~2 minute spoken "episode"
 [ -f "$WORK/media/episode.m4a" ] || say -r 160 --file-format=m4af --data-format=aac -o "$WORK/media/episode.m4a" \
@@ -23,9 +33,27 @@ cp ios/FeedMe/Assets.xcassets/AppIcon.appiconset/icon-1024.png "$WORK/media/pic.
   echo "<img src=\"http://127.0.0.1:$MEDIA_PORT/pic.png\" alt=\"\">"
   for i in 1 2 3 4; do echo "<p>Paragraph $i of the self-test article. It has enough words in it for the reader to treat it as the real text of a story rather than a teaser, which is what the offline saving step looks for.</p>"; done
   echo "</article></body></html>"; } > "$WORK/media/article.html"
+# two feeds for the fetch step: one on 127.0.0.1 (plain http), one on feedme.localhost (asked for over https)
+news() { # news <base> <guid prefix>
+  local now; now=$(LC_ALL=C date -u "+%a, %d %b %Y %H:%M:%S GMT")
+  echo "<?xml version=\"1.0\"?><rss version=\"2.0\"><channel><title>Self-test news</title><link>$1</link><description>Self-test</description>"
+  for i in 1 2 3; do echo "<item><title>Self-test story $i</title><link>${1}article.html?$2$i</link><guid>$2$i</guid><pubDate>$now</pubDate><description><![CDATA[<p>Story $i of the self-test feed, <img src=\"${1}pic.png\" alt=\"\"> with a picture.</p>]]></description></item>"; done
+  echo "</channel></rss>"; }
+news "http://127.0.0.1:$MEDIA_PORT/" st-news- > "$WORK/media/news.xml"
+news "http://feedme.localhost:$MEDIA_PORT/" st-news2- > "$WORK/media/news2.xml"
+
+# https for feedme.localhost on the media server: a self-signed certificate for that name only (made once, a year)
+TLS="$WORK/tls"; mkdir -p "$TLS"
+if ! openssl x509 -checkend 864000 -noout -in "$TLS/cert.pem" >/dev/null 2>&1 || [ ! -f "$TLS/server.pem" ]; then
+  openssl req -x509 -newkey rsa:2048 -nodes -days 365 -subj "/CN=Feed Me self-test (feedme.localhost)" \
+    -addext "subjectAltName=DNS:feedme.localhost" -addext "basicConstraints=critical,CA:true" \
+    -addext "keyUsage=critical,digitalSignature,keyEncipherment,keyCertSign" -addext "extendedKeyUsage=serverAuth" \
+    -keyout "$TLS/key.pem" -out "$TLS/cert.pem" >/dev/null 2>&1
+  cat "$TLS/cert.pem" "$TLS/key.pem" > "$TLS/server.pem"
+fi
 
 python3 ios/scripts/range_serve.py . $APP_PORT & P1=$!
-python3 ios/scripts/range_serve.py "$WORK/media" $MEDIA_PORT & P2=$!
+python3 ios/scripts/range_serve.py "$WORK/media" $MEDIA_PORT --tls="$TLS/server.pem" & P2=$!
 trap 'kill $P1 $P2 2>/dev/null || true' EXIT
 
 # with the widgets and share extension (the simulator needs no provisioning for their App Group); EXTENSIONS=NO
@@ -40,21 +68,46 @@ xcodebuild -project ios/FeedMe.xcodeproj -scheme FeedMe -destination "id=$UDID" 
   -derivedDataPath "$WORK/dd" FEEDME_EXTENSIONS="$EXTENSIONS" build -quiet
 xcrun simctl boot "$SIM" 2>/dev/null || true
 xcrun simctl bootstatus "$SIM" -b >/dev/null
+xcrun simctl keychain "$UDID" add-root-cert "$TLS/cert.pem" # trusted on this simulator only (the self-test's https)
 xcrun simctl install "$SIM" "$WORK/dd/Build/Products/Debug-iphonesimulator/FeedMe.app"
 xcrun simctl terminate "$SIM" "$BUNDLE_ID" 2>/dev/null || true
 
 xcrun simctl launch --console-pty --terminate-running-process "$SIM" "$BUNDLE_ID" \
   -FeedMeURL "http://localhost:$APP_PORT/index.html" -FeedMeSelfTest "http://127.0.0.1:$MEDIA_PORT/episode.m4a" \
-  > "$WORK/console.log" 2>&1 &
+  -FeedMeNetwork "$([ "$NETWORK" = 1 ] && echo YES || echo NO)" > "$WORK/console.log" 2>&1 &
 L=$!
-for _ in $(seq 1 150); do grep -q "SELFTEST done" "$WORK/console.log" && break; sleep 1; done
+for _ in $(seq 1 $([ "$NETWORK" = 1 ] && echo 240 || echo 150)); do grep -q "SELFTEST done" "$WORK/console.log" && break; sleep 1; done
 xcrun simctl io "$SIM" screenshot "$WORK/screen.png" >/dev/null 2>&1 || true
 kill $L 2>/dev/null || true
 grep -o "SELFTEST.*" "$WORK/console.log" || { echo "no SELFTEST output; see $WORK/console.log"; exit 1; }
 grep -q "SELFTEST done" "$WORK/console.log" || { echo "self-test did not finish"; exit 1; }
 echo "screenshot: $WORK/screen.png"
 # assert the audio steps (not just that they finished); the bundle and native checks still run, the exit code says
-AUDIO=0; python3 ios/scripts/check-selftest.py "$WORK/console.log" || AUDIO=1
+AUDIO=0; python3 ios/scripts/check-selftest.py "$WORK/console.log" $([ "$NETWORK" = 1 ] && echo --network) || AUDIO=1
+
+# NETWORK=1: YouTube's player, in the reader through yt.html on GitHub Pages and in an article (SelfTest.ytCheck)
+if [ "$NETWORK" = 1 ]; then
+  xcrun simctl launch --console-pty --terminate-running-process "$SIM" "$BUNDLE_ID" \
+    -FeedMeURL "http://localhost:$APP_PORT/index.html" -FeedMeYTTest M7lc1UVf-VE > "$WORK/yt.log" 2>&1 &
+  L=$!
+  for _ in $(seq 1 90); do grep -q "SELFTEST yt-done" "$WORK/yt.log" && break; sleep 1; done
+  kill $L 2>/dev/null || true; xcrun simctl terminate "$SIM" "$BUNDLE_ID" 2>/dev/null || true
+  python3 - "$WORK/yt.log" <<'PY' || AUDIO=1
+import json, re, sys
+m = re.search(r'SELFTEST yt (\{.*\})', open(sys.argv[1], errors='replace').read())
+y = json.loads(m.group(1)) if m else {}
+print('SELFTEST yt ' + (m.group(1)[:600] if m else 'missing'))
+bad = [w for ok, w in [
+    (bool(y), 'the yt step ran'),
+    ((y.get('loaded') or {}).get('ready'), 'the reader loaded the player page'),
+    ((y.get('playing') or {}).get('state') == 1, 'the video played'),
+    ((y.get('paused') or {}).get('state') == 2, 'the video paused'),
+    ((y.get('embed') or {}).get('ready'), "an article's own YouTube iframe loaded"),
+] if not ok]
+print('YouTube checks (network): ' + ('all passed' if not bad else 'FAILED: ' + '; '.join(bad)))
+sys.exit(1 if bad else 0)
+PY
+fi
 
 # The bundled page (feedme-app://app/, no -FeedMeURL): a new install, then one moving data over from the HA origin.
 # Each phase is a separate launch, so localStorage and IndexedDB must survive the app quitting.
