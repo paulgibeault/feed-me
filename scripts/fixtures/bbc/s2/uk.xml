@@ -9,18 +9,34 @@
             <link>https://www.bbc.co.uk/news/uk</link>
         </image>
         <generator>RSS for Node</generator>
-        <lastBuildDate>Mon, 21 Dec 2026 16:00:33 GMT</lastBuildDate>
+        <lastBuildDate>Tue, 22 Dec 2026 00:09:26 GMT</lastBuildDate>
         <atom:link href="https://feeds.bbci.co.uk/news/uk/rss.xml" rel="self" type="application/rss+xml"/>
         <copyright><![CDATA[Copyright: (C) British Broadcasting Corporation, see https://www.bbc.co.uk/usingthebbc/terms-of-use/#15metadataandrssfeeds for terms and conditions of reuse.]]></copyright>
         <language><![CDATA[en-gb]]></language>
         <ttl>15</ttl>
         <item>
+            <title><![CDATA[Joanne Young 'hero of our time,' says judge as ex-husband sentenced to life]]></title>
+            <description><![CDATA[Philip Young has been handed a minimum 25-year term for drugging and raping his ex-wife, and four other men have been jailed for their involvement.]]></description>
+            <link>https://www.bbc.co.uk/news/articles/ck5yypl4ydgro?at_medium=RSS&amp;at_campaign=rss</link>
+            <guid isPermaLink="false">https://www.bbc.co.uk/news/articles/ck5yypl4ydgro#0</guid>
+            <pubDate>Mon, 21 Dec 2026 19:25:27 GMT</pubDate>
+            <media:thumbnail width="240" height="135" url="https://ichef.bbci.co.uk/ace/standard/240/cpsprodpb/8595/live/b150f280-fd71-11f1-83aa-1be806eb3ef7.jpg"/>
+        </item>
+        <item>
+            <title><![CDATA['There is hope and there is a life after this' - Joanne Young speaks after sentencing]]></title>
+            <description><![CDATA[Joanne Young speaks outside court after her husband and four other men were sentenced for the drugging and raping her.]]></description>
+            <link>https://www.bbc.co.uk/news/videos/cmwyy3znn471o?at_medium=RSS&amp;at_campaign=rss</link>
+            <guid isPermaLink="false">https://www.bbc.co.uk/news/videos/cmwyy3znn471o#0</guid>
+            <pubDate>Mon, 21 Dec 2026 17:07:34 GMT</pubDate>
+            <media:thumbnail width="240" height="135" url="https://ichef.bbci.co.uk/ace/standard/240/cpsprodpb/5aa5/live/bda81b20-fd5e-11f1-b462-6bbda1ac84cb.jpg"/>
+        </item>
+        <item>
             <title><![CDATA[Andrew Mountbatten-Windsor tells court man who ran towards car seemed like a 'hostile threat']]></title>
             <description><![CDATA[Alex Jenkinson, 39, from Stowmarket, Suffolk, denies the charges against him.]]></description>
             <link>https://www.bbc.co.uk/news/articles/cqwyy7vgjxkyo?at_medium=RSS&amp;at_campaign=rss</link>
             <guid isPermaLink="false">https://www.bbc.co.uk/news/articles/cqwyy7vgjxkyo#0</guid>
-            <pubDate>Mon, 21 Dec 2026 13:03:48 GMT</pubDate>
-            <media:thumbnail width="240" height="135" url="https://ichef.bbci.co.uk/ace/standard/240/cpsprodpb/102e/live/90a0fa10-fd3c-11f1-b462-6bbda1ac84cb.jpg"/>
+            <pubDate>Mon, 21 Dec 2026 21:13:41 GMT</pubDate>
+            <media:thumbnail width="240" height="135" url="https://ichef.bbci.co.uk/ace/standard/240/cpsprodpb/f276/live/3043f730-fd69-11f1-83aa-1be806eb3ef7.jpg"/>
         </item>
         <item>
             <title><![CDATA[PM vows to take action after anonymous briefings against the King]]></title>
@@ -31,10 +47,26 @@
             <media:thumbnail width="240" height="134" url="https://ichef.bbci.co.uk/ace/standard/240/cpsprodpb/31ec/live/2ee5e640-fd47-11f1-846a-eb263a05727a.jpg"/>
         </item>
         <item>
+            <title><![CDATA['A whole city is in mourning': Tributes paid to three killed after house fire]]></title>
+            <description><![CDATA[Patrick Maguire, his partner Torrie Canning and his brother-in-law Matt Thomas died in the fire in the early hours of Saturday morning.]]></description>
+            <link>https://www.bbc.co.uk/news/articles/cm9335jden2xo?at_medium=RSS&amp;at_campaign=rss</link>
+            <guid isPermaLink="false">https://www.bbc.co.uk/news/articles/cm9335jden2xo#1</guid>
+            <pubDate>Mon, 21 Dec 2026 21:34:32 GMT</pubDate>
+            <media:thumbnail width="240" height="135" url="https://ichef.bbci.co.uk/ace/standard/240/cpsprodpb/5c75/live/b01cb720-fc93-11f1-8610-e764a7a3660d.png"/>
+        </item>
+        <item>
+            <title><![CDATA[Our boy was our whole world, say parents whose son died on their wedding day]]></title>
+            <description><![CDATA[Silver Englefield, five, was found on Tuesday after extensive searches at the wedding venue in Newbury.]]></description>
+            <link>https://www.bbc.co.uk/news/articles/cxddd7p7gdj1o?at_medium=RSS&amp;at_campaign=rss</link>
+            <guid isPermaLink="false">https://www.bbc.co.uk/news/articles/cxddd7p7gdj1o#1</guid>
+            <pubDate>Mon, 21 Dec 2026 11:49:35 GMT</pubDate>
+            <media:thumbnail width="240" height="134" url="https://ichef.bbci.co.uk/ace/standard/240/cpsprodpb/ffd5/live/233bcbb0-fd48-11f1-83aa-1be806eb3ef7.jpg"/>
+        </item>
+        <item>
             <title><![CDATA[Government says councils confident they can offer rough sleepers route off street by Christmas]]></title>
             <description><![CDATA[The data does not show how many people accepted offers or what they were offered.]]></description>
             <link>https://www.bbc.co.uk/news/articles/ckreed217w3zo?at_medium=RSS&amp;at_campaign=rss</link>
-            <guid isPermaLink="false">https://www.bbc.co.uk/news/articles/ckreed217w3zo#0</guid>
+            <guid isPermaLink="false">https://www.bbc.co.uk/news/articles/ckreed217w3zo#1</guid>
             <pubDate>Mon, 21 Dec 2026 13:49:54 GMT</pubDate>
             <media:thumbnail width="240" height="134" url="https://ichef.bbci.co.uk/ace/standard/240/cpsprodpb/c641/live/f308e820-fd0f-11f1-8905-05ea360dcf23.jpg"/>
         </item>
@@ -42,105 +74,9 @@
             <title><![CDATA[UK warns Saudi Arabia that diplomats must obey law after report two fled country]]></title>
             <description><![CDATA[The Sun on Sunday reports the two diplomats fled the UK after allegations of rape from two women in London.]]></description>
             <link>https://www.bbc.co.uk/news/articles/cw98859qnl0do?at_medium=RSS&amp;at_campaign=rss</link>
-            <guid isPermaLink="false">https://www.bbc.co.uk/news/articles/cw98859qnl0do#0</guid>
+            <guid isPermaLink="false">https://www.bbc.co.uk/news/articles/cw98859qnl0do#1</guid>
             <pubDate>Mon, 21 Dec 2026 09:28:34 GMT</pubDate>
             <media:thumbnail width="240" height="134" url="https://ichef.bbci.co.uk/ace/standard/240/cpsprodpb/6e26/live/c980a480-fcb4-11f1-a102-e1456c8aa0f1.jpg"/>
-        </item>
-        <item>
-            <title><![CDATA[Our boy was our whole world, say parents whose son died on their wedding day]]></title>
-            <description><![CDATA[Silver Englefield, five, was found on Tuesday after extensive searches at the wedding venue in Newbury.]]></description>
-            <link>https://www.bbc.co.uk/news/articles/cxddd7p7gdj1o?at_medium=RSS&amp;at_campaign=rss</link>
-            <guid isPermaLink="false">https://www.bbc.co.uk/news/articles/cxddd7p7gdj1o#0</guid>
-            <pubDate>Mon, 21 Dec 2026 11:49:35 GMT</pubDate>
-            <media:thumbnail width="240" height="134" url="https://ichef.bbci.co.uk/ace/standard/240/cpsprodpb/ffd5/live/233bcbb0-fd48-11f1-83aa-1be806eb3ef7.jpg"/>
-        </item>
-        <item>
-            <title><![CDATA['A whole city is in mourning': Tributes paid to three killed after house fire]]></title>
-            <description><![CDATA[Patrick Maguire, his partner Torrie Canning and his brother-in-law Matt Thomas died in the fire in the early hours of Saturday morning.]]></description>
-            <link>https://www.bbc.co.uk/news/articles/cm9335jden2xo?at_medium=RSS&amp;at_campaign=rss</link>
-            <guid isPermaLink="false">https://www.bbc.co.uk/news/articles/cm9335jden2xo#0</guid>
-            <pubDate>Mon, 21 Dec 2026 15:20:55 GMT</pubDate>
-            <media:thumbnail width="240" height="135" url="https://ichef.bbci.co.uk/ace/standard/240/cpsprodpb/5c75/live/b01cb720-fc93-11f1-8610-e764a7a3660d.png"/>
-        </item>
-        <item>
-            <title><![CDATA[Shoplifter with homemade 'flamethrower' jailed for eight years]]></title>
-            <description><![CDATA[James Bexon used an aerosol and lighter to attack staff in two shops when they challenged him.]]></description>
-            <link>https://www.bbc.co.uk/news/articles/cm899wxqw828o?at_medium=RSS&amp;at_campaign=rss</link>
-            <guid isPermaLink="false">https://www.bbc.co.uk/news/articles/cm899wxqw828o#1</guid>
-            <pubDate>Mon, 21 Dec 2026 09:03:42 GMT</pubDate>
-            <media:thumbnail width="240" height="135" url="https://ichef.bbci.co.uk/ace/standard/240/cpsprodpb/5283/live/a9fbca20-fc75-11f1-a601-dfcf3c550564.png"/>
-        </item>
-        <item>
-            <title><![CDATA[Lockerbie anniversary marked ahead of suspected bomb maker's trial]]></title>
-            <description><![CDATA[The 38th anniversary of the bombing is commemorated on both sides of the Atlantic just weeks before a criminal trial is due to start.]]></description>
-            <link>https://www.bbc.co.uk/news/articles/cm5yy343pdw5o?at_medium=RSS&amp;at_campaign=rss</link>
-            <guid isPermaLink="false">https://www.bbc.co.uk/news/articles/cm5yy343pdw5o#1</guid>
-            <pubDate>Mon, 21 Dec 2026 06:17:21 GMT</pubDate>
-            <media:thumbnail width="240" height="135" url="https://ichef.bbci.co.uk/ace/standard/240/cpsprodpb/08e8/live/a987bbd0-bd6b-11ef-b2ab-9920a9a48c03.jpg"/>
-        </item>
-        <item>
-            <title><![CDATA[Sir Jonathan Pryce says dementia diagnosis support should be more than just a leaflet]]></title>
-            <description><![CDATA[The Welsh actor, who has played characters with dementia, reflects on experiences within his own family.]]></description>
-            <link>https://www.bbc.co.uk/news/articles/crz6q5zy4v1go?at_medium=RSS&amp;at_campaign=rss</link>
-            <guid isPermaLink="false">https://www.bbc.co.uk/news/articles/crz6q5zy4v1go#1</guid>
-            <pubDate>Mon, 21 Dec 2026 06:31:12 GMT</pubDate>
-            <media:thumbnail width="240" height="134" url="https://ichef.bbci.co.uk/ace/standard/240/cpsprodpb/6ed4/live/0687ac70-fd28-11f1-83aa-1be806eb3ef7.jpg"/>
-        </item>
-        <item>
-            <title><![CDATA[Gold coins tucked away at home sell for nearly £70,000 at auction]]></title>
-            <description><![CDATA[The gold proof £5 coin from the collection found in mid Wales sold for £2,700 on 16 December. ]]></description>
-            <link>https://www.bbc.co.uk/news/articles/cq9884k78rdyo?at_medium=RSS&amp;at_campaign=rss</link>
-            <guid isPermaLink="false">https://www.bbc.co.uk/news/articles/cq9884k78rdyo#1</guid>
-            <pubDate>Mon, 21 Dec 2026 12:21:30 GMT</pubDate>
-            <media:thumbnail width="240" height="135" url="https://ichef.bbci.co.uk/ace/standard/240/cpsprodpb/f625/live/db710890-fd38-11f1-b462-6bbda1ac84cb.jpg"/>
-        </item>
-        <item>
-            <title><![CDATA[Moment woman calls 999 for 'giant spider' near child's bedroom]]></title>
-            <description><![CDATA[The woman said she "cannot cope" with the spider but was told an officer would not attend.]]></description>
-            <link>https://www.bbc.co.uk/news/videos/cq1kk3291jlvo?at_medium=RSS&amp;at_campaign=rss</link>
-            <guid isPermaLink="false">https://www.bbc.co.uk/news/videos/cq1kk3291jlvo#1</guid>
-            <pubDate>Mon, 21 Dec 2026 14:36:00 GMT</pubDate>
-            <media:thumbnail width="240" height="135" url="https://ichef.bbci.co.uk/ace/standard/240/cpsprodpb/0208/live/ccc4cc60-fd4b-11f1-b462-6bbda1ac84cb.jpg"/>
-        </item>
-        <item>
-            <title><![CDATA[Door seal issue forces plane to return to Stansted]]></title>
-            <description><![CDATA[A spokesman for Ryanair says an alternative aircraft was arranged.]]></description>
-            <link>https://www.bbc.co.uk/news/articles/crx22nj1dzelo?at_medium=RSS&amp;at_campaign=rss</link>
-            <guid isPermaLink="false">https://www.bbc.co.uk/news/articles/crx22nj1dzelo#1</guid>
-            <pubDate>Mon, 21 Dec 2026 09:21:00 GMT</pubDate>
-            <media:thumbnail width="240" height="135" url="https://ichef.bbci.co.uk/ace/standard/240/cpsprodpb/ec27/live/0a358520-fd1b-11f1-adc9-23e6e114da34.jpg"/>
-        </item>
-        <item>
-            <title><![CDATA[Maldives says it has documents showing historic claim to Chagos Islands]]></title>
-            <description><![CDATA[Its government releases documents dating back to the 16th Century it says support the historic claim.]]></description>
-            <link>https://www.bbc.co.uk/news/articles/cjvggrk1g2vgo?at_medium=RSS&amp;at_campaign=rss</link>
-            <guid isPermaLink="false">https://www.bbc.co.uk/news/articles/cjvggrk1g2vgo#1</guid>
-            <pubDate>Mon, 21 Dec 2026 09:18:33 GMT</pubDate>
-            <media:thumbnail width="240" height="135" url="https://ichef.bbci.co.uk/ace/standard/240/cpsprodpb/6beb/live/2243b220-fc6e-11f1-857b-116d6e26972c.jpg"/>
-        </item>
-        <item>
-            <title><![CDATA[Rock band from 1990s to reunite for 'one last' gig]]></title>
-            <description><![CDATA[The Beekeepers are returning for a charity gig after frontman Jamie East was diagnosed with cancer.]]></description>
-            <link>https://www.bbc.co.uk/news/articles/cm5y1rgddy4ro?at_medium=RSS&amp;at_campaign=rss</link>
-            <guid isPermaLink="false">https://www.bbc.co.uk/news/articles/cm5y1rgddy4ro#1</guid>
-            <pubDate>Mon, 21 Dec 2026 05:57:53 GMT</pubDate>
-            <media:thumbnail width="240" height="135" url="https://ichef.bbci.co.uk/ace/standard/240/cpsprodpb/a92d/live/cc447d10-f79e-11f1-b770-bfef53247cca.jpg"/>
-        </item>
-        <item>
-            <title><![CDATA[Doctors played God and let my husband die - they could've saved him]]></title>
-            <description><![CDATA[Former serviceman Raymond Morris needed urgent bowel surgery, but doctors decided not to operate.]]></description>
-            <link>https://www.bbc.co.uk/news/articles/c6lym3mzexzgo?at_medium=RSS&amp;at_campaign=rss</link>
-            <guid isPermaLink="false">https://www.bbc.co.uk/news/articles/c6lym3mzexzgo#1</guid>
-            <pubDate>Sun, 20 Dec 2026 07:27:37 GMT</pubDate>
-            <media:thumbnail width="240" height="135" url="https://ichef.bbci.co.uk/ace/standard/240/cpsprodpb/b19e/live/60265c20-fd25-11f1-adc9-23e6e114da34.jpg"/>
-        </item>
-        <item>
-            <title><![CDATA[Two men die on M6 after lorry hits broken-down van]]></title>
-            <description><![CDATA[Police say the two men died after a lorry crashed into their broken-down van on the M6. ]]></description>
-            <link>https://www.bbc.co.uk/news/articles/c65yy837vy2zo?at_medium=RSS&amp;at_campaign=rss</link>
-            <guid isPermaLink="false">https://www.bbc.co.uk/news/articles/c65yy837vy2zo#1</guid>
-            <pubDate>Sun, 20 Dec 2026 10:57:06 GMT</pubDate>
-            <media:thumbnail width="240" height="134" url="https://ichef.bbci.co.uk/ace/standard/240/cpsprodpb/38cc/live/14109440-fbd6-11f1-9a8c-55ba8513df27.jpg"/>
         </item>
         <item>
             <title><![CDATA[Watch: Moment Philip Young is sentenced for 'campaign of rape']]></title>
@@ -151,22 +87,6 @@
             <media:thumbnail width="240" height="135" url="https://ichef.bbci.co.uk/ace/standard/240/cpsprodpb/25bd/live/979439f0-fd54-11f1-83aa-1be806eb3ef7.jpg"/>
         </item>
         <item>
-            <title><![CDATA[Watch: Tomasz Schafernaker says farewell to BBC Weather]]></title>
-            <description><![CDATA[Meteorologist Tomasz Schafernaker time's at the BBC came to an end on Sunday, after 25 years working for the broadcaster.]]></description>
-            <link>https://www.bbc.co.uk/news/videos/ckgeedqwndrro?at_medium=RSS&amp;at_campaign=rss</link>
-            <guid isPermaLink="false">https://www.bbc.co.uk/news/videos/ckgeedqwndrro#2</guid>
-            <pubDate>Sun, 20 Dec 2026 23:52:22 GMT</pubDate>
-            <media:thumbnail width="240" height="135" url="https://ichef.bbci.co.uk/ace/standard/240/cpsprodpb/8dfc/live/1ad14660-fd36-11f1-83aa-1be806eb3ef7.jpg"/>
-        </item>
-        <item>
-            <title><![CDATA[Voice of the UK]]></title>
-            <description><![CDATA[5 Live listeners have their say with Nicky Campbell]]></description>
-            <link>https://www.bbc.co.uk/sounds/play/p0ptzv2d?at_medium=RSS&amp;at_campaign=rss</link>
-            <guid isPermaLink="false">https://www.bbc.co.uk/sounds/play/p0ptzv2d#2</guid>
-            <pubDate>Fri, 18 Dec 2026 13:25:00 GMT</pubDate>
-            <media:thumbnail width="240" height="135" url="https://ichef.bbci.co.uk/images/ic/240x135/p0ptzv4l.jpg"/>
-        </item>
-        <item>
             <title><![CDATA[Dogs, donkeys, denim: How William and Harry's Christmas cards compare with Europe's royals]]></title>
             <description><![CDATA[There are friendship bracelets, pets and Scandi noir vibes among this year's collection of royal Christmas cards.]]></description>
             <link>https://www.bbc.co.uk/news/articles/c804wxv7nl65o?at_medium=RSS&amp;at_campaign=rss</link>
@@ -175,36 +95,12 @@
             <media:thumbnail width="240" height="135" url="https://ichef.bbci.co.uk/ace/standard/240/cpsprodpb/4331/live/31cb07d0-fd26-11f1-83aa-1be806eb3ef7.png"/>
         </item>
         <item>
-            <title><![CDATA['Our fire station is usually unmanned - it could be a matter of life or death']]></title>
-            <description><![CDATA[Many communities rely on stations with on-call staff but often they cannot respond to emergencies.]]></description>
-            <link>https://www.bbc.co.uk/news/articles/c3y0xxxq5jd4o?at_medium=RSS&amp;at_campaign=rss</link>
-            <guid isPermaLink="false">https://www.bbc.co.uk/news/articles/c3y0xxxq5jd4o#3</guid>
-            <pubDate>Mon, 21 Dec 2026 06:27:33 GMT</pubDate>
-            <media:thumbnail width="240" height="134" url="https://ichef.bbci.co.uk/ace/standard/240/cpsprodpb/97c5/live/750f20a0-fae0-11f1-857b-116d6e26972c.jpg"/>
-        </item>
-        <item>
-            <title><![CDATA[More than 400k sold and exported - what makes the Irish so good at Christmas trees?]]></title>
-            <description><![CDATA[Irish Christmas trees are in high demand, as extreme weather hits other tree-growing nations.]]></description>
-            <link>https://www.bbc.co.uk/news/articles/cx8dvzv2jl91o?at_medium=RSS&amp;at_campaign=rss</link>
-            <guid isPermaLink="false">https://www.bbc.co.uk/news/articles/cx8dvzv2jl91o#3</guid>
-            <pubDate>Sat, 19 Dec 2026 06:32:21 GMT</pubDate>
-            <media:thumbnail width="240" height="135" url="https://ichef.bbci.co.uk/ace/standard/240/cpsprodpb/ec36/live/631fa790-fa07-11f1-9bd3-41cc38a77406.jpg"/>
-        </item>
-        <item>
             <title><![CDATA[Are you using your dehumidifier wrong? Three expert tips to get the most out of them]]></title>
             <description><![CDATA[More condensation occurs in cold houses which can lead to problems with damp, mould and allergens.]]></description>
             <link>https://www.bbc.co.uk/news/articles/cqvg22ggjpzwo?at_medium=RSS&amp;at_campaign=rss</link>
             <guid isPermaLink="false">https://www.bbc.co.uk/news/articles/cqvg22ggjpzwo#3</guid>
             <pubDate>Mon, 21 Dec 2026 11:45:35 GMT</pubDate>
             <media:thumbnail width="240" height="135" url="https://ichef.bbci.co.uk/ace/standard/240/cpsprodpb/aa23/live/9e0195b0-fd24-11f1-857b-116d6e26972c.jpg"/>
-        </item>
-        <item>
-            <title><![CDATA[Cocaine addiction recovery like 'wakening from the dead']]></title>
-            <description><![CDATA[Callum Whoriskey, who started drinking and taking drugs from the age of 15, shares his journey by posting videos on TikTok.]]></description>
-            <link>https://www.bbc.co.uk/news/articles/cm9300d9gdjqo?at_medium=RSS&amp;at_campaign=rss</link>
-            <guid isPermaLink="false">https://www.bbc.co.uk/news/articles/cm9300d9gdjqo#3</guid>
-            <pubDate>Mon, 21 Dec 2026 00:00:06 GMT</pubDate>
-            <media:thumbnail width="240" height="134" url="https://ichef.bbci.co.uk/ace/standard/240/cpsprodpb/87ae/live/45ce8130-fa38-11f1-9bf3-3358e77b22d3.jpg"/>
         </item>
     </channel>
 </rss>
