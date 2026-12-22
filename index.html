@@ -500,7 +500,9 @@ dialog.wide{width:min(820px,calc(100vw - 24px))}
 dialog.fullsheet{width:min(700px,calc(100vw - 32px));max-height:min(86dvh,820px);border-radius:18px;overflow:hidden}
 dialog.fullsheet[open]{display:flex;flex-direction:column}
 dialog.fullsheet .dh{flex:none;border-bottom:1px solid var(--border);padding:14px 16px 12px 22px}
-dialog.fullsheet .db{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;background:var(--bg2);padding:12px 18px 28px}
+/* flex:1 1 auto (not 0%) so WebKit keeps the body height when only max-height is set on desktop */
+dialog.fullsheet .db{flex:1 1 auto;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;background:var(--bg2);padding:12px 18px 28px}
+#dlg-add #add-form{display:flex;flex-direction:column;flex:1 1 auto;min-height:0}
 .dh{display:flex;align-items:center;padding:16px 16px 8px 22px;position:sticky;top:0;background:var(--bg);z-index:1}
 .dh h2{flex:1;margin:0;font-size:calc(18px + var(--fa));letter-spacing:-.01em}
 .db{padding:6px 22px 22px}
@@ -542,49 +544,99 @@ textarea.input{font-family:var(--mono);font-size:calc(12.5px + var(--fa));min-he
 .sect{font-size:calc(11px + var(--fa));text-transform:uppercase;letter-spacing:.08em;color:var(--muted);font-weight:600;margin:22px 0 2px}
 .err-msg{color:var(--danger);font-size:calc(13px + var(--fa));min-height:1em}
 .err-msg:empty{display:none}
-/* rich Add Feed dialog */
-#dlg-add [hidden]{display:none}
+/* Add a feed: one field on top; below it one state at a time (suggestions, results, a preview, a picker or an error),
+   in the grouped style of Settings */
+#dlg-add [hidden],#dlg-manage [hidden]{display:none!important}
+.add-top{flex:none;padding:10px 16px 12px;background:var(--bg);border-bottom:1px solid var(--border)}
 .add-bar{display:flex;gap:8px;align-items:stretch}
 .add-input-wrap{position:relative;flex:1;min-width:0;display:flex;align-items:center}
-.add-input-wrap .input{padding-right:34px}
+.add-input-wrap>span[data-ic]{position:absolute;left:11px;display:inline-flex;color:var(--faint);pointer-events:none}
+.add-input-wrap>span[data-ic] .ic{width:calc(17px*var(--sc));height:calc(17px*var(--sc))}
+.add-input-wrap .input{padding:10px 12px 10px calc(18px + 17px*var(--sc));border-radius:11px;font-size:calc(16px + var(--fa))}
+.add-input-wrap:has(#add-clear:not([hidden])) .input{padding-right:44px}
+.add-input-wrap:has(#add-paste:not([hidden])) .input{padding-right:76px}
 .add-clear{position:absolute;right:4px;top:50%;transform:translateY(-50%);width:32px;height:32px;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;color:var(--muted)}
 .add-clear:hover{background:var(--bg3);color:var(--text)}
 .add-clear .ic{width:16px;height:16px}
-.add-folder-row{display:flex;align-items:center;gap:8px;margin:10px 0 6px}
-.add-folder-row label{font-size:calc(13px + var(--fa));font-weight:600;color:var(--muted);flex:none}
-.add-folder-row .input{flex:1;min-width:0;padding:7px 10px;font-size:calc(13.5px + var(--fa))}
-.add-fchips,.add-topics,.add-tabs{display:flex;flex-wrap:wrap;gap:6px;padding:2px 0 6px}
+.add-paste{position:absolute;right:5px;top:50%;transform:translateY(-50%);display:inline-flex;align-items:center;gap:5px;padding:5px 10px;border-radius:8px;background:var(--accent-soft);color:var(--accent);font-size:calc(13px + var(--fa));font-weight:600}
+.add-paste .ic{width:15px;height:15px}
+#add-go{padding:8px 16px}
+#dlg-add .db,#dlg-manage .db{padding-top:6px}
+.add-chips,.add-fchips,.add-topics,.add-tabs{display:flex;flex-wrap:wrap;gap:6px;padding:2px 0 8px}
 .add-fchips:empty{display:none}
-.add-chip{flex:none;display:inline-flex;align-items:center;gap:5px;padding:5px 11px;border-radius:99px;border:1px solid var(--border);background:var(--bg2);color:var(--text);font-size:calc(12.5px + var(--fa));font-weight:500;white-space:nowrap}
+.add-chip{flex:none;display:inline-flex;align-items:center;gap:5px;padding:6px 12px;border-radius:99px;border:1px solid var(--border);background:var(--card);color:var(--text);font-size:calc(13px + var(--fa));font-weight:500;white-space:nowrap}
 .add-chip:hover{background:var(--bg3)}
 .add-chip.on{background:var(--accent-soft);border-color:transparent;color:var(--accent);font-weight:600}
-.add-sec{font-size:calc(11px + var(--fa));text-transform:uppercase;letter-spacing:.08em;color:var(--muted);font-weight:600;margin:14px 0 6px}
-.add-status{margin:4px 0 6px}
+.add-chip .ic{width:14px;height:14px;color:var(--faint)}
+.add-status{margin:2px 4px 8px}
 .add-status:empty{display:none}
-.add-list{list-style:none;margin:0;padding:0}
-.add-scroll{max-height:28dvh;overflow-y:auto;-webkit-overflow-scrolling:touch;border-top:1px solid var(--border);border-bottom:1px solid var(--border);margin-top:4px}
-.dt-ax .add-scroll{max-height:none;overflow:visible}
+/* a list of feeds in a card: a row opens the feed's preview, its round button subscribes at once */
+.add-list{list-style:none;margin:0 0 14px;padding:0 4px 0 12px}
 .add-list li{border-bottom:1px solid var(--border)}
 .add-list li:last-child{border-bottom:0}
-.add-card{display:flex;align-items:center;gap:11px;padding:10px 2px}
-.add-art,.add-art-l{width:44px;height:44px;border-radius:10px;flex:none;object-fit:cover;background:var(--bg3)}
+.add-card{display:flex;align-items:center;gap:6px}
+.add-open{flex:1;min-width:0;display:flex;align-items:center;gap:11px;padding:10px 0;text-align:left;min-height:56px}
+.add-art,.add-art-l{width:calc(44px*var(--sc));height:calc(44px*var(--sc));border-radius:10px;flex:none;object-fit:cover;background:var(--bg3)}
 .add-art.yt,.add-art-l.yt{border-radius:50%}
 .add-art-l{display:inline-flex;align-items:center;justify-content:center;font-weight:700;font-size:17px;color:var(--muted)}
 .add-art-l .ic{width:20px;height:20px}
 .add-card .at{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
-.add-card b{font-size:calc(14.5px + var(--fa));overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.add-card b{font-size:calc(15px + var(--fa));overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .add-card small{font-size:calc(12.5px + var(--fa));color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .add-meta{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:2px;font-size:calc(12px + var(--fa));color:var(--muted)}
 .add-pill{display:inline-flex;align-items:center;padding:1px 7px;border-radius:99px;font-size:calc(11px + var(--fa));font-weight:600;line-height:1.45;background:var(--bg2);border:1px solid var(--border);color:var(--muted)}
 .add-pill.pod{background:var(--accent-soft);border-color:transparent;color:var(--accent)}
-.add-pill.yt{background:var(--bg2);border-color:var(--border);color:var(--text)}
-.add-card .btn{flex:none;padding:7px 12px;font-size:calc(13px + var(--fa))}
-.add-card .btn.done{color:var(--muted)}
-.add-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:10px;padding-top:10px;border-top:1px solid var(--border)}
-.add-tip{align-items:flex-start;gap:10px;margin-top:10px;padding:9px 12px;border-radius:10px;background:var(--bg2);border:1px solid var(--border);font-size:calc(12.5px + var(--fa));color:var(--muted);line-height:1.4}
-.add-tip .ic{flex:none;color:var(--accent);margin-top:1px}
-.add-notice{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:8px 0;padding:8px 12px;border-radius:10px;background:var(--accent-soft);color:var(--text);font-size:calc(13px + var(--fa));line-height:1.4}
+.add-pill.yt{background:var(--bg3);border-color:transparent;color:var(--text)}
+.add-plus{flex:none;width:44px;height:44px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;color:var(--accent)}
+.add-plus .ic{width:calc(26px*var(--sc));height:calc(26px*var(--sc));padding:4px;border-radius:50%;background:var(--accent-soft);stroke-width:2.4}
+.add-plus:hover .ic{background:var(--accent);color:var(--on-accent)}
+.add-plus.done{color:var(--muted)}
+.add-plus.done .ic{background:none}
+.add-plus:disabled{pointer-events:none}
+.add-plus.busy .ic{animation:spin 1s linear infinite;background:none}
+/* searching: grey placeholders the shape of what's coming */
+.skel{display:block;border-radius:6px;background:var(--bg3);position:relative;overflow:hidden}
+@media (prefers-reduced-motion:no-preference){.skel::after{content:"";position:absolute;inset:0;transform:translateX(-100%);background:linear-gradient(90deg,transparent,rgba(255,255,255,.35),transparent);animation:skel 1.2s ease-in-out infinite}
+  [data-theme=dark] .skel::after{background:linear-gradient(90deg,transparent,rgba(255,255,255,.06),transparent)}}
+@keyframes skel{to{transform:translateX(100%)}}
+.skel-row{display:flex;align-items:center;gap:11px;padding:12px 0;border-bottom:1px solid var(--border)}
+.skel-row:last-child{border-bottom:0}
+.skel-row .skel:first-child{width:calc(44px*var(--sc));height:calc(44px*var(--sc));border-radius:10px;flex:none}
+.skel-row .at{flex:1;display:flex;flex-direction:column;gap:7px}
+/* the preview of one feed, and its big Subscribe button */
+.pv{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:16px;margin:6px 0 14px}
+.pv-head{display:flex;gap:14px;align-items:center}
+.pv-head .add-art,.pv-head .add-art-l{width:calc(68px*var(--sc));height:calc(68px*var(--sc));border-radius:14px}
+.pv-head .add-art.yt,.pv-head .add-art-l.yt{border-radius:50%}
+.pv-head .at{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.pv-head h3{margin:0;font-size:calc(18px + var(--fa));line-height:1.25;letter-spacing:-.01em;overflow-wrap:anywhere}
+.pv-head small{font-size:calc(13px + var(--fa));color:var(--muted);overflow-wrap:anywhere}
+.pv-desc{margin:12px 0 0;font-size:calc(13.5px + var(--fa));color:var(--muted);line-height:1.45;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.pv-latest{list-style:none;margin:14px 0 0;padding:0;border-top:1px solid var(--border)}
+.pv-latest li{display:flex;gap:10px;align-items:baseline;padding:9px 0;border-bottom:1px solid var(--border);font-size:calc(14px + var(--fa));line-height:1.35}
+.pv-latest li span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.pv-latest li small{flex:none;color:var(--muted);font-size:calc(12px + var(--fa))}
+.pv-lh{font-size:calc(11px + var(--fa));text-transform:uppercase;letter-spacing:.08em;color:var(--muted);font-weight:600;margin:16px 0 0}
+.btn.big{width:100%;justify-content:center;min-height:50px;border-radius:12px;font-size:calc(16px + var(--fa));font-weight:600;margin-top:14px}
+.add-back{display:inline-flex;align-items:center;gap:4px;color:var(--accent);font-size:calc(14.5px + var(--fa));padding:8px 4px 4px;min-height:44px}
+.add-back .ic{width:18px;height:18px}
+/* the folder a new feed goes in: optional, a row of chips (and a field for a new one) */
+.add-fold{margin:14px 0 0}
+.add-fold-h{display:flex;align-items:baseline;gap:8px;margin:0 0 6px}
+.add-fold-h .flabel{font-size:calc(13px + var(--fa))}
+.add-fold .add-chip{background:var(--bg2)}
+.add-fold .add-chip.on{background:var(--accent-soft)}
+#add-folder{margin:2px 0 4px}
+/* nothing found: what happened, and what to try */
+.add-errbox{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:18px 16px 16px;margin:6px 0 14px;text-align:center}
+.add-errbox>[data-ic] .ic{width:calc(34px*var(--sc));height:calc(34px*var(--sc));color:var(--warn)}
+.add-errbox h3{margin:8px 0 4px;font-size:calc(17px + var(--fa))}
+.add-errbox p{margin:0;color:var(--muted);font-size:calc(14px + var(--fa));line-height:1.45;overflow-wrap:anywhere}
+.add-errbox ul{text-align:left;margin:12px 0 0;padding:12px 0 0 20px;border-top:1px solid var(--border);color:var(--text);font-size:calc(14px + var(--fa));line-height:1.5}
+.add-errbox .row2{justify-content:center;margin-top:14px}
+.add-notice{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:6px 0 12px;padding:10px 12px;border-radius:12px;background:var(--accent-soft);color:var(--text);font-size:calc(13.5px + var(--fa));line-height:1.4}
 .add-notice .btn{padding:6px 12px;font-size:calc(13px + var(--fa));flex:none}
+#add-pick .pick{max-height:none;margin:0 0 4px;padding:4px 10px}
 .linkbtn{color:var(--accent);font:inherit;padding:0;text-decoration:underline;text-underline-offset:2px;cursor:pointer}
 .ytsearch{display:flex;gap:8px;margin:2px 0 10px}
 .ytsearch .input{flex:1}
@@ -615,22 +667,57 @@ textarea.input{font-family:var(--mono);font-size:calc(12.5px + var(--fa));min-he
 input[type=range]{accent-color:var(--accent);width:160px}
 input[type=checkbox]{accent-color:var(--accent);width:18px;height:18px}
 select.input{width:auto;padding:6px 10px}
-.mtable{width:100%;border-collapse:collapse;font-size:calc(13.5px + var(--fa))}
-.mtable td{padding:6px 4px;border-bottom:1px solid var(--border);vertical-align:middle}
-.mtable .input{padding:6px 8px;font-size:calc(13.5px + var(--fa))}
-.mtable .url{font-size:calc(11.5px + var(--fa));color:var(--muted);word-break:break-all;margin-top:3px}
-.mtable .url.bad{color:var(--warn)}
-/* folders: the Feeds manager's list of them, the menu a long-press or right-click on one opens, renaming */
-.mh{font-size:calc(13px + var(--fa));font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;margin:14px 0 4px}
-.flist{list-style:none;margin:0;padding:0}
-.flist li{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:5px 4px;border-bottom:1px solid var(--border);font-size:calc(14px + var(--fa))}
-.flist li .ic{color:var(--faint);flex:none}
-.flist .fn{flex:1;min-width:0;font-weight:600;overflow-wrap:anywhere}
-.flist small{color:var(--muted);font-size:calc(12.5px + var(--fa));white-space:nowrap}
-.flist .btn{padding:5px 11px;font-size:calc(13px + var(--fa));margin-left:auto;max-width:100%}
+/* Manage feeds: a search field, then the feeds by folder in cards; a row opens the feed's own page, pushed in the
+   same sheet (the header's back button returns to the list where it was) */
+#dlg-manage .dh{gap:2px}
+#dlg-manage .dh h2{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.m-search{position:sticky;top:-6px;z-index:1;margin:0 -16px 6px;padding:6px 16px 8px;background:var(--bg2)}
+.m-search .add-input-wrap .input{padding-right:12px;background:var(--card)}
+.m-gh{display:flex;align-items:center;gap:6px;margin:16px 0 0 4px;min-height:44px}
+.m-gh .sect{margin:0;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.m-gh .sect small{font-weight:500;letter-spacing:0;text-transform:none;margin-left:6px;font-size:calc(12px + var(--fa))}
+.m-gmore{display:inline-flex;align-items:center;gap:4px;min-height:44px;padding:0 6px 0 10px;color:var(--accent);font-size:calc(13.5px + var(--fa));font-weight:500}
+.m-gmore .ic{width:calc(18px*var(--sc));height:calc(18px*var(--sc))}
+.m-group{padding:0 0 0 12px;margin-top:2px}
+/* prefixed mf-* so it never collides with #mini .mrow */
+.mf-row{scroll-margin:calc(64px*var(--sc)) 0 12px;display:flex;align-items:center;gap:12px;width:100%;min-height:58px;padding:8px 12px 8px 0;text-align:left;border-bottom:1px solid var(--border)}
+.mf-row:last-child{border-bottom:0}
+@media (hover:hover){.mf-row:hover .mf-t b{color:var(--accent)}}
+@media (hover:none){#dlg-manage .srow-btn:hover,#dlg-add .srow-btn:hover{color:inherit}#dlg-manage .md-danger:hover{color:var(--danger)}}
+.mf-ic{flex:none;width:calc(34px*var(--sc));height:calc(34px*var(--sc));display:inline-flex;align-items:center;justify-content:center}
+.mf-ic>:is(.fav,.fav-l,img){width:100%;height:100%;border-radius:8px;object-fit:cover;font-size:calc(14px*var(--sc))}
+.mf-ic.yt>*{border-radius:50%}
+.mf-t{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.mf-t b{font-size:calc(15.5px + var(--fa));font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mf-t small{display:flex;align-items:center;gap:6px;min-width:0;font-size:calc(12.5px + var(--fa));color:var(--muted);white-space:nowrap;overflow:hidden}
+.mf-t small .ic{width:13px;height:13px;flex:none}
+.mf-t .bad{display:inline-flex;align-items:center;gap:3px;min-width:0;color:var(--warn);overflow:hidden;text-overflow:ellipsis}
+.mf-n{flex:none;font-size:calc(14px + var(--fa));color:var(--muted);font-variant-numeric:tabular-nums}
+.mf-row>.ic:last-child,.md-val>.ic{flex:none;color:var(--faint);width:calc(16px*var(--sc));height:calc(16px*var(--sc))}
+.m-empty{text-align:center;color:var(--muted);padding:30px 10px;font-size:calc(14.5px + var(--fa))}
+.m-empty .btn{margin-top:12px}
+#m-sugs .pair-banner{margin:6px 0 4px}
+/* one feed's page */
+@media (prefers-reduced-motion:no-preference){.m-pushed{animation:m-push .26s cubic-bezier(.2,.8,.2,1)}}
+@keyframes m-push{from{transform:translateX(24%);opacity:0}}
+.md-head{display:flex;flex-direction:column;align-items:center;text-align:center;gap:6px;padding:10px 8px 4px}
+.md-head .mf-ic{width:calc(64px*var(--sc));height:calc(64px*var(--sc))}
+.md-head .mf-ic>*{border-radius:14px;font-size:calc(26px*var(--sc))}
+.md-head .mf-ic.yt>*{border-radius:50%}
+.md-head h3{margin:4px 0 0;font-size:calc(20px + var(--fa));letter-spacing:-.01em;overflow-wrap:anywhere}
+.md-head .add-meta{justify-content:center;font-size:calc(13px + var(--fa))}
+.md-val{display:inline-flex;align-items:center;gap:6px;min-width:0;color:var(--muted);text-align:right;overflow-wrap:anywhere}
+.md-name input{flex:1;min-width:0;max-width:65%;text-align:right;border-color:transparent;background:none;padding:6px 0 6px 8px;font-size:calc(15px + var(--fa))}
+.md-name input:focus{border-color:var(--accent);background:var(--bg);padding-right:8px}
+.md-err span:last-child{color:var(--warn);text-align:right;overflow-wrap:anywhere}
+.md-url{font-family:var(--mono);font-size:calc(11.5px + var(--fa));word-break:break-all}
+.md-danger{justify-content:center;color:var(--danger);font-weight:600}
+.md-danger:hover{color:var(--danger)}
+#dlg-manage .setrow{min-height:48px;font-size:calc(15px + var(--fa))}
+#dlg-manage .srow-btn{display:flex}
 .tip{display:flex;align-items:center;gap:8px;margin:0 0 10px;padding:8px 6px 8px 12px;border-radius:10px;background:var(--accent-soft);color:var(--text);font-size:calc(13px + var(--fa));line-height:1.4}
 .tip>span{flex:1}
-.tip[hidden],#m-folders[hidden],#v-folder[hidden]{display:none}
+.tip[hidden],#v-folder[hidden]{display:none}
 dialog.fmenu{width:min(300px,calc(100vw - 24px))}
 dialog.fmenu.at{position:fixed;margin:0;right:auto;bottom:auto}
 .fmenu .db{display:flex;flex-direction:column;padding:2px 10px 12px}
@@ -704,7 +791,6 @@ dialog.fmenu.at{position:fixed;margin:0;right:auto;bottom:auto}
   dialog.fullsheet[open]{display:flex;flex-direction:column;animation:sheet-up .26s cubic-bezier(.2,.8,.2,1)}
   dialog.fullsheet .dh{padding:12px 14px 12px 18px}
   dialog.fullsheet .db{padding:12px 16px calc(28px + var(--sb))}
-  .mtable td:nth-child(3){width:110px!important}
 }
 @keyframes sheet-up{from{transform:translateY(100%)}}
 /* landscape on a phone: a slimmer mini player, so it takes less of the little height there is */
@@ -739,7 +825,9 @@ dialog.fmenu.at{position:fixed;margin:0;right:auto;bottom:auto}
 .app input[type=checkbox]:focus-visible::before{outline:2px solid var(--accent);outline-offset:2px}
 .app .np-row button{min-height:44px}
 .app .vctl .btn,.app .vpair .btn,.app .vplat .btn,.app .vsync .btn,.app .pair-item,.app .pair-cand .btn,.app .add-chip,.app .add-card .btn,.app .add-clear{min-height:44px;min-width:44px}
-.app .add-input-wrap .input{padding-right:48px}
+.app .add-input-wrap:has(#add-clear:not([hidden])) .input{padding-right:48px}
+.app .add-input-wrap:has(#add-paste:not([hidden])) .input{padding-right:78px}
+.app .add-paste{min-height:44px;right:0;padding:0 12px;background:none}
 .app #dlg-pair .linkbtn{min-height:44px;min-width:44px;display:inline-flex;align-items:center}
 .app .setrow{flex-wrap:wrap}
 .dt-xl .setrow .seg{flex-wrap:wrap}
@@ -754,7 +842,7 @@ dialog.fmenu.at{position:fixed;margin:0;right:auto;bottom:auto}
 .dt-ax .item .meta .src{max-width:100%}
 .dt-ax .item .thumb{width:calc(72px*var(--sc));height:calc(72px*var(--sc))}
 .dt-ax .gname,.dt-ax .whead .wt small,.dt-ax .pick small,.dt-ax .np-meta span,.dt-ax .btn,.dt-ax .pair-item b,.dt-ax .pair-cand b,.dt-ax .pair-cand small,.dt-ax .add-card b,.dt-ax .add-card small{white-space:normal}
-.dt-ax .pair-cand,.dt-ax .ytsearch,.dt-ax .pair-sec-row,.dt-ax .add-bar,.dt-ax .add-folder-row,.dt-ax .add-card{flex-wrap:wrap}
+.dt-ax .pair-cand,.dt-ax .ytsearch,.dt-ax .pair-sec-row,.dt-ax .add-bar{flex-wrap:wrap}
 .dt-ax .add-input-wrap{flex-basis:100%}
 .dt-ax .pair-cand .btn,.dt-ax .add-card .btn{max-width:100%}
 .dt-ax .np-meta b{-webkit-line-clamp:3}
@@ -873,68 +961,80 @@ dialog.fmenu.at{position:fixed;margin:0;right:auto;bottom:auto}
   </div>
 </div>
 
-<dialog id="dlg-add" class="sheet" aria-labelledby="add-title">
-  <form method="dialog" id="add-form">
+<dialog id="dlg-add" class="fullsheet" aria-labelledby="add-title">
+  <form method="dialog" id="add-form" novalidate>
     <div class="dh"><h2 id="add-title">Add a feed</h2><button type="button" class="iconbtn" data-close data-ic="x" aria-label="Close"></button></div>
-    <div class="db">
-      <div class="field" style="margin-top:4px">
-        <label for="add-url">Search or paste a web address</label>
-        <div class="add-bar">
-          <div class="add-input-wrap">
-            <input class="input" id="add-url" type="text" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Podcast, YouTube channel, topic, or URL" autocomplete="off" enterkeyhint="go" aria-describedby="add-hint" required>
-            <button type="button" class="add-clear" id="add-clear" data-ic="x" aria-label="Clear" hidden></button>
-          </div>
-          <button class="btn primary" id="add-go" value="go">Subscribe</button>
+    <div class="add-top">
+      <div class="add-bar">
+        <div class="add-input-wrap">
+          <span data-ic="search"></span>
+          <input class="input" id="add-url" type="text" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Search or paste a link" autocomplete="off" enterkeyhint="go" aria-label="Search or paste a web address">
+          <button type="button" class="add-clear" id="add-clear" data-ic="x" aria-label="Clear" hidden></button>
+          <button type="button" class="add-paste" id="add-paste" hidden>Paste</button>
         </div>
-        <span class="hint" id="add-hint">Search by name or topic, or paste any website, YouTube video or channel, Apple Podcasts, Substack, Reddit, GitHub, or RSS link.</span>
+        <button class="btn primary" id="add-go" value="go">Find</button>
       </div>
-      <div class="err-msg" id="add-err" role="alert"></div>
+    </div>
+    <div class="db" id="add-body">
       <div class="add-notice" id="add-notice" role="status" aria-live="polite" hidden></div>
-      <div class="add-folder-row">
-        <label for="add-folder">Folder</label>
-        <input class="input" id="add-folder" list="folders" placeholder="Optional">
+      <!-- the folder a new feed goes in; moved into whichever state is showing (renderAddFolders) -->
+      <div class="add-fold" id="add-fold" hidden>
+        <div class="add-fold-h"><span class="flabel" id="add-fold-l">Folder</span><span class="hint">Optional</span></div>
+        <div class="add-fchips" id="add-fchips" role="group" aria-labelledby="add-fold-l"></div>
+        <input class="input" id="add-folder" list="folders" autocomplete="off" autocapitalize="words" placeholder="New folder name" aria-label="New folder name" hidden>
       </div>
-      <div class="add-fchips" id="add-fchips" aria-label="Existing folders"></div>
+      <div class="add-errbox" id="add-errbox" role="alert" hidden>
+        <span data-ic="alert"></span>
+        <h3 id="add-err-t">No feed found</h3>
+        <p id="add-err"></p>
+        <ul id="add-err-try"></ul>
+        <div class="row2" id="add-err-acts"></div>
+      </div>
+      <div id="add-preview" hidden></div>
       <div id="add-pick" hidden></div>
       <div id="add-search-wrap" hidden>
         <div class="add-tabs" id="add-tabs" role="tablist" aria-label="Filter results"></div>
         <div class="hint add-status" id="add-status" aria-live="polite"></div>
-        <div class="add-scroll"><ul class="add-list" id="add-results"></ul></div>
+        <ul class="sgroup add-list" id="add-results" aria-label="Results"></ul>
       </div>
       <div id="add-browse">
-        <h3 class="add-sec" id="add-browse-h">Browse popular feeds</h3>
-        <div class="add-topics" id="add-topics" aria-label="Topics"></div>
-        <div class="add-scroll"><ul class="add-list" id="add-catlist" aria-labelledby="add-browse-h"></ul></div>
-      </div>
-      <div class="add-tip app-only">
-        <span data-ic="share"></span>
-        <span>In Safari, YouTube, Apple Podcasts, or Messages, tap <b>Share → Feed Me</b> to add feeds without copying links.</span>
-      </div>
-      <div class="add-foot">
-        <div class="row2">
-          <button type="button" class="btn" id="add-import" data-ic="upload">Import OPML / CSV…</button>
+        <div class="sect" id="add-try-h">Try</div>
+        <div class="add-chips" id="add-try" role="group" aria-labelledby="add-try-h"></div>
+        <div class="sect" id="add-browse-h">Popular feeds</div>
+        <div class="add-topics" id="add-topics" role="group" aria-label="Topics"></div>
+        <ul class="sgroup add-list" id="add-catlist" aria-labelledby="add-browse-h"></ul>
+        <div class="sect">Bring your subscriptions</div>
+        <div class="sgroup">
+          <button type="button" class="setrow srow-btn" id="add-import"><span>Import OPML or YouTube Takeout…</span><span class="ach" data-ic="upload"></span></button>
         </div>
+        <p class="scaption">OPML files come from other feed readers and podcast apps (Overcast too). For YouTube, use the subscriptions.csv in a Google Takeout.</p>
+        <p class="scaption app-only">Tip: in Safari, YouTube, Apple Podcasts or Messages, tap Share → Feed Me to add what you're looking at.</p>
       </div>
     </div>
   </form>
 </dialog>
 
-<dialog id="dlg-manage" class="wide">
-  <div class="dh"><h2>Manage feeds</h2><button class="iconbtn" data-close data-ic="x" aria-label="Close"></button></div>
-  <div class="db">
-    <div id="m-folders" hidden>
+<dialog id="dlg-manage" class="fullsheet" aria-labelledby="m-title">
+  <div class="dh">
+    <button type="button" class="iconbtn" id="m-back" data-ic="back" aria-label="Back to feeds" hidden></button>
+    <h2 id="m-title">Manage feeds</h2>
+    <button type="button" class="iconbtn" id="m-add" data-ic="plus" aria-label="Add a feed" title="Add a feed"></button>
+    <button type="button" class="iconbtn" data-close data-ic="x" aria-label="Close"></button>
+  </div>
+  <div class="db" id="m-body">
+    <div id="m-list">
+      <div class="m-search"><div class="add-input-wrap"><span data-ic="search"></span><input class="input" id="m-q" type="search" placeholder="Search feeds" aria-label="Search feeds" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search"></div></div>
       <p class="tip" id="m-tip" hidden><span id="m-tip-text"></span><button class="iconbtn" id="m-tip-x" data-ic="x" aria-label="Dismiss tip"></button></p>
-      <h3 class="mh" id="m-fh">Folders</h3>
-      <ul class="flist" id="m-flist" aria-labelledby="m-fh"></ul>
-      <h3 class="mh">Feeds</h3>
+      <div id="m-sugs"></div>
+      <div id="m-groups"></div>
+      <div class="sect">Import &amp; export</div>
+      <div class="sgroup">
+        <button type="button" class="setrow srow-btn" id="m-import"><span>Import OPML or YouTube Takeout…</span><span class="ach" data-ic="upload"></span></button>
+        <button type="button" class="setrow srow-btn" id="m-export"><span>Export OPML</span><span class="ach" data-ic="download"></span></button>
+      </div>
+      <p class="scaption">An OPML file moves your feeds, in their folders, to or from another feed reader.</p>
     </div>
-    <p class="hint" style="margin-top:0">Edit names and folders inline — changes save automatically. Typing a new folder name creates it.</p>
-    <table class="mtable"><tbody id="manage-rows"></tbody></table>
-    <div id="m-pairs" hidden></div>
-    <div class="row2" style="margin-top:16px">
-      <button class="btn" id="m-import" data-ic="upload">Import…</button>
-      <button class="btn" id="m-export" data-ic="download">Export OPML</button>
-    </div>
+    <div id="m-detail" hidden></div>
   </div>
 </dialog>
 
@@ -943,6 +1043,7 @@ dialog.fmenu.at{position:fixed;margin:0;right:auto;bottom:auto}
   <div class="db">
     <button class="mitem" id="fm-rename" data-ic="edit">Rename folder…</button>
     <button class="mitem" id="fm-read" data-ic="checks">Mark folder as read</button>
+    <button class="mitem" id="fm-ungroup" data-ic="folder">Remove folder, keep its feeds</button>
     <button class="mitem" id="fm-refresh" data-ic="refresh" hidden>Refresh feed</button>
     <button class="mitem" id="fm-move" data-ic="folder" hidden>Move to folder…</button>
     <button class="mitem" id="fm-pair" data-ic="link" hidden>Pair with podcast / YouTube…</button>
@@ -1320,6 +1421,9 @@ const ICONS = {
   pulse: '<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>',
   trash: '<path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>',
   gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>',
+  copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
+  paste: '<rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/>',
+  alert: '<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/>',
   more: '<circle cx="5" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.6" fill="currentColor" stroke="none"/>',
 };
 const ic = (n, c = '') => `<svg class="ic ${c}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n] || ''}</svg>`;
@@ -1427,8 +1531,19 @@ function announce(msg) {
   const r = $('#announce'); if (!r) return;
   r.textContent = ''; clearTimeout(announceTimer); announceTimer = setTimeout(() => { r.textContent = msg; }, 60);
 }
+// The toast goes in the sheet on top, if one's open: outside it, the toast would be under the top layer, and the page
+// behind a modal sheet is inert, so its Undo couldn't be tapped (Unsubscribe or Move in Manage feeds, for one). When
+// that sheet closes it moves on to the next one, or back to the page.
+function toastHome(t = $('#toast'), gone = null) {
+  const open = $$('dialog[open]').filter(d => d !== gone);
+  const home = document.activeElement?.closest('dialog[open]');
+  const to = home && home !== gone ? home : open.pop() || document.body;
+  if (t.parentElement !== to) to.append(t);
+}
+document.addEventListener('close', e => { const t = $('#toast'); if (t && e.target.contains?.(t)) toastHome(t, e.target); }, true);
 function toast(msg, action, fn) {
   const t = $('#toast');
+  toastHome(t);
   t.innerHTML = `<span>${esc(msg)}</span>` + (action ? `<button>${esc(action)}</button>` : '');
   announce(action ? `${msg}. ${action} is at the bottom of the screen.` : msg);
   if (action) t.querySelector('button').onclick = () => { t.classList.remove('show'); fn(); };
@@ -4386,7 +4501,9 @@ function alreadySubscribed(url) {
   return S.feeds.some(f => f.url === url || pairNormFeedUrl(f.url) === norm || (cid && ytChan(f) === cid));
 }
 
-async function discoverAndAdd(input, folder, { pickMultiple = false } = {}) {
+// Finds the feed behind what was typed (a feed, a page that names its feed, or an address resolveSpecial knows)
+// without subscribing, so Add can show it first: { url, parsed, via }, or { multiple } when a site offers several.
+async function discoverFeed(input, { pickMultiple = false } = {}) {
   let url = input.trim();
   const masto = url.match(/^@([\w.-]+)@([\w.-]+\.[a-z]{2,})$/i);
   if (masto) url = `https://${masto[2]}/@${masto[1]}.rss`;
@@ -4423,10 +4540,18 @@ async function discoverAndAdd(input, folder, { pickMultiple = false } = {}) {
   if (alreadySubscribed(url)) throw new Error("You're already subscribed to that feed");
   // in the app an http address that worked was fetched over https (fetchVia): keep the address that works
   if (via === 'app' && toHttps(url) !== url) { url = toHttps(url); if (alreadySubscribed(url)) throw new Error("You're already subscribed to that feed"); }
+  return { url, parsed, via };
+}
+function subscribeFound({ url, parsed, via }, folder) {
+  if (alreadySubscribed(url)) throw new Error("You're already subscribed to that feed"); // (added meanwhile)
   const feed = { id: hash(url), url, title: parsed.title || host(url), siteUrl: parsed.link || new URL(url).origin, folder: (folder || '').trim(), via: via === 'app' ? undefined : via, lastFetched: Date.now(), error: '' };
   S.feeds.push(feed); saveFeeds();
   const n = mergeItems(feed, parsed.items); flush();
   return { feed, n };
+}
+async function discoverAndAdd(input, folder, opts) {
+  const r = await discoverFeed(input, opts);
+  return r.multiple ? r : subscribeFound(r, folder);
 }
 
 function removeFeed(id) {
@@ -4567,6 +4692,7 @@ function handleOpmlText(text) {
   try {
     const n = /^\uFEFF?\s*"?channel\s*id"?\s*,/i.test(text) ? importYouTubeCSV(text) : importOPML(text);
     render();
+    if ($('#dlg-manage').open) renderManage();
     const oc = importOPML.last?.overcast; importOPML.last = null;
     toast(n ? `Imported ${n} ${oc ? 'podcast' : 'feed'}${n === 1 ? '' : 's'}${oc ? ' from Overcast' : ''}` : `No new ${oc ? 'podcasts' : 'feeds'} in that file`);
     if (n) refreshAll(S.feeds.filter(f => !f.lastFetched), { quiet: true });
@@ -5562,7 +5688,7 @@ function closeDrawer() {
 }
 
 /* ---------- rich Add Feed discovery & search ---------- */
-const ADD = { gen: 0, query: '', tab: 'all', topic: 'All', results: [], items: new Map(), pending: new Set(), loading: false };
+const ADD = { gen: 0, query: '', tab: 'all', topic: 'All', results: [], items: new Map(), pending: new Set(), loading: false, state: '', pv: null, newFolder: false };
 let addCatalogCache = null;
 function addCatalog() {
   if (addCatalogCache) return addCatalogCache;
@@ -5579,10 +5705,112 @@ function addCatalog() {
   return addCatalogCache;
 }
 function addSyncActionBtn() {
-  if (!$('#add-pick').hidden) { pickCount(); return; }
+  if (!$('#add-pick').hidden) pickCount();
   const q = $('#add-url').value.trim();
   $('#add-clear').hidden = !q;
-  $('#add-go').textContent = q && !looksLikeUrl(q) ? 'Search' : 'Subscribe';
+  // Paste shows while the field is empty (iOS asks with its own Paste bubble, so nothing is read unasked)
+  $('#add-paste').hidden = !!q || !navigator.clipboard?.readText;
+  $('#add-go').textContent = q && !looksLikeUrl(q) ? 'Search' : 'Find';
+}
+// One state of the Add sheet at a time: 'browse' (suggestions and popular feeds), 'search' (results for a name),
+// 'preview' (one feed, before subscribing), 'pick' (a site with several feeds) or 'error'
+// (the folder row lives in whichever state shows; it's parked outside them before one is redrawn, or it'd go too)
+const parkFold = () => { const b = $('#add-fold'); if (b && b.parentElement !== $('#add-body')) $('#add-body').prepend(b); };
+function addShow(state) {
+  ADD.state = state;
+  parkFold();
+  $('#add-browse').hidden = state !== 'browse';
+  $('#add-search-wrap').hidden = state !== 'search';
+  $('#add-preview').hidden = state !== 'preview';
+  $('#add-pick').hidden = state !== 'pick';
+  $('#add-errbox').hidden = state !== 'error';
+  if (state !== 'pick') $('#add-pick').innerHTML = '';
+  renderAddFolders();
+}
+const parsedKind = (p, url) => /youtube\.com\/feeds\//.test(url || '') || p?.items?.some(i => i.video) ? 'youtube' : p?.items?.some(i => i.audio) ? 'podcast' : 'site';
+const kindName = k => k === 'podcast' ? 'Podcast' : k === 'youtube' ? 'Video' : 'Article';
+const kindPill = k => `<span class="add-pill${k === 'podcast' ? ' pod' : k === 'youtube' ? ' yt' : ''}">${kindName(k)}</span>`;
+function addArtHtml(art, kind) {
+  const safeArt = toHttps(safeUrl(art || '')), yt = kind === 'youtube' ? ' yt' : '';
+  return safeArt ? `<img class="add-art${yt}" src="${esc(safeArt)}" data-k="${kind}" alt="" loading="lazy" referrerpolicy="no-referrer">`
+    : `<span class="add-art-l${yt}" aria-hidden="true">${ic(kind === 'podcast' ? 'headphones' : kind === 'youtube' ? 'tv' : 'doc')}</span>`;
+}
+const skelRows = n => Array.from({ length: n }, () => `<li class="skel-row" aria-hidden="true"><span class="skel"></span><span class="at"><span class="skel" style="width:62%;height:13px"></span><span class="skel" style="width:40%;height:10px"></span></span></li>`).join('');
+// a feed's own page before subscribing: what it is, its newest items, a folder, Subscribe
+function showAddPreview(found, { from = '', item = null } = {}) {
+  ADD.pv = { found, from, item };
+  const p = found.parsed, kind = item?.kind || parsedKind(p, found.url);
+  const latest = [...(p.items || [])].sort((a, b) => (b.date || 0) - (a.date || 0)).slice(0, 3);
+  const n = p.items?.length || 0, unit = kind === 'podcast' ? 'episode' : kind === 'youtube' ? 'video' : 'article';
+  const desc = p.desc ? new DOMParser().parseFromString(p.desc, 'text/html').body.textContent.trim() : '';
+  const title = p.title || item?.title || host(found.url), has = alreadySubscribed(found.url);
+  parkFold();
+  $('#add-preview').innerHTML = (from ? `<button type="button" class="add-back" data-aback>${ic('back')}${from === 'search' ? 'Results' : 'Suggestions'}</button>` : '')
+    + `<section class="pv" aria-labelledby="pv-title"><div class="pv-head">${addArtHtml(p.art || item?.art, kind)}<div class="at"><h3 id="pv-title">${esc(title)}</h3>`
+    + `<small>${esc(host(p.link || found.url))}${p.author ? ' · ' + esc(p.author) : ''}</small>`
+    + `<span class="add-meta">${kindPill(kind)}<span>${n} ${unit}${n === 1 ? '' : 's'}${latest[0]?.date ? ' · newest ' + agoSpoken(latest[0].date) : ''}</span></span></div></div>`
+    + (desc ? `<p class="pv-desc">${esc(desc)}</p>` : '')
+    + (latest.length ? `<div class="pv-lh" id="pv-lh">Latest</div><ul class="pv-latest" aria-labelledby="pv-lh">${latest.map(i => `<li><span>${esc(i.title || 'Untitled')}</span>${i.date ? `<small>${ago(i.date)}</small>` : ''}</li>`).join('')}</ul>` : '')
+    + `<div data-fold></div>`
+    + (has ? `<button type="button" class="btn big" disabled>${ic('check')}Already in your feeds</button>`
+      : `<button type="button" class="btn primary big" id="add-sub">Subscribe</button>`)
+    + `</section>`;
+  if (!$('#add-folder').value && item?.defaultFolder && folderNames().includes(item.defaultFolder)) $('#add-folder').value = item.defaultFolder;
+  addShow('preview');
+  $('#add-body').scrollTop = 0;
+  announce(`${title}. ${kindName(kind)}, ${n} ${unit}${n === 1 ? '' : 's'}`);
+}
+function addPreviewSkeleton(what) {
+  parkFold();
+  $('#add-preview').innerHTML = `<section class="pv" aria-busy="true"><div class="pv-head"><span class="skel" style="width:calc(68px*var(--sc));height:calc(68px*var(--sc));border-radius:14px;flex:none"></span><div class="at"><span class="skel" style="width:70%;height:18px"></span><span class="skel" style="width:45%;height:12px;margin-top:6px"></span></div></div>`
+    + `<ul class="pv-latest">${'<li><span class="skel" style="height:13px"></span></li>'.repeat(3)}</ul></section>`
+    + `<p class="hint add-status" role="status">Looking for a feed at ${esc(what)}…</p>`;
+  addShow('preview');
+}
+// what went wrong, in words, and what to try next
+function showAddError(err, raw) {
+  const m = err?.message || 'Something went wrong', u = /^https?:\/\//i.test(raw) ? raw : 'https://' + raw;
+  const h = host(u);
+  const isLocal = !h || /^(\d+\.){3}\d+$|^\[[\da-f:]+\]$|^localhost$/i.test(h);
+  const name = isLocal ? '' : (h.includes('.') ? h.split('.').slice(-2, -1)[0] : h);
+  let title = "Couldn't add that", msg = m, tries = [];
+  const acts = [];
+  if (/already subscribed/i.test(m)) {
+    const f = S.feeds.find(f => pairNormFeedUrl(f.url) === pairNormFeedUrl(u)) || S.feeds.find(f => h && host(f.siteUrl || f.url) === h);
+    title = 'Already in your feeds'; msg = f ? `You follow ${f.title}.` : 'You already follow this feed.';
+    if (f) acts.push(`<button type="button" class="btn primary" data-aopen="${esc(f.id)}">Show it</button>`);
+  } else if (/couldn't find a feed|not a valid feed/i.test(m)) {
+    title = 'No feed at that address'; msg = `${h || raw} doesn't seem to publish a feed Feed Me can read.`;
+    tries = ["Try the site's home page: Feed Me looks for its feed there", 'Or search for it by name'];
+  } else if (/network|timed out|offline/i.test(m)) {
+    title = "Couldn't reach that site"; msg = navigator.onLine === false ? "You're offline." : `${h || raw} didn't answer.`;
+    tries = ['Check your connection', 'Check the address for typos'];
+    acts.push(`<button type="button" class="btn" data-aretry>Try again</button>`);
+  } else if (/^HTTP (\d+)/.test(m)) {
+    const code = +m.slice(5, 8);
+    title = code === 404 || code === 410 ? "That page doesn't exist" : "The site didn't answer"; msg = `${h} said ${m}.`;
+    tries = ['Check the address for typos', "Try the site's home page instead"];
+  }
+  if (name && !/already/i.test(title)) acts.push(`<button type="button" class="btn${acts.length ? '' : ' primary'}" data-asearch="${esc(name)}">${ic('search')}Search “${esc(name)}”</button>`);
+  $('#add-err-t').textContent = title;
+  $('#add-err').textContent = msg;
+  $('#add-err-try').innerHTML = tries.map(t => `<li>${esc(t)}</li>`).join('');
+  $('#add-err-try').hidden = !tries.length;
+  $('#add-err-acts').innerHTML = acts.join('');
+  addShow('error');
+  haptic('error');
+}
+async function subscribeFromPreview() {
+  const pv = ADD.pv, btn = $('#add-sub'); if (!pv || !btn) return;
+  btn.disabled = true; btn.textContent = 'Subscribing…';
+  try {
+    const { feed, n } = subscribeFound(pv.found, $('#add-folder').value);
+    render();
+    $('#dlg-add').close();
+    setView({ type: 'feed', id: feed.id });
+    haptic('success');
+    toast(`Subscribed to ${feed.title} · ${n} item${n === 1 ? '' : 's'}`, 'Add another', () => openAdd('', { folder: feed.folder || '' }));
+  } catch (err) { btn.disabled = false; btn.textContent = 'Subscribe'; showAddError(err, pv.found.url); }
 }
 function setAddNotice(msg, pairFeedId = '') {
   const el = $('#add-notice'); if (!el) return;
@@ -5591,36 +5819,42 @@ function setAddNotice(msg, pairFeedId = '') {
   el.hidden = false;
   announce(msg);
 }
+// The folder row goes where the choice matters: in the preview, the picker and above results (and in suggestions
+// only when one is already chosen, e.g. Add from a folder's view). New… opens a field for a folder that isn't there.
 function renderAddFolders() {
-  const wrap = $('#add-fchips'); if (!wrap) return;
-  const cur = $('#add-folder').value.trim();
-  const names = [...new Set(S.feeds.map(f => (f.folder || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
-  if (!names.length) { wrap.innerHTML = ''; return; }
-  wrap.innerHTML = (cur ? `<button type="button" class="add-chip" data-afolder="">None</button>` : '')
-    + names.map(n => `<button type="button" class="add-chip${n === cur ? ' on' : ''}" data-afolder="${esc(n)}" aria-pressed="${n === cur}">${esc(n)}</button>`).join('');
+  const wrap = $('#add-fchips'), box = $('#add-fold'), inp = $('#add-folder'); if (!wrap) return;
+  const cur = cleanName(inp.value), names = [...new Set(S.feeds.map(f => (f.folder || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  const isNew = !!cur && !names.includes(cur) || ADD.newFolder;
+  wrap.innerHTML = `<button type="button" class="add-chip${!cur && !isNew ? ' on' : ''}" data-afolder="" aria-pressed="${!cur && !isNew}">None</button>`
+    + names.map(n => `<button type="button" class="add-chip${n === cur ? ' on' : ''}" data-afolder="${esc(n)}" aria-pressed="${n === cur}">${esc(n)}</button>`).join('')
+    + `<button type="button" class="add-chip${isNew ? ' on' : ''}" data-afolder-new aria-pressed="${isNew}">${ic('plus')}New…</button>`;
+  inp.hidden = !isNew;
+  const st = ADD.state, spot = st === 'preview' ? $('#add-preview [data-fold]') : st === 'pick' ? $('#add-pick [data-fold]')
+    : st === 'search' ? $('#add-search-wrap') : st === 'browse' && cur ? $('#add-browse') : null;
+  box.hidden = !spot;
+  if (!spot) return;
+  if (st === 'search' || st === 'browse') { if (spot.firstElementChild !== box) spot.prepend(box); }
+  else if (box.parentElement !== spot) spot.append(box);
 }
+// a row in Results or Popular: the row opens its preview; the round + subscribes straight away
 function addCardHtml(item, key) {
   const norm = pairNormFeedUrl(item.feedUrl);
   const followed = alreadySubscribed(item.feedUrl);
   const pending = !followed && norm && ADD.pending.has(norm);
   const kind = item.kind || 'site';
-  const kindLabel = kind === 'podcast' ? 'Podcast' : kind === 'youtube' ? 'YouTube' : 'Articles';
-  const pillCls = kind === 'podcast' ? ' pod' : kind === 'youtube' ? ' yt' : '';
-  const safeArt = toHttps(safeUrl(item.art || ''));
-  const fallbackIcon = kind === 'podcast' ? ic('headphones') : kind === 'youtube' ? ic('tv') : ic('doc');
-  const art = safeArt
-    ? `<img class="add-art${kind === 'youtube' ? ' yt' : ''}" src="${esc(safeArt)}" data-k="${kind}" alt="" loading="lazy" referrerpolicy="no-referrer">`
-    : `<span class="add-art-l${kind === 'youtube' ? ' yt' : ''}" aria-hidden="true">${fallbackIcon}</span>`;
   const sub = item.subtitle || host(item.siteUrl || item.feedUrl);
   const extra = item.extra ? `<span>${esc(item.extra)}</span>` : '';
   const btn = followed
-    ? `<button type="button" class="btn done" data-afollow="${esc(key)}" disabled>${ic('check')}Following</button>`
+    ? `<button type="button" class="add-plus done" disabled aria-label="${esc('Following ' + item.title)}">${ic('check')}</button>`
     : pending
-      ? `<button type="button" class="btn primary" data-afollow="${esc(key)}" disabled>Adding…</button>`
-      : `<button type="button" class="btn primary" data-afollow="${esc(key)}" aria-label="${esc('Follow ' + item.title)}">Follow</button>`;
-  return `<li class="add-card">${art}<span class="at"><b>${esc(item.title)}</b><small>${esc(sub)}</small><span class="add-meta"><span class="add-pill${pillCls}">${kindLabel}</span>${extra}</span></span>${btn}</li>`;
+      ? `<button type="button" class="add-plus busy" disabled aria-label="Subscribing">${ic('refresh')}</button>`
+      : `<button type="button" class="add-plus" data-afollow="${esc(key)}" aria-label="${esc('Subscribe to ' + item.title)}">${ic('plus')}</button>`;
+  return `<li class="add-card"><button type="button" class="add-open" data-aprev="${esc(key)}" aria-label="${esc(`${item.title}, ${kindName(kind)}. Preview`)}">${addArtHtml(item.art, kind)}<span class="at"><b>${esc(item.title)}</b><small>${esc(sub)}</small><span class="add-meta">${kindPill(kind)}${extra}</span></span></button>${btn}</li>`;
 }
+// The kinds of thing the field takes, as examples to tap
+const ADD_TRY = [['theverge.com', 'A website'], ['Hard Fork', 'A podcast by name'], ['@veritasium', 'A YouTube channel'], ['reddit.com/r/books', 'A subreddit']];
 function renderAddBrowse() {
+  $('#add-try').innerHTML = ADD_TRY.map(([q, what]) => `<button type="button" class="add-chip" data-atry="${esc(q)}" aria-label="${esc(`${what}: ${q}`)}">${esc(q)}</button>`).join('');
   const cat = addCatalog();
   const topics = ['All', ...new Set(cat.map(x => x.topic))];
   if (!topics.includes(ADD.topic)) ADD.topic = 'All';
@@ -5662,6 +5896,8 @@ function renderAddResults() {
     ['youtube', 'YouTube'],
     ['site', 'Sites'],
   ];
+  // the filters appear once there's something to filter
+  $('#add-tabs').hidden = !all.length;
   $('#add-tabs').innerHTML = tabs.map(([id, label]) => {
     const n = countsByKind[id];
     const on = ADD.tab === id;
@@ -5669,19 +5905,20 @@ function renderAddResults() {
   }).join('');
   const shown = ADD.tab === 'all' ? all : all.filter(x => x.kind === ADD.tab);
   if (ADD.loading) {
-    $('#add-status').textContent = all.length ? `Showing ${all.length} match${all.length === 1 ? '' : 'es'} — still searching…` : 'Searching podcasts, YouTube, and sites…';
+    $('#add-status').textContent = all.length ? `${all.length} so far — still searching…` : 'Searching podcasts, YouTube and sites…';
   } else if (!shown.length) {
     $('#add-status').textContent = all.length
-      ? `No ${ADD.tab === 'podcast' ? 'podcasts' : ADD.tab === 'youtube' ? 'YouTube channels' : 'sites'} matched — try All or paste a web address.`
-      : 'No matches found. Try a different name, or paste the website, YouTube, or Apple Podcasts link directly.';
+      ? `No ${ADD.tab === 'podcast' ? 'podcasts' : ADD.tab === 'youtube' ? 'YouTube channels' : 'sites'} matched. Try All, or paste a web address.`
+      : `Nothing found for “${ADD.query}”. Try another name, or paste the site's, YouTube or Apple Podcasts address.`;
   } else {
-    $('#add-status').textContent = `${shown.length} match${shown.length === 1 ? '' : 'es'} for “${ADD.query}”`;
+    $('#add-status').textContent = `${shown.length} result${shown.length === 1 ? '' : 's'} for “${ADD.query}”`;
   }
   $('#add-results').innerHTML = shown.map((item, i) => {
     const key = 'res:' + i + ':' + item.feedUrl;
     ADD.items.set(key, item);
     return addCardHtml(item, key);
-  }).join('');
+  }).join('') + (ADD.loading ? skelRows(shown.length ? 1 : 4) : '');
+  $('#add-results').hidden = !shown.length && !ADD.loading;
 }
 async function addSearchWikidata(query) {
   const u = `https://www.wikidata.org/w/api.php?action=wbsearchentities&language=en&format=json&origin=*&limit=6&search=${encodeURIComponent(query)}`;
@@ -5713,9 +5950,7 @@ async function runAddSearch(rawQuery) {
   const q = rawQuery.trim();
   if (!q) {
     ADD.gen++; ADD.query = ''; ADD.results = []; ADD.loading = false; ADD.items.clear();
-    $('#add-search-wrap').hidden = true;
-    $('#add-browse').hidden = false;
-    renderAddBrowse();
+    renderAddBrowse(); addShow('browse');
     return;
   }
   const gen = ++ADD.gen;
@@ -5724,10 +5959,7 @@ async function runAddSearch(rawQuery) {
   ADD.loading = true;
   ADD.results = [];
   ADD.items.clear();
-  $('#add-err').textContent = '';
-  clearPick();
-  $('#add-browse').hidden = true;
-  $('#add-search-wrap').hidden = false;
+  addShow('search');
 
   const seen = new Map(); // normalized feed URL -> index in ADD.results
   const addItem = item => {
@@ -5843,8 +6075,8 @@ async function runAddSearch(rawQuery) {
   renderAddResults();
 }
 function addRefreshCardButtons() {
-  if (!$('#add-search-wrap').hidden) renderAddResults();
-  if (!$('#add-browse').hidden) renderAddBrowse();
+  if (ADD.state === 'search') renderAddResults();
+  if (ADD.state === 'browse') renderAddBrowse();
 }
 async function followAddCard(key) {
   const item = ADD.items.get(key);
@@ -5852,7 +6084,6 @@ async function followAddCard(key) {
   const norm = pairNormFeedUrl(item.feedUrl);
   if (!norm || ADD.pending.has(norm) || alreadySubscribed(item.feedUrl)) return;
   ADD.pending.add(norm);
-  $('#add-err').textContent = '';
   addRefreshCardButtons();
   try {
     const folder = $('#add-folder').value.trim() || item.defaultFolder || '';
@@ -5866,24 +6097,21 @@ async function followAddCard(key) {
   } catch (err) {
     ADD.pending.delete(norm);
     addRefreshCardButtons();
-    if (!/already subscribed/i.test(err.message || '')) {
-      $('#add-err').textContent = err.message;
-    }
+    if (!/already subscribed/i.test(err.message || '')) toast(`Couldn't add ${item.title}: ${err.message}`);
   }
 }
 
 function openAdd(prefill = '', { folder = '', search = false } = {}) {
   closeDrawer();
   ADD.gen++;
-  ADD.query = ''; ADD.results = []; ADD.loading = false; ADD.tab = 'all'; ADD.items.clear();
-  $('#add-err').textContent = ''; setAddNotice(''); clearPick();
+  ADD.query = ''; ADD.results = []; ADD.loading = false; ADD.tab = 'all'; ADD.items.clear(); ADD.pv = null; ADD.newFolder = false;
+  setAddNotice('');
   $('#add-url').value = prefill;
   $('#add-folder').value = folder || (S.view.type === 'folder' ? S.view.name : '');
-  $('#add-search-wrap').hidden = true;
-  $('#add-browse').hidden = false;
-  renderAddFolders();
   renderAddBrowse();
+  addShow('browse');
   addSyncActionBtn();
+  $('#add-body').scrollTop = 0;
   $('#dlg-add').showModal();
   if (search && prefill.trim()) {
     runAddSearch(prefill.trim());
@@ -5897,13 +6125,6 @@ const ytChan = f => /^https:\/\/www\.youtube\.com\/feeds\/videos\.xml\?channel_i
 const ytFeedUrl = id => 'https://www.youtube.com/feeds/videos.xml?channel_id=' + id;
 const ytBar = () => ''; // kept for Tour.swift appcheck
 
-function clearPick() {
-  const p = $('#add-pick');
-  p.hidden = true;
-  p.innerHTML = '';
-  if ($('#add-search-wrap')?.hidden) $('#add-browse').hidden = false;
-  addSyncActionBtn();
-}
 function pickUrlHint(url) {
   try {
     const u = new URL(url);
@@ -5911,63 +6132,137 @@ function pickUrlHint(url) {
     return u.pathname && u.pathname !== '/' ? h + u.pathname : h;
   } catch { return host(url); }
 }
-function showPick(pubs, { defaultFolder = '' } = {}) {
+function showPick(pubs, { defaultFolder = '', title = '' } = {}) {
   const subbed = new Set(S.feeds.map(f => f.url));
-  $('#add-pick').innerHTML = `<div class="flabel">Pick what to follow</div><div class="pick">` + pubs.map(p => {
+  parkFold();
+  $('#add-pick').innerHTML = `<div class="sect" id="pick-h">${esc(title || `This site has ${pubs.length} feeds`)}</div><div class="sgroup"><div class="pick" role="group" aria-labelledby="pick-h">` + pubs.map(p => {
     const has = subbed.has(p.url) || alreadySubscribed(p.url);
     const hint = pickUrlHint(p.url);
     return `<label${has ? ' class="on"' : ''}><input type="checkbox" value="${esc(p.url)}" data-name="${esc(p.name)}"${has ? ' checked disabled' : p.own ? '' : ' checked'}><span><b>${esc(p.name)}</b><small>${has ? 'Already subscribed' : p.own ? 'Your publication · ' + esc(hint) : esc(hint)}</small></span></label>`;
-  }).join('') + '</div>';
-  $('#add-pick').hidden = false;
-  $('#add-browse').hidden = true;
-  $('#add-search-wrap').hidden = true;
-  if (defaultFolder && !$('#add-folder').value) { $('#add-folder').value = defaultFolder; renderAddFolders(); }
+  }).join('') + '</div></div><p class="scaption">Tick the ones to follow.</p><div data-fold></div><button class="btn primary big" id="add-pick-go" value="go">Subscribe</button>';
+  if (defaultFolder && !$('#add-folder').value) $('#add-folder').value = defaultFolder;
+  addShow('pick');
   pickCount();
 }
 function pickCount() {
-  const n = $$('#add-pick input:checked:not(:disabled)').length;
-  $('#add-go').textContent = n ? `Subscribe to ${n}` : 'Subscribe';
+  const n = $$('#add-pick input:checked:not(:disabled)').length, b = $('#add-pick-go');
+  if (b) { b.textContent = n ? `Subscribe to ${n}` : 'Subscribe'; b.disabled = !n; }
 }
 
-function renderManage() {
-  const rows = S.feeds.map(f => `<tr data-id="${esc(f.id)}">
-    <td style="width:24px">${favicon(f)}</td>
-    <td><input class="input" data-k="title" value="${esc(f.title)}" aria-label="Name"><div class="url ${f.error ? 'bad' : ''}">${esc(f.url)}${f.error ? ' — ' + esc(f.error) : f.lastFetched ? ' — updated ' + ago(f.lastFetched) + (f.via && f.via !== 'direct' && f.via !== 'app' ? ' via ' + esc(host(f.via)) : '') : ''}</div></td>
-    <td style="width:170px"><input class="input" data-k="folder" list="folders" value="${esc(f.folder || '')}" placeholder="No folder" aria-label="Folder for ${esc(f.title)}"></td>
-    <td style="width:80px;white-space:nowrap"><button class="iconbtn" data-act="mrefresh" title="Refresh this feed" aria-label="Refresh ${esc(f.title)}">${ic('refresh')}</button><button class="iconbtn" data-act="mdel" title="Unsubscribe" aria-label="Unsubscribe from ${esc(f.title)}">${ic('trash')}</button></td>
-  </tr>`).join('');
-  $('#manage-rows').innerHTML = rows || '<tr><td class="hint">No subscriptions yet.</td></tr>';
-  const yts = S.feeds.filter(isYtFeed), pods = S.feeds.filter(isPodFeed);
-  const seen = new Set(), activePairs = [];
-  for (const f of S.feeds) {
-    if (!f.pair || seen.has(f.id)) continue;
-    const o = S.feedMap.get(f.pair);
-    if (!o || o.pair !== f.id) continue;
-    seen.add(f.id); seen.add(o.id);
-    activePairs.push(isYtFeed(f) ? [f, o] : [o, f]);
+// Manage feeds: the list (M.q filters it) or, pushed in the same sheet, one feed's page (M.id). Facts about each feed
+// come from one pass over the articles, so the list stays quick with hundreds of feeds.
+function feedFacts() {
+  const m = new Map();
+  for (const a of S.articles.values()) {
+    let x = m.get(a.feedId); if (!x) m.set(a.feedId, x = { n: 0, unread: 0, video: false, audio: false, art: '' });
+    x.n++; if (!a.read) x.unread++;
+    if (a.video || a.mediaVideo) x.video = true; else if (a.audio) { x.audio = true; x.art ||= a.image || ''; }
   }
-  const sug = suggestedPairs();
-  const unpairedYts = yts.filter(f => !f.pair), unpairedPods = pods.filter(f => !f.pair);
-  const canPairMore = unpairedYts.length > 0 || unpairedPods.length > 0;
-  const mp = $('#m-pairs');
-  mp.hidden = !activePairs.length && !sug.length && !canPairMore;
-  if (!mp.hidden) {
-    let ph = `<h3 class="mh">Paired shows</h3><p class="hint" style="margin:0 0 8px">Pair a YouTube channel with its podcast RSS feed for Pocket Handoff when you lock your phone.</p>`;
-    if (activePairs.length) {
-      ph += `<ul class="flist">` + activePairs.map(([yt, pod]) =>
-        `<li>${ic('link')}<span class="fn">${esc(yt.title)} ↔ ${esc(pod.title)}</span><div class="row2"><button type="button" class="btn" data-mpair="${esc(yt.id)}">Change…</button><button type="button" class="btn" data-munpair="${esc(yt.id)}">Unpair</button></div></li>`
-      ).join('') + `</ul>`;
-    }
-    ph += sug.slice(0, 3).map(x => `<div class="pair-banner"><span><b>${esc(x.yt.title)}</b> and <b>${esc(x.pod.title)}</b> look like the same show. Pair for Pocket Handoff?</span><div class="row2"><button type="button" class="btn primary" data-psug="${esc(x.yt.id)}" data-ppod="${esc(x.pod.id)}">Pair</button><button type="button" class="btn" data-pdismiss="${esc(x.key)}">Not now</button></div></div>`).join('');
-    if (canPairMore) {
-      const picks = [...unpairedYts, ...unpairedPods];
-      ph += `<div class="row2" style="margin-top:10px">` + picks.slice(0, 5).map(f =>
-        `<button type="button" class="btn" data-mpair="${esc(f.id)}">${ic('link')}Pair ${esc(f.title)}…</button>`
-      ).join('') + (picks.length > 5 ? `<span class="hint">or pair from any video or episode</span>` : '') + `</div>`;
-    }
-    mp.innerHTML = ph;
-  } else mp.innerHTML = '';
-  renderFolders();
+  return m;
+}
+const factKind = (f, x) => /^https:\/\/www\.youtube\.com\/feeds\//.test(f.url || '') || x?.video ? 'youtube' : x?.audio ? 'podcast' : 'site';
+function feedIcon(f, kind, x) {
+  const art = kind === 'podcast' && x?.art ? toHttps(safeUrl(x.art)) : '';
+  return `<span class="mf-ic${kind === 'youtube' ? ' yt' : ''}" aria-hidden="true">${art ? `<img class="add-art" data-k="podcast" src="${esc(art)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : favicon(f)}</span>`;
+}
+function manageRow(f, x) {
+  const kind = factKind(f, x), pair = pairedFeed(f), n = x?.unread || 0;
+  const state = f.error ? `<span class="bad">${ic('alert')}Couldn't update</span>` : f.lastFetched ? `<span>Updated ${ago(f.lastFetched)}</span>` : '<span>Not checked yet</span>';
+  const label = `${f.title}, ${kindName(kind)}, ${n ? n + ' unread' : 'nothing unread'}${pair ? ', paired with ' + pair.title : ''}${f.error ? ", couldn't update" : ''}`;
+  return `<button type="button" class="mf-row" data-mfeed="${esc(f.id)}" aria-label="${esc(label)}">${feedIcon(f, kind, x)}<span class="mf-t"><b>${esc(f.title)}</b><small>${kindPill(kind)}${pair ? ic('link') : ''}${state}</small></span><span class="mf-n">${n > 999 ? '999+' : n || ''}</span>${ic('chev')}</button>`;
+}
+const M = { id: '', q: '', top: 0 };
+function renderManage() {
+  const facts = feedFacts(), q = M.q.trim().toLowerCase();
+  const match = f => !q || `${f.title} ${f.url} ${f.siteUrl || ''} ${f.folder || ''}`.toLowerCase().includes(q);
+  const groups = [...groupFeeds()], folders = groups.some(([k]) => k);
+  let html = '', shownN = 0;
+  for (const [name, fs] of groups) {
+    const shown = fs.filter(match); if (!shown.length) continue;
+    shownN += shown.length;
+    const hid = 'mg-' + hash(name || '-');
+    // a folder's header holds its own menu (rename, merge, remove); feeds outside folders get a plain heading
+    html += `<div class="m-gh"><h3 class="sect" id="${hid}">${esc(name || (folders ? 'Not in a folder' : 'Feeds'))}<small>${nFeeds(fs.length)}</small></h3>`
+      + (name ? `<button type="button" class="m-gmore" data-mfolder="${esc(name)}" aria-label="${esc('Folder options for ' + name)}">${ic('more')}</button>` : '') + `</div>`
+      + `<div class="sgroup m-group" role="group" aria-labelledby="${hid}">${shown.map(f => manageRow(f, facts.get(f.id))).join('')}</div>`;
+  }
+  if (!S.feeds.length) html = `<div class="m-empty">No feeds yet.<br><button type="button" class="btn primary" data-madd>${ic('plus')}Add a feed</button></div>`;
+  else if (!shownN) html = `<div class="m-empty">No feeds match “${esc(M.q.trim())}”.</div>`;
+  $('#m-groups').innerHTML = html;
+  $('#m-sugs').innerHTML = q ? '' : suggestedPairs().slice(0, 3).map(x => `<div class="pair-banner"><span><b>${esc(x.yt.title)}</b> and <b>${esc(x.pod.title)}</b> look like the same show. Pair them, so a video can carry on as audio when you lock your phone?</span><div class="row2"><button type="button" class="btn primary" data-psug="${esc(x.yt.id)}" data-ppod="${esc(x.pod.id)}">Pair</button><button type="button" class="btn" data-pdismiss="${esc(x.key)}">Not now</button></div></div>`).join('');
+  // once: where the shortcuts to all this are (long-press, or right-click, in the sidebar)
+  if (S.feeds.length && !S.settings.tipFolders) { fTip = true; S.settings.tipFolders = 1; saveSettings(); }
+  $('#m-tip-text').textContent = touchy() ? 'Tip: long-press a feed or folder in the feed list for these actions.'
+    : 'Tip: right-click a feed or folder in the sidebar for these actions.';
+  $('#m-tip').hidden = !fTip || !!q;
+  if (M.id) renderFeedDetail();
+}
+// one feed's page: its name, folder, pairing, updates, addresses, and Unsubscribe
+function renderFeedDetail() {
+  const f = S.feedMap.get(M.id), d = $('#m-detail');
+  if (!f) { closeFeedDetail(); return; }
+  if (d.contains(document.activeElement) && document.activeElement.id === 'md-name') return; // mid-edit: leave it
+  const x = feedFacts().get(f.id), kind = factKind(f, x), pair = pairedFeed(f);
+  const canPair = isYtFeed(f) || isPodFeed(f) || !!f.pair;
+  const other = isYtFeed(f) ? 'podcast' : 'YouTube channel', site = safeUrl(f.siteUrl || '');
+  const via = f.via && f.via !== 'direct' && f.via !== 'app' ? ' via ' + host(f.via) : '';
+  $('#m-title').textContent = f.title;
+  d.innerHTML = `<div class="md-head">${feedIcon(f, kind, x)}<h3 tabindex="-1">${esc(f.title)}</h3><span class="add-meta">${kindPill(kind)}<span>${x?.unread || 0} unread · ${x?.n || 0} saved</span></span></div>`
+    + `<div class="sgroup">`
+    + `<label class="setrow md-name"><span>Name</span><input class="input" id="md-name" value="${esc(f.title)}" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="done" aria-label="Name"></label>`
+    + `<button type="button" class="setrow srow-btn" data-md="folder" aria-label="${esc(`Folder, ${f.folder || 'none'}. Change`)}"><span>Folder</span><span class="md-val">${esc(f.folder || 'None')}${ic('chev')}</span></button>`
+    + (canPair ? `<button type="button" class="setrow srow-btn" data-md="pair" aria-label="${esc(`Paired ${other}, ${pair ? pair.title : 'none'}. Change`)}"><span>Paired ${other}</span><span class="md-val">${esc(pair ? pair.title : 'None')}${ic('chev')}</span></button>` : '')
+    // Workstream E: the Priority switch (feed.priority, podcast and YouTube feeds only) fills this slot
+    + `<div class="setrow" data-md-slot="priority" hidden></div>`
+    + `</div>`
+    + (canPair ? `<p class="scaption">Pair a YouTube channel with the same show's podcast, and a video carries on as audio when you lock your phone.</p>` : '')
+    + `<div class="sect">Updates</div><div class="sgroup">`
+    + `<div class="setrow"><span>Last checked</span><span class="md-val">${f.lastFetched ? esc(agoSpoken(f.lastFetched) + via) : 'Not yet'}</span></div>`
+    + (f.error ? `<div class="setrow md-err"><span>Couldn't update</span><span>${esc(f.error)}</span></div>` : '')
+    + `<button type="button" class="setrow srow-btn" data-md="refresh"><span>Refresh now</span><span class="ach">${ic('refresh')}</span></button></div>`
+    + `<div class="sect">Address</div><div class="sgroup">`
+    + (site ? `<button type="button" class="setrow srow-btn" data-md="site" aria-label="${esc('Open website, ' + host(site))}"><span>Open website</span><span class="md-val">${esc(host(site))}${ic('external')}</span></button>` : '')
+    + `<button type="button" class="setrow srow-btn" data-md="copy"><span>Copy feed address</span><span class="ach">${ic('copy')}</span></button></div>`
+    + `<p class="scaption md-url">${esc(f.url)}</p>`
+    + `<div class="sgroup"><button type="button" class="setrow srow-btn md-danger" data-md="unsub">Unsubscribe</button></div>`
+    + `<p class="scaption">Starred articles are kept.</p>`;
+}
+function openFeedDetail(id) {
+  if (!S.feedMap.has(id)) return;
+  M.top = $('#m-body').scrollTop; M.id = id;
+  $('#m-list').hidden = true; $('#m-back').hidden = false; $('#m-add').hidden = true;
+  const d = $('#m-detail'); d.hidden = false;
+  renderFeedDetail();
+  d.classList.remove('m-pushed'); void d.offsetWidth; d.classList.add('m-pushed');
+  $('#m-body').scrollTop = 0;
+  $('.md-head h3', d)?.focus({ preventScroll: true });
+}
+function closeFeedDetail() {
+  const id = M.id; M.id = '';
+  const d = $('#m-detail'); d.hidden = true; d.innerHTML = '';
+  $('#m-list').hidden = false; $('#m-back').hidden = true; $('#m-add').hidden = false;
+  $('#m-title').textContent = 'Manage feeds';
+  renderManage();
+  $('#m-body').scrollTop = M.top;
+  if (id) $(`#m-groups [data-mfeed="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
+}
+// Removing a folder keeps its feeds: they move out of it (Undo puts them back)
+function ungroupFolder(name) {
+  const ids = new Set(S.feeds.filter(f => (f.folder || '') === name).map(f => f.id));
+  if (!name || !ids.size) return;
+  const c = S.settings.collapsed, fold = !!c[name], view = S.view.type === 'folder' && S.view.name === name;
+  setFolder(ids, name, '');
+  delete c[name]; S.collapsedGroups.delete('o:' + name);
+  if (view) S.view = { type: 'all' };
+  folderChanged();
+  haptic('success');
+  toast(`Removed folder ${name}`, 'Undo', () => {
+    if (!setFolder(ids, '', name)) return;
+    if (fold) S.settings.collapsed[name] = true;
+    if (view && S.view.type === 'all') S.view = { type: 'folder', name };
+    folderChanged();
+    announce(`${name} is back`);
+  });
 }
 
 /* ---------- folders: rename and merge ---------- */
@@ -6035,18 +6330,9 @@ function renameFolder(from, typed) {
   return to;
 }
 
-// the Feeds manager's Folders list, and (once) a tip about the long-press / right-click on a folder in the sidebar
+// (once) a tip in Manage feeds about the long-press / right-click on a feed or folder in the sidebar
 let fTip = false;
 const touchy = () => IN_APP || matchMedia('(pointer:coarse)').matches;
-function renderFolders() {
-  const groups = [...groupFeeds()].filter(([k]) => k);
-  $('#m-folders').hidden = !groups.length;
-  $('#m-flist').innerHTML = groups.map(([k, fs]) => `<li>${ic('folder')}<span class="fn">${esc(k)}</span><small>${nFeeds(fs.length)}</small><button class="btn" data-rename="${esc(k)}" aria-label="Rename folder ${esc(k)}">Rename…</button></li>`).join('');
-  if (groups.length && !S.settings.tipFolders) { fTip = true; S.settings.tipFolders = 1; saveSettings(); }
-  $('#m-tip-text').textContent = touchy() ? 'Tip: long-press a folder in the feed list to rename it, or to merge it into another folder.'
-    : 'Tip: right-click a folder in the sidebar to rename it, or to merge it into another folder.';
-  $('#m-tip').hidden = !fTip;
-}
 
 // the menu a long-press (touch) or right-click opens on a folder or feed in the sidebar (the drawer on a phone)
 let fmName = '', fmFeedId = '', fmFrom = null;
@@ -6066,7 +6352,7 @@ function folderMenu(name, from, pt) {
   if (d.open) d.close();
   fmName = name; fmFeedId = ''; fmFrom = from;
   $('#fm-title').textContent = name;
-  $('#fm-rename').hidden = false; $('#fm-read').hidden = false;
+  $('#fm-rename').hidden = false; $('#fm-read').hidden = false; $('#fm-ungroup').hidden = false;
   $('#fm-refresh').hidden = true; $('#fm-move').hidden = true; $('#fm-pair').hidden = true; $('#fm-unsub').hidden = true;
   positionMenu(d, pt);
   $('#fm-rename').focus();
@@ -6077,7 +6363,7 @@ function feedMenu(feedId, from, pt) {
   if (d.open) d.close();
   fmName = ''; fmFeedId = feedId; fmFrom = from;
   $('#fm-title').textContent = f.title;
-  $('#fm-rename').hidden = true; $('#fm-read').hidden = true;
+  $('#fm-rename').hidden = true; $('#fm-read').hidden = true; $('#fm-ungroup').hidden = true;
   $('#fm-refresh').hidden = false; $('#fm-move').hidden = false; $('#fm-unsub').hidden = false;
   const canPair = isYtFeed(f) || isPodFeed(f);
   const pb = $('#fm-pair');
@@ -6197,7 +6483,7 @@ function renameNote() {
   const label = into ? `Merge into ${quoted(into)}` : 'Rename';
   if (go.textContent !== label && $('#dlg-rename').open) announce(into ? `${label}. ${quoted(into)} already exists` : label);
   go.textContent = label;
-  if (!name) note.textContent = 'A folder needs a name. To take a feed out of its folder, clear its folder in Feeds.';
+  if (!name) note.textContent = 'A folder needs a name. To empty it instead, use Remove folder in its menu.';
   else if (name === rnFrom) note.textContent = `${quoted(rnFrom)} has ${nFeeds(n)}.`;
   else if (into) {
     const m = S.feeds.filter(f => f.folder === into).length;
@@ -6213,7 +6499,7 @@ function renameSubmit(e) {
   $('#dlg-rename').close();
   // the keyboard / VoiceOver carry on from where the rename started (the folder's row, under its new name)
   let el = back?.isConnected ? back : null;
-  if (!el && to && back?.dataset) el = back.dataset.rename !== undefined ? $(`#m-flist [data-rename="${CSS.escape(to)}"]`)
+  if (!el && to && back?.dataset) el = back.dataset.mfolder !== undefined ? $(`#m-groups [data-mfolder="${CSS.escape(to)}"]`)
     : $(`#nav .nav-item.folder[data-name="${CSS.escape(to)}"]`);
   if (el && !el.closest('[inert]')) focusSoon(el);
 }
@@ -6469,27 +6755,33 @@ function bind() {
 
   // add
   $('#add-import').onclick = () => { $('#dlg-add').close(); pickOpml(); };
-  $('#add-clear').onclick = () => {
-    $('#add-url').value = '';
-    $('#add-err').textContent = '';
-    clearPick();
-    ADD.gen++; ADD.query = ''; ADD.results = []; ADD.loading = false;
-    $('#add-search-wrap').hidden = true;
-    $('#add-browse').hidden = false;
-    renderAddBrowse();
+  const addReset = () => {
+    ADD.gen++; ADD.query = ''; ADD.results = []; ADD.loading = false; ADD.pv = null;
+    renderAddBrowse(); addShow('browse'); addSyncActionBtn();
+  };
+  $('#add-clear').onclick = () => { $('#add-url').value = ''; addReset(); $('#add-url').focus(); };
+  // Paste: iOS shows its Paste bubble; whatever comes in is looked up straight away
+  $('#add-paste').onclick = async () => {
+    let t = '';
+    try { t = (await navigator.clipboard.readText()).trim(); } catch {}
+    if (!t) { $('#add-url').focus(); toast('Nothing to paste'); return; }
+    $('#add-url').value = t.split(/\s+/).find(w => looksLikeUrl(w)) || t;
     addSyncActionBtn();
-    $('#add-url').focus();
+    $('#add-form').requestSubmit($('#add-go'));
   };
   $('#add-form').addEventListener('submit', async e => {
     if (e.submitter && e.submitter.value !== 'go') return;
     e.preventDefault();
     const raw = $('#add-url').value.trim();
-    if (!raw && $('#add-pick').hidden) return;
-    const submitGen = ADD.gen;
-    const btn = $('#add-go'); btn.disabled = true; $('#add-err').textContent = ''; setAddNotice('');
+    const picking = ADD.state === 'pick';
+    if (!raw && !picking) { $('#add-url').focus(); return; }
+    const btn = picking ? $('#add-pick-go') : $('#add-go'); btn.disabled = true; setAddNotice('');
     const picks = $$('#add-pick input:checked:not(:disabled)');
+    // (the keyboard goes, so what's found isn't under it)
+    if (matchMedia('(pointer:coarse)').matches) $('#add-url').blur();
+    let submitGen = ADD.gen;
     try {
-      if (!$('#add-pick').hidden) {
+      if (picking) {
         // subscribe to the ticked publications or multi-feed choices
         if (!picks.length) throw new Error('Tick at least one');
         let ok = 0; const fails = [];
@@ -6499,9 +6791,9 @@ function bind() {
         }
         render();
         if (submitGen !== ADD.gen || !$('#dlg-add').open) return;
-        if (fails.length) { $('#add-err').textContent = fails.join(' · '); pickCount(); }
+        if (fails.length) { setAddNotice(fails.join(' · ')); pickCount(); }
         else { $('#dlg-add').close(); const fo = $('#add-folder').value.trim(); if (fo) setView({ type: 'folder', name: fo }); }
-        if (ok) toast(`Subscribed to ${ok} feed${ok === 1 ? '' : 's'}`);
+        if (ok) { haptic('success'); toast(`Subscribed to ${ok} feed${ok === 1 ? '' : 's'}`); }
         return;
       }
       if (!looksLikeUrl(raw)) {
@@ -6510,29 +6802,38 @@ function bind() {
         await runAddSearch(raw);
         return;
       }
-      btn.textContent = 'Finding feed…';
-      const interactive = !intentAdds[0]?.go;
-      const res = await discoverAndAdd(raw, $('#add-folder').value, { pickMultiple: interactive });
-      if (submitGen !== ADD.gen || !$('#dlg-add').open) return;
-      if (res.multiple) {
-        showPick(res.multiple, { defaultFolder: '' });
+      // from Siri or the share sheet (go): subscribe now, as asked. Typed or pasted here: show the feed first
+      if (intentAdds[0]?.go) {
+        btn.textContent = 'Finding…';
+        const { feed, n } = await discoverAndAdd(raw, $('#add-folder').value);
+        if (submitGen !== ADD.gen || !$('#dlg-add').open) return;
+        $('#dlg-add').close();
+        setView({ type: 'feed', id: feed.id });
+        toast(`Subscribed to ${feed.title} · ${n} item${n === 1 ? '' : 's'}`);
         return;
       }
-      const { feed, n } = res;
-      $('#dlg-add').close();
-      setView({ type: 'feed', id: feed.id });
-      toast(`Subscribed to ${feed.title} · ${n} article${n === 1 ? '' : 's'}`);
-    } catch (err) { if (submitGen === ADD.gen && $('#dlg-add').open) $('#add-err').textContent = err.message; }
-    finally { btn.disabled = false; addSyncActionBtn(); }
+      submitGen = ++ADD.gen; ADD.loading = false;
+      btn.textContent = 'Finding…';
+      addPreviewSkeleton(host(/^https?:\/\//i.test(raw) ? raw : 'https://' + raw) || raw);
+      const res = await discoverFeed(raw, { pickMultiple: true });
+      if (submitGen !== ADD.gen || !$('#dlg-add').open) return;
+      if (res.multiple) showPick(res.multiple);
+      else showAddPreview(res);
+    } catch (err) {
+      if (submitGen !== ADD.gen || !$('#dlg-add').open) return;
+      if (picking) setAddNotice(err.message); else showAddError(err, raw);
+    } finally { btn.disabled = false; addSyncActionBtn(); }
   });
-  $('#add-pick').addEventListener('change', pickCount);
+  $('#add-body').addEventListener('change', e => { if (e.target.closest('#add-pick')) pickCount(); });
   $('#add-fchips').addEventListener('click', e => {
-    const b = e.target.closest('[data-afolder]'); if (!b) return;
-    const val = b.dataset.afolder;
-    $('#add-folder').value = ($('#add-folder').value.trim() === val) ? '' : val;
+    const b = e.target.closest('[data-afolder],[data-afolder-new]'); if (!b) return;
+    if (b.matches('[data-afolder-new]')) { ADD.newFolder = true; $('#add-folder').value = ''; renderAddFolders(); $('#add-folder').focus(); return; }
+    ADD.newFolder = false; $('#add-folder').value = b.dataset.afolder;
     renderAddFolders();
+    $(`#add-fchips [data-afolder="${CSS.escape(b.dataset.afolder)}"]`)?.focus();
   });
-  $('#add-folder').addEventListener('input', renderAddFolders);
+  // a new folder's name: Return keeps it (and doesn't submit the form)
+  $('#add-folder').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); e.target.blur(); } });
   $('#add-topics').addEventListener('click', e => {
     const b = e.target.closest('[data-atopic]'); if (!b) return;
     ADD.topic = b.dataset.atopic;
@@ -6543,41 +6844,90 @@ function bind() {
     ADD.tab = b.dataset.atab;
     renderAddResults();
   });
+  // the preview of a row in Results or Popular: its feed is fetched and shown as if its address had been pasted
+  const addPreviewItem = async key => {
+    const item = ADD.items.get(key); if (!item) return;
+    const from = ADD.state, gen = ++ADD.gen;
+    addPreviewSkeleton(item.title);
+    try {
+      const found = await discoverFeed(item.feedUrl);
+      if (gen === ADD.gen && $('#dlg-add').open) showAddPreview(found, { from, item });
+    } catch (err) {
+      if (gen !== ADD.gen || !$('#dlg-add').open) return;
+      // already followed (or gone): back to the list it came from, with the reason
+      addShow(from); setAddNotice(/already/i.test(err.message) ? `You already follow ${item.title}` : `Couldn't load ${item.title}: ${err.message}`);
+    }
+  };
   $('#dlg-add').addEventListener('click', e => {
-    const pb = e.target.closest('[data-apair]');
+    const t = e.target;
+    const pb = t.closest('[data-apair]');
     if (pb) { $('#dlg-add').close(); openPairDialog(pb.dataset.apair); return; }
-    const fb = e.target.closest('[data-afollow]');
-    if (fb && !fb.disabled) followAddCard(fb.dataset.afollow);
+    const fb = t.closest('[data-afollow]');
+    if (fb && !fb.disabled) { followAddCard(fb.dataset.afollow); return; }
+    const pv = t.closest('[data-aprev]');
+    if (pv) { addPreviewItem(pv.dataset.aprev); return; }
+    if (t.closest('#add-sub')) { subscribeFromPreview(); return; }
+    if (t.closest('[data-aback]')) { ADD.gen++; setAddNotice(''); if (ADD.pv?.from === 'search') { addShow('search'); renderAddResults(); } else addReset(); return; }
+    const tr = t.closest('[data-atry]');
+    if (tr) { $('#add-url').value = tr.dataset.atry; addSyncActionBtn(); $('#add-form').requestSubmit($('#add-go')); return; }
+    const sr = t.closest('[data-asearch]');
+    if (sr) { $('#add-url').value = sr.dataset.asearch; addSyncActionBtn(); runAddSearch(sr.dataset.asearch); return; }
+    if (t.closest('[data-aretry]')) { $('#add-form').requestSubmit($('#add-go')); return; }
+    const op = t.closest('[data-aopen]');
+    if (op) { $('#dlg-add').close(); setView({ type: 'feed', id: op.dataset.aopen }); }
   });
   $('#dlg-add').addEventListener('close', () => { ADD.gen++; });
   $('#add-url').addEventListener('input', () => {
-    if (!$('#add-pick').hidden) clearPick();
-    const q = $('#add-url').value.trim();
+    if (ADD.state === 'pick' || ADD.state === 'error' || ADD.state === 'preview') { ADD.gen++; addShow('browse'); }
     addSyncActionBtn();
-    if (!q) {
-      ADD.gen++; ADD.query = ''; ADD.results = []; ADD.loading = false;
-      $('#add-search-wrap').hidden = true;
-      $('#add-browse').hidden = false;
-      renderAddBrowse();
-    }
+    if (!$('#add-url').value.trim()) addReset();
   });
 
   // manage
-  const manageEdit = i => {
-    const f = S.feedMap.get(i.closest('tr')?.dataset.id), k = i.dataset.k; if (!f || !k) return;
-    const v = i.value.trim() || (k === 'title' ? host(f.url) : '');
-    if ((f[k] || '') === v) return;
-    f[k] = v; saveFeeds(); renderNav(); renderList(); renderFolders();
-  };
-  $('#m-pairs').addEventListener('click', e => {
-    const p = e.target.closest('[data-psug]');
+  $('#m-q').addEventListener('input', e => { M.q = e.target.value; renderManage(); });
+  $('#m-back').onclick = closeFeedDetail;
+  $('#m-add').onclick = () => { $('#dlg-manage').close(); openAdd(); };
+  $('#m-list').addEventListener('click', e => {
+    const t = e.target;
+    const p = t.closest('[data-psug]');
     if (p) { pairFeeds(p.dataset.psug, p.dataset.ppod); renderManage(); return; }
-    const d = e.target.closest('[data-pdismiss]');
+    const d = t.closest('[data-pdismiss]');
     if (d) { dismissPairSuggestion(d.dataset.pdismiss); renderManage(); return; }
-    const mp = e.target.closest('[data-mpair]');
-    if (mp) { openPairDialog(mp.dataset.mpair); return; }
-    const mu = e.target.closest('[data-munpair]');
-    if (mu) { unpairFeed(mu.dataset.munpair); renderManage(); }
+    const r = t.closest('[data-mfeed]');
+    if (r) { openFeedDetail(r.dataset.mfeed); return; }
+    const fo = t.closest('[data-mfolder]');
+    if (fo) { folderMenu(fo.dataset.mfolder, fo); return; }
+    if (t.closest('[data-madd]')) { $('#dlg-manage').close(); openAdd(); }
+  });
+  // the feed's name saves when the field is left, or on Return (which also puts the keyboard away)
+  $('#m-detail').addEventListener('change', e => {
+    const f = S.feedMap.get(M.id); if (!f || e.target.id !== 'md-name') return;
+    const v = cleanName(e.target.value) || host(f.url);
+    e.target.value = v;
+    if (f.title === v) return;
+    f.title = v; saveFeeds(); renderNav(); renderList();
+    $('#m-title').textContent = v; $('#m-detail .md-head h3').textContent = v;
+    announce(`Renamed to ${v}`);
+  });
+  $('#m-detail').addEventListener('keydown', e => {
+    if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229 && e.target.id === 'md-name') { e.preventDefault(); e.target.blur(); }
+  });
+  $('#m-detail').addEventListener('click', async e => {
+    const b = e.target.closest('[data-md]'), f = S.feedMap.get(M.id); if (!b || !f) return;
+    const act = b.dataset.md;
+    if (act === 'folder') openMoveFeed(f.id);
+    else if (act === 'pair') openPairDialog(f.id);
+    else if (act === 'site') { const u = safeUrl(f.siteUrl || ''); if (u) window.open(u, '_blank', 'noopener'); }
+    else if (act === 'copy') { try { await navigator.clipboard.writeText(f.url); toast('Feed address copied'); } catch { toast(f.url); } }
+    else if (act === 'unsub') {
+      const ok = await askConfirm({ title: `Unsubscribe from ${f.title}?`, body: 'Its articles go too, except the ones you starred.', confirmLabel: 'Unsubscribe', danger: true });
+      if (ok && S.feedMap.has(f.id)) { removeFeedWithUndo(f.id); closeFeedDetail(); }
+    } else if (act === 'refresh') {
+      b.classList.add('spin'); b.disabled = true;
+      try { const n = await refreshFeed(f); toast(`${f.title}: ${n} new`); } catch (err) { f.error = err.message; toast(`${f.title}: ${err.message}`); }
+      saveFeeds(); flush(); render();
+      if ($('#dlg-manage').open) renderManage();
+    }
   });
   $('#pair-form').addEventListener('submit', e => {
     e.preventDefault();
@@ -6662,31 +7012,12 @@ function bind() {
     try { await navigator.clipboard.writeText(lines.join('\n')); toast('Flight log copied'); }
     catch { toast('Could not copy log'); }
   };
-  $('#manage-rows').addEventListener('change', e => manageEdit(e.target));
-  // Return saves and keeps the place (the focus stays in the field; on touch the keyboard goes). After this key's
-  // default, so a suggestion picked from the list with Return is what's saved, not the letters typed before it.
-  $('#manage-rows').addEventListener('keydown', e => {
-    if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229 || !e.target.matches('input[data-k]')) return;
-    const i = e.target;
-    setTimeout(() => { manageEdit(i); if (touchy()) i.blur(); }, 0);
-  });
-  $('#manage-rows').addEventListener('click', async e => {
-    const b = e.target.closest('[data-act]'); if (!b) return;
-    const tr = b.closest('tr'), f = S.feedMap.get(tr.dataset.id); if (!f) return;
-    if (b.dataset.act === 'mdel') {
-      if (!confirm(`Unsubscribe from “${f.title}”? Starred articles are kept.`)) return;
-      removeFeed(f.id); renderManage();
-    } else {
-      b.classList.add('spin');
-      try { const n = await refreshFeed(f); toast(`${f.title}: ${n} new`); } catch (err) { f.error = err.message; toast(`${f.title}: ${err.message}`); }
-      saveFeeds(); flush(); renderManage(); render();
-    }
-  });
-  $('#m-flist').addEventListener('click', e => { const b = e.target.closest('[data-rename]'); if (b) openRename(b.dataset.rename, b); });
-  $('#m-tip-x').onclick = () => { fTip = false; $('#m-tip').hidden = true; $('#m-flist button')?.focus(); };
-  $('#dlg-manage').addEventListener('close', () => { fTip = false; });
+  $('#m-tip-x').onclick = () => { fTip = false; $('#m-tip').hidden = true; $('#m-groups button')?.focus(); };
+  // closing leaves the list as it opens next time: no filter, no feed pushed
+  $('#dlg-manage').addEventListener('close', () => { fTip = false; M.q = ''; $('#m-q').value = ''; if (M.id) { M.id = ''; $('#m-detail').hidden = true; $('#m-list').hidden = false; $('#m-back').hidden = true; $('#m-add').hidden = false; $('#m-title').textContent = 'Manage feeds'; } });
   folderPress($('#nav'));
   $('#fm-rename').onclick = () => { $('#dlg-fmenu').close(); openRename(fmName, fmFrom); };
+  $('#fm-ungroup').onclick = () => { $('#dlg-fmenu').close(); ungroupFolder(fmName); };
   $('#fm-read').onclick = () => { $('#dlg-fmenu').close(); markRead([...S.articles.values()].filter(a => inView(a, { type: 'folder', name: fmName }))); };
   $('#fm-refresh').onclick = () => { $('#dlg-fmenu').close(); const f = S.feedMap.get(fmFeedId); if (f) refreshAll([f]); };
   $('#fm-move').onclick = () => { $('#dlg-fmenu').close(); openMoveFeed(fmFeedId); };
