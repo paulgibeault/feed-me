@@ -254,7 +254,7 @@ try {
     // the same, but Ben signs in within 20 s of the sign-out, while the owner's socket is still open
     const C = await device('C', {});
     const sc = await switchTo(C, 'u2', false);
-    expectFail('G2', 'signing in as Ben right after the owner signs out syncs as Ben, not over the owner\'s open socket', sc.user === 'Ben', `synced as ${sc.user}`);
+    check('signing in as Ben right after the owner signs out syncs as Ben, not over the owner\'s open socket', sc.user === 'Ben', `synced as ${sc.user}`);
     // and with Ben's profile failing to load
     const D = await device('D', {});
     await D.ev(() => T.add('https://example.com/d.xml', 'Owner local')); await D.sync();
