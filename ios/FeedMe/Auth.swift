@@ -82,7 +82,7 @@ final class HAAuth: NSObject, ASWebAuthenticationPresentationContextProviding {
                 switch method {
                 case "auth.state": reply(state(), nil)
                 case "auth.signIn":
-                    try await signIn(ha: args["ha"] as? String)
+                    try await signIn()
                     reply(try await tokenReply(force: false), nil)
                 case "auth.token": reply(try await tokenReply(force: args["force"] as? Bool ?? false), nil)
                 case "auth.signOut": await signOut(); reply(true, nil)
@@ -195,13 +195,16 @@ final class HAAuth: NSObject, ASWebAuthenticationPresentationContextProviding {
     private func clientIDs(for ha: String) async -> [String] {
         if let o = UserDefaults.standard.string(forKey: Self.clientIDKey), !o.isEmpty { return [o] }
         var declared: [String] = [], rest: [String] = []
-        for c in [Self.publicCandidate, ha + "/local/feed-me/"] {
+        for c in [Self.publicCandidate, Self.localClientID(ha)] {
             if await Self.declaresRedirect(c) { declared.append(c) } else { rest.append(c) }
         }
         var order = declared + rest
         if let w = Self.worked[ha], let i = order.firstIndex(of: w) { order.insert(order.remove(at: i), at: 0) }
         return order
     }
+
+    /// HA's own copy of Feed Me, as a client_id (see the top of this file).
+    static func localClientID(_ ha: String) -> String { ha + "/local/feed-me/" }
 
     private static var worked: [String: String] {
         get { UserDefaults.standard.dictionary(forKey: workedKey) as? [String: String] ?? [:] }
@@ -217,9 +220,9 @@ final class HAAuth: NSObject, ASWebAuthenticationPresentationContextProviding {
         return head.contains("rel=\"redirect_uri\"") && head.contains(redirectURI)
     }
 
-    func signIn(ha: String?) async throws {
-        // the address set in Settings, else (a page Home Assistant serves) the page's own HA
-        guard let base = try haURL ?? ha.map({ try Self.normalize($0) }) else { throw AuthError("Connect Home Assistant first") }
+    /// Signs in to the Home Assistant connected in Settings (`haURL`); the page checks there is one first (#50).
+    func signIn() async throws {
+        guard let base = haURL else { throw AuthError("Connect Home Assistant first") }
         let clients = await clientIDs(for: base)
         for (i, client) in clients.enumerated() {
             do {
@@ -290,8 +293,15 @@ final class HAAuth: NSObject, ASWebAuthenticationPresentationContextProviding {
 
         var form = ["grant_type": "authorization_code", "code": code, "client_id": client, "code_verifier": verifier]
         var (status, json) = try await tokenRequest(base, form)
-        // an HA whose sign-in page didn't pass the challenge on refuses a verifier it has nothing to check against
+        // HA's own copy of the page (the HA-local client_id) may be an old one whose sign-in didn't pass the challenge
+        // on: HA then refuses a verifier it has nothing to check against. Only for that client is the code exchanged
+        // again without one, and it's logged; for any other client_id that answer is a refused sign-in.
         if status == 400, (json["error_description"] as? String)?.contains("no code challenge") == true {
+            guard client == Self.localClientID(base) else {
+                NSLog("FeedMe sign-in: Home Assistant had no code challenge for %@; not retrying without PKCE", client)
+                throw AuthError("Home Assistant refused the sign-in (it had no code challenge for this sign-in)")
+            }
+            NSLog("FeedMe sign-in: Home Assistant had no code challenge for its own copy of Feed Me; exchanging the code without PKCE")
             form["code_verifier"] = nil
             (status, json) = try await tokenRequest(base, form)
         }
@@ -301,7 +311,6 @@ final class HAAuth: NSObject, ASWebAuthenticationPresentationContextProviding {
         if session != nil { await signOut() } // signing in again: the earlier session goes
         store(Session(refresh: rt, clientID: client, ha: base, revoke: true))
         setAccess(at, json["expires_in"])
-        if haURL == nil { UserDefaults.standard.set(base, forKey: Self.haKey) }
     }
 
     #if DEBUG

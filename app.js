@@ -4376,8 +4376,10 @@ async function haNativeLoad() {
   } catch { AC.auth = null; }
 }
 async function haNativeSignIn() {
+  // the app signs in to the Home Assistant connected in Settings (native.ha), and only that one (#50)
+  if (!haHosted()) { toast('Connect Home Assistant first'); return renderAccount(); }
   try {
-    const t = await nCall('auth.signIn', { ha: haBase() });
+    const t = await nCall('auth.signIn');
     localStorage.removeItem('feedme.local'); // signing in here means syncing here
     wsReset(); AC.user = null; AC.last = 0; AC.err = ''; AC.newer = 0; AC.stored = 0; syncLogSet({ since: Date.now() });
     haSave({ native: 1, access_token: t.access_token, expires: t.expires });
