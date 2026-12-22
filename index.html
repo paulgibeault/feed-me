@@ -1853,8 +1853,7 @@ function flush() {
   S.dirty.clear(); DB.dels.clear();
   return DB.write(puts, dels);
 }
-addEventListener('pagehide', () => { flush(); savePlace(); });
-document.addEventListener('visibilitychange', () => { if (document.hidden) { flush(); savePlace(); } });
+addEventListener('pagehide', () => { flush(); savePlace(); }); // leaving the screen: onVisibility
 
 /* ---------- networking ---------- */
 // Inside the Feed Me iPhone app the app fetches directly via NativeFetch (no CORS, no proxies).
@@ -2702,32 +2701,45 @@ async function fetchOrDiscoverFeed(url, { publicOnly = false } = {}) {
   throw new Error("Couldn't find a feed at that address");
 }
 
+// The two pairing searches (a podcast for a YouTube channel, a channel for a podcast) share their setup: the feed's
+// newest articles of one kind and its title's words (pairSearchSetup), candidates collected by key from several
+// sources (pairCollector), and the tiers the results are sorted by (pairByTier).
+const PAIR_TIER = { verified: 3, likely: 2, search: 1, reject: 0 };
+function pairSearchSetup(feed, pred, n) {
+  const items = [...S.articles.values()].filter(a => a.feedId === feed.id && pred(a)).sort((a, b) => (b.date || 0) - (a.date || 0)).slice(0, n);
+  return { items, toks: normTitleTokens(feed.title) };
+}
+// candidates by key: the first add makes the entry (make()); each add notes its source in the entry's sources
+function pairCollector() {
+  const m = new Map();
+  return {
+    all: () => [...m.values()],
+    add(key, make, source) {
+      let c = m.get(key);
+      if (!c) m.set(key, c = { ...make(), sources: new Set() });
+      if (source) c.sources.add(source);
+      return c;
+    },
+  };
+}
+const pairByTier = (cands, then) => cands.sort((a, b) => (PAIR_TIER[b.tier] || 0) - (PAIR_TIER[a.tier] || 0) || then(a, b));
+
 async function discoverPodcastCandidates(ytFeed, { query = '', onProgress } = {}) {
-  const ytItems = [...S.articles.values()]
-    .filter(a => a.feedId === ytFeed.id && a.video)
-    .sort((a, b) => (b.date || 0) - (a.date || 0))
-    .slice(0, 20);
+  const { items: ytItems, toks: ytToks } = pairSearchSetup(ytFeed, a => a.video, 20);
   const nonShorts = ytItems.filter(a => !isShort(a));
   const chId = ytChan(ytFeed) || '';
-  const ytToks = normTitleTokens(ytFeed.title);
   const ytLower = (ytFeed.title || '').trim().toLowerCase();
-  const raw = new Map(); // normFeedUrl -> cand
+  const raw = pairCollector(); // normFeedUrl -> cand
 
   const addRaw = (feedUrl, { name = '', artist = '', trackCount = 0, art = '', rank = 99, source = '', allowLocal = false } = {}) => {
     const clean = safeUrl(toHttps(pairDecodeAmp(feedUrl)));
     if (!clean || (!allowLocal && !isPublicWebUrl(clean))) return;
-    const key = pairNormFeedUrl(clean);
-    let c = raw.get(key);
-    if (!c) {
-      c = { feedUrl: clean, name, artist, trackCount: 0, art: '', bestRank: 99, sources: new Set() };
-      raw.set(key, c);
-    }
+    const c = raw.add(pairNormFeedUrl(clean), () => ({ feedUrl: clean, name, artist, trackCount: 0, art: '', bestRank: 99 }), source);
     if (name && !c.name) c.name = name;
     if (artist && !c.artist) c.artist = artist;
     if (art && !c.art) c.art = safeUrl(toHttps(art));
     c.trackCount = Math.max(c.trackCount, Number(trackCount) || 0);
     c.bestRank = Math.min(c.bestRank, rank);
-    if (source) c.sources.add(source);
   };
 
   const manual = query.trim();
@@ -2786,7 +2798,7 @@ async function discoverPodcastCandidates(ytFeed, { query = '', onProgress } = {}
     await pairMapLimit(tasks, 5, fn => fn());
   }
 
-  const allCands = [...raw.values()];
+  const allCands = raw.all();
   if (!allCands.length) return [];
 
   const preRank = c => {
@@ -2862,10 +2874,8 @@ async function discoverPodcastCandidates(ytFeed, { query = '', onProgress } = {}
     }
   }
 
-  const tierOrd = { verified: 3, likely: 2, search: 1 };
-  out.sort((a, b) =>
-    (tierOrd[b.tier] || 0) - (tierOrd[a.tier] || 0)
-    || Number(b.creatorLinked) - Number(a.creatorLinked)
+  pairByTier(out, (a, b) =>
+    Number(b.creatorLinked) - Number(a.creatorLinked)
     || a.mirrorPenalty - b.mirrorPenalty
     || Number(b.exactArtist) - Number(a.exactArtist)
     || b.epMatches - a.epMatches
@@ -2876,24 +2886,16 @@ async function discoverPodcastCandidates(ytFeed, { query = '', onProgress } = {}
 }
 
 async function discoverYoutubeCandidates(podFeed, { query = '', onProgress } = {}) {
-  const podItems = [...S.articles.values()]
-    .filter(a => a.feedId === podFeed.id && a.audio && !a.mediaVideo)
-    .sort((a, b) => (b.date || 0) - (a.date || 0))
-    .slice(0, 25);
+  const { items: podItems, toks: podToks } = pairSearchSetup(podFeed, a => a.audio && !a.mediaVideo, 25);
   const podAuthor = podItems.find(a => a.author)?.author || '';
-  const podToks = normTitleTokens(podFeed.title);
   const authorToks = normTitleTokens(podAuthor);
 
-  const chanHits = new Map(); // lowerUrl -> { url, sources: Set, epCount }
+  const chanHits = pairCollector(); // lowerUrl -> { url, sources: Set, epCount }
   const vidHits = new Map();  // vid -> { vid, src, epCount }
   const addCh = (u, src, epInc = 0) => {
     const clean = safeUrl(toHttps(u));
     if (!clean) return;
-    const k = clean.toLowerCase();
-    let e = chanHits.get(k);
-    if (!e) { e = { url: clean, sources: new Set(), epCount: 0 }; chanHits.set(k, e); }
-    e.sources.add(src);
-    e.epCount += epInc;
+    chanHits.add(clean.toLowerCase(), () => ({ url: clean, epCount: 0 }), src).epCount += epInc;
   };
   const addVid = (vid, src, epInc = 0) => {
     if (!vid) return;
@@ -2928,8 +2930,7 @@ async function discoverYoutubeCandidates(podFeed, { query = '', onProgress } = {
       if (cleanImg && !prev.art) prev.art = cleanImg;
       if (handle && prev.author === 'YouTube') prev.author = handle;
       const nextTier = scoreYtTier({ ov: prev._ov, showSim: prev.showSim, sources: prev.sources, epCount: prev.boilerEps, forceInclude: forceInclude || prev.tier === 'search' });
-      const ord = { verified: 3, likely: 2, search: 1, reject: 0 };
-      if ((ord[nextTier] || 0) > (ord[prev.tier] || 0)) prev.tier = nextTier;
+      if ((PAIR_TIER[nextTier] || 0) > (PAIR_TIER[prev.tier] || 0)) prev.tier = nextTier;
       return;
     }
     const p = (async () => {
@@ -3007,7 +3008,7 @@ async function discoverYoutubeCandidates(podFeed, { query = '', onProgress } = {
       });
     }
 
-    const rankedChs = [...chanHits.values()].sort((a, b) =>
+    const rankedChs = chanHits.all().sort((a, b) =>
       Number(b.sources.has('rss-channel') || b.sources.has('homepage')) - Number(a.sources.has('rss-channel') || a.sources.has('homepage'))
       || b.epCount - a.epCount
       || b.sources.size - a.sources.size
@@ -3030,9 +3031,7 @@ async function discoverYoutubeCandidates(podFeed, { query = '', onProgress } = {
     }
   }
 
-  const tierOrd = { verified: 3, likely: 2, search: 1 };
-  return [...resolvedByCid.values()]
-    .sort((a, b) => (tierOrd[b.tier] || 0) - (tierOrd[a.tier] || 0) || b.epMatches - a.epMatches || b.showSim - a.showSim || b.boilerEps - a.boilerEps)
+  return pairByTier([...resolvedByCid.values()], (a, b) => b.epMatches - a.epMatches || b.showSim - a.showSim || b.boilerEps - a.boilerEps)
     .slice(0, manual ? 8 : 5);
 }
 
@@ -3983,8 +3982,7 @@ function playerInit() {
   au.addEventListener('ended', finishEpisode);
   au.addEventListener('error', () => { if (au.src && P.id) toast(au.why || "Couldn't play this episode"); updateMini(); });
   const persist = () => { savePos(); ytSavePos(S.articles.get(S.selectedId), true); flush(); };
-  addEventListener('pagehide', persist);
-  document.addEventListener('visibilitychange', () => { if (document.hidden) persist(); });
+  addEventListener('pagehide', persist); // leaving the screen: onVisibility
 
   $('#mini-play').onclick = () => togglePlay(P.id);
   $('#mini-back').onclick = () => skip(-15);
@@ -6964,10 +6962,6 @@ function scheduleAuto() {
     if (m && !document.hidden && Date.now() - S.lastRefresh > m * 60e3) refreshAll(S.feeds, { quiet: true });
   }, 60e3);
 }
-document.addEventListener('visibilitychange', () => {
-  const m = +S.settings.refreshMins;
-  if (!document.hidden && m && Date.now() - S.lastRefresh > Math.min(m, 5) * 60e3) refreshAll(S.feeds, { quiet: true });
-});
 
 /* ---------- events ---------- */
 function bind() {
@@ -8988,12 +8982,32 @@ function intentsInit() {
   if (!APP_INTENTS) return;
   window.native.on('intent', appIntent);
   native.call('intents.ready').then(list => list.forEach(appIntent)).catch(() => {});
-  // timers stop in the background: what the widgets show goes out as the app leaves the screen
-  document.addEventListener('visibilitychange', () => { if (document.hidden && snapTimer) { clearTimeout(snapTimer); sendSnapshot(); } });
   widgetSnapshot();
 }
 
 /* ---------- boot ---------- */
+// The one visibilitychange listener (from init, once the player is set up), in this order.
+// Leaving the screen (iOS may suspend the page any moment after):
+//  1. the episode's and the video's positions, then every unsaved article to IndexedDB (flush, #41), and the list's
+//     place
+//  2. sync changes made just before leaving now, the app held awake for it (#59)
+//  3. what the widgets show (their timer would stop in the background)
+// Coming back:
+//  1. a refresh, if the last one is older than the auto-refresh interval (at most 5 minutes)
+//  2. sync: send what waits, and pick up what other devices changed (#59)
+//  3. Home's own refresh (#67; skipped while the refresh in 1 runs, which does Home too), and the "last synced" line
+function onVisibility() {
+  if (document.hidden) {
+    savePos(); ytSavePos(S.articles.get(S.selectedId), true); flush(); savePlace();
+    if (AC.auth && !noSync() && (syncTimer || syncPending())) { clearTimeout(syncTimer); syncTimer = null; syncKeepAlive(sync()); }
+    if (snapTimer) { clearTimeout(snapTimer); sendSnapshot(); }
+  } else {
+    const m = +S.settings.refreshMins;
+    if (m && Date.now() - S.lastRefresh > Math.min(m, 5) * 60e3) refreshAll(S.feeds, { quiet: true });
+    if (AC.auth && (syncPending() || AC.err || Date.now() - AC.last > 60e3)) syncNudge();
+    homeTick(); renderSyncDue();
+  }
+}
 async function init() {
   loadSettings(); applyTheme();
   if (NAUTH) await haNativeLoad();
@@ -9032,12 +9046,7 @@ async function init() {
   if (RESAN.todo) setTimeout(resanitizeStored, 1500); // in the background, once the page is up
   if (AC.auth) { sync(); renderList(); }
   renderSyncDue();
-  // changes made just before leaving go out now, the app held awake for it; coming back sends what waits, and picks
-  // up what other devices changed
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden) { if (AC.auth && !noSync() && (syncTimer || syncPending())) { clearTimeout(syncTimer); syncTimer = null; syncKeepAlive(sync()); } }
-    else { if (AC.auth && (syncPending() || AC.err || Date.now() - AC.last > 60e3)) syncNudge(); homeTick(); renderSyncDue(); }
-  });
+  document.addEventListener('visibilitychange', onVisibility);
   // the network came back or changed (Wi-Fi at home): what waits goes now
   const netBack = () => { syncNudge(); homeFlush(); };
   addEventListener('online', netBack);
