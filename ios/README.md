@@ -15,7 +15,6 @@ The page and the app talk through `window.native` (injected by `FeedMe/bridge.js
 | --- | --- |
 | `FeedMe/WebViewController.swift` | The web view, the bridge, which links stay in the app (only Feed Me) and which open in a Safari sheet |
 | `FeedMe/AppScheme.swift` | Serves the bundled page from `FeedMe.app/web/` as `feedme-app://app/` |
-| `FeedMe/Migration.swift` | First launch: copies the data the HA-loaded app kept (below) |
 | `FeedMe/AudioEngine.swift` | AVPlayer, lock screen info, remote commands (AirPods toggle, ±15/30 s, scrubbing), saved positions, Pocket Handoff crossfades |
 | `FeedMe/StreamDoctor.swift` | Local playback checkpoint, audio session/route/network guardians, stall recovery watchdog, synchronous Pocket Handoff, on-device Flight Recorder |
 | `FeedMe/NativeFetch.swift` | Feeds and pages fetched by the app (no proxy, works away from home) |
@@ -240,24 +239,14 @@ free personal team can set `FEEDME_EXTENSIONS = NO` in `Config/Local.xcconfig`: 
 (unsigned), `scripts/embed-extensions.sh` leaves them out of the app and no target asks for an App Group, while
 Siri, Shortcuts, Spotlight and `feedme://` links work either way.
 
-## Storage and the move from the HA-loaded app
+## Storage
 
 The page keeps localStorage and IndexedDB under the origin `feedme-app://app` (both persist across relaunches; the
-self-test checks it). Builds before the page was bundled loaded it from Home Assistant, so their data sits under
-`https://homeassistant.local`. On the first launch of a bundled build, before the page starts, `Migration` opens an
-empty page in that origin with `loadHTMLString(_:baseURL:)` (no network), exports localStorage and every IndexedDB
-database as JSON, passes it through native in 1 MB chunks (never cut inside an emoji's surrogate pair, which would
-arrive as U+FFFD) and writes it into the new origin: feeds, settings, read
-state, the article cache, and the `feedme.ha` sign-in tokens, verbatim. It only adds (nothing already in the new
-origin is replaced), never touches the old data, and is marked done in UserDefaults (`FeedMe.migration.ha`). If it
-fails or takes over a minute the app says so, with Try again and Continue. Only one move runs at a time, and a run
-that timed out is cancelled before it can write anything. Continue starts without the old data for this launch only:
-the move runs again on the next launch, and that run lets the old settings and feed list win over what the skipped
-launch wrote (each value it replaces is kept under `feedme.beforeMove.<key>`). An article both have (the skipped
-launch fetched it again) gets the old record's fields over the new one's, so its read, done, played position, star and
-saved text come back, and a field only the new copy has stays.
+self-test checks it). Builds before the page was bundled loaded it from Home Assistant, and a one-time move
+(`Migration.swift`) copied their data over from `https://homeassistant.local`. Nobody uses that address any more, so
+the move was retired (#50): data an old build left under that origin stays on the phone, unread.
 
-A new install (no data moved over) offers once, after its first feeds load, to mark everything from before today as
+A new install offers once, after its first feeds load, to mark everything from before today as
 read.
 
 ## Build, test, install

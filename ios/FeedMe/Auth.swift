@@ -359,7 +359,7 @@ final class HAAuth: NSObject, ASWebAuthenticationPresentationContextProviding {
         UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
     }
 
-    /// The web app's own earlier sign-in (localStorage `feedme.ha`, copied over by the migration): its refresh token
+    /// The web app's own earlier sign-in (localStorage `feedme.ha`, left from when the page was served by Home Assistant): its refresh token
     /// keeps working, as long as refreshes name the client_id it was issued to.
     func adopt(_ a: [String: Any]) throws -> Bool {
         guard session == nil else { return false }

@@ -1,7 +1,7 @@
 #!/bin/bash
 # Build the app for the simulator, serve this checkout's index.html with range_serve.py, and run the native-audio
-# self-test (FeedMe/SelfTest.swift) on it; then check the bundled page: storage across relaunches and the one-time
-# move of data from the HA origin; then the native features (scripts/nativetest-sim.sh). Prints the SELFTEST lines and
+# self-test (FeedMe/SelfTest.swift) on it; then check the bundled page: storage across relaunches, and a sign-in
+# dropped after a reinstall; then the native features (scripts/nativetest-sim.sh). Prints the SELFTEST lines and
 # asserts them (the audio steps with scripts/check-selftest.py); exits non-zero if a run doesn't finish or a check fails.
 # Usage: ios/scripts/selftest-sim.sh ["iPhone 16 Pro"]   (EXTENSIONS=NO: build as the free team does, no widgets)
 #
@@ -112,65 +112,39 @@ sys.exit(1 if bad else 0)
 PY
 fi
 
-# The bundled page (feedme-app://app/, no -FeedMeURL): a new install, then one moving data over from the HA origin.
-# Each phase is a separate launch, so localStorage and IndexedDB must survive the app quitting.
+# The bundled page (feedme-app://app/, no -FeedMeURL): a new install and a relaunch, then a sign-in kept across a
+# reinstall. Each phase is a separate launch, so localStorage and IndexedDB must survive the app quitting.
 phase() { # phase <name> [launch args…]
   local p=$1; shift
   xcrun simctl launch --console-pty --terminate-running-process "$SIM" "$BUNDLE_ID" -FeedMeBundleTest "$p" -FeedMeSelfTestImage "http://127.0.0.1:$MEDIA_PORT/pic.png" "$@" > "$WORK/bundle-$p.log" 2>&1 &
   local l=$!
   for _ in $(seq 1 60); do grep -q "SELFTEST bundle-done" "$WORK/bundle-$p.log" && break; sleep 1; done
   kill $l 2>/dev/null || true; xcrun simctl terminate "$SIM" "$BUNDLE_ID" 2>/dev/null || true
-  grep -o "SELFTEST bundle.*\|FeedMe migration.*\|FeedMe: dropping.*" "$WORK/bundle-$p.log" | tee -a "$WORK/bundle.log" || true
+  grep -o "SELFTEST bundle.*\|FeedMe: dropping.*" "$WORK/bundle-$p.log" | tee -a "$WORK/bundle.log" || true
 }
 fresh_install() { xcrun simctl uninstall "$SIM" "$BUNDLE_ID"; xcrun simctl install "$SIM" "$WORK/dd/Build/Products/Debug-iphonesimulator/FeedMe.app"; }
 : > "$WORK/bundle.log"
 fresh_install; phase fresh; phase relaunch
-# small odd-sized export chunks (64 KB + 1): some boundaries fall inside an emoji and must move off it
-fresh_install; phase migrated -FeedMeSeedHA YES -FeedMeMigrationChunk 65537; phase migrated2
-# a move slower than its timeout: the person continues without it, the late run must change nothing, and the next
-# launch moves the data in (the old data winning over the starter feeds the skipped launch wrote, and over the fresh
-# copies of two old articles it wrote)
-fresh_install; phase slow -FeedMeSeedHA YES -FeedMeMigrationDelay 25 -FeedMeMigrationTimeout 15 -FeedMeMigrationContinue YES; phase retried
+# a sign-in in the Keychain (which outlives the app), then a reinstall: UserDefaults (haURL) is gone, so it is dropped
+phase signed; fresh_install; phase reinstall
 BUNDLE=0; python3 - "$WORK/bundle.log" <<'PY' || BUNDLE=1
 import json, re, sys
-log = open(sys.argv[1]).read(); r = {}; bad = []
-for m in re.finditer(r'SELFTEST bundle (\{.*\}) migration=(.*)', log):
-    j = json.loads(m.group(1)); j['migration'] = m.group(2); r[j['phase']] = j
-old = [json.loads(x) for x in re.findall(r'SELFTEST bundle-old-origin (\{.*\})', log)]
-late = [json.loads(x) for x in re.findall(r'SELFTEST bundle-late (\{.*\})', log)]
+log = open(sys.argv[1]).read(); r = {}; runs = {}; bad = []
+for m in re.finditer(r'SELFTEST bundle (\{.*\})', log):
+    j = json.loads(m.group(1)); r[j['phase']] = j; runs.setdefault(j['phase'], []).append(j)
 def check(ok, what):
     if not ok: bad.append(what)
-for p in ('fresh', 'relaunch', 'migrated', 'migrated2', 'slow', 'retried'):
+for p in ('fresh', 'relaunch', 'signed', 'reinstall'):
     j = r.get(p); check(j, p + ' ran')
     if j: check(j['href'] == 'feedme-app://app/index.html' and j['ready'] and not j['sw'], p + ': bundled page booted')
-f, rl, m, m2, sl, rt = (r.get(p, {}) for p in ('fresh', 'relaunch', 'migrated', 'migrated2', 'slow', 'retried'))
-check(f.get('migration') == 'nothing' and f.get('offerOld') == '1' and f.get('feeds', 0) > 1, 'fresh: starter feeds, offer pending')
+f, rl, sg, ri = (r.get(p, {}) for p in ('fresh', 'relaunch', 'signed', 'reinstall'))
+check(f.get('offerOld') == '1' and f.get('feeds', 0) > 1 and f.get('signedIn') is False, 'fresh: starter feeds, offer pending, not signed in')
 check(f.get('cspBlocksInline') is True, 'fresh: nonce CSP blocks un-nonced inline script')
 check(rl.get('lsMarker') == f.get('wrote') and rl.get('idbMarker') == f.get('wrote'), 'relaunch: localStorage and IndexedDB kept')
-check(m.get('firstFeed') == 'Migrated feed' and m.get('fontSize') == 23 and m.get('migArticles') == 301 and m.get('migRead') == 150
-      and m.get('bigKB', 0) > 4000 and m.get('bigStarred') and m.get('offerOld') is None
-      # the web app's sign-in (feedme.ha) is handed to the app's Keychain and removed from page storage
-      and m.get('ha') is None and m.get('nativeHA') == 'https://ha.invalid' and m.get('signedIn')
-      and str(m.get('migration', '')).startswith('copied'), 'migrated: feeds, settings, read state, cache, HA tokens moved')
-check(m.get('emoji') is True and re.search(r'FeedMe migration: \d+ chunks ended one short', log),
-      'migrated: emoji across chunk boundaries arrived intact')
-check(m2.get('lsMarker') == m.get('wrote') and m2.get('idbMarker') == m.get('wrote') and m2.get('migArticles') == 301, 'migrated2: kept, not copied again')
-check(sl.get('migration') == 'nil' and sl.get('firstFeed') != 'Migrated feed' and sl.get('feeds', 0) > 1 and sl.get('migArticles') == 0
-      and sl.get('wroteOverlap'),
-      'slow: timed out, continued on the starter feeds')
-# a reinstall: the Keychain still has the sign-in adopted in 'migrated', UserDefaults (haURL) doesn't: it is dropped
-check(sl.get('signedIn') is False and sl.get('nativeHA') is None and 'dropping a Home Assistant sign-in left from an earlier install' in log,
-      'slow: sign-in left in the Keychain from before the reinstall dropped')
-lt = late[0] if late else {}
-check(lt.get('discarded') == 1 and lt.get('migration') == 'nil' and lt.get('skipped') is True
-      and lt.get('page', {}).get('firstFeed') == sl.get('firstFeed') and lt.get('page', {}).get('fontSize') != 23,
-      'slow: the late run was discarded (wrote nothing, not marked done)')
-check(rt.get('firstFeed') == 'Migrated feed' and rt.get('fontSize') == 23 and rt.get('migArticles') == 301 and rt.get('migRead') == 150
-      and rt.get('beforeMoveFeeds') and str(rt.get('migration', '')).startswith('copied'), 'retried: moved on the next launch, old data won')
-check(rt.get('mig0') == {'read': True, 'title': 'Migrated 0', 'fetchedAgain': True} and rt.get('bigStarred') and rt.get('bigKB', 0) > 4000
-      and rt.get('emoji') is True and '2 merged after a skip' in str(rt.get('migration')),
-      'retried: articles the skipped launch fetched again keep the old read state, star and saved text')
-check(len(old) >= 3 and all(o.get('articles') == 302 and o.get('feeds') == 1 for o in old), 'old origin untouched')
+check(any((j.get('adopt') or {}).get('adopted') is True for j in runs.get('signed', [])), 'signed: the app kept the sign-in')
+check(ri.get('signedIn') is False and ri.get('nativeHA') is None and ri.get('lsMarker') is None
+      and 'dropping a Home Assistant sign-in left from an earlier install' in log,
+      'reinstall: sign-in left in the Keychain from before the reinstall dropped')
 print('bundle checks: ' + ('all passed' if not bad else 'FAILED: ' + '; '.join(bad)))
 sys.exit(1 if bad else 0)
 PY

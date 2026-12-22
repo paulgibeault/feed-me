@@ -28,9 +28,9 @@ has() { { grep -rlaF --exclude=PrivacyInfo.xcprivacy -- "$1" "$2" 2>/dev/null ||
 
 # Debug-only launch arguments and log lines. Longer than 15 bytes: the optimizer stores shorter strings inline in
 # the code, where grep can't see them. Each must be in the Debug build (else the check proves nothing).
-markers=(FeedMeStoreShots FeedMeMigrationContinue FeedMeMigrationTimeout FeedMeSelfTestImage FeedMeAuthCancelAfter
+markers=(FeedMeStoreShots FeedMeBundleTest FeedMeNativeTest FeedMeSelfTestImage FeedMeAuthCancelAfter
   "SELFTEST shots-done" "SELFTEST tour-done" "SELFTEST native-done" "SELFTEST bundle-done" "SELFTEST-AUTH client-done"
-  "SELFTEST pressing Continue without them" "SELFTEST native-launch started unknown" "SELFTEST shot-error unknown native step")
+  "SELFTEST native-launch started unknown" "SELFTEST shot-error unknown native step")
 for s in "${markers[@]}"; do [ -n "$(has "$s" "$DEBUG_APP")" ] || fail "positive control: \"$s\" isn't in the Debug build either"; done
 # every name and title of the screenshots' demo content (in neither build: the steps come from the demo server)
 NAMES=$(python3 ios/scripts/store-demo.py --names) || { fail "store-demo.py --names failed"; NAMES=""; }

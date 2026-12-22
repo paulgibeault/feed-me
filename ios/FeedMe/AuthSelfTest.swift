@@ -34,7 +34,7 @@ enum AuthSelfTest {
                 S.articles.set('st-v', { id: 'st-v', feedId: S.feeds[0]?.id, title: 'A video', link: 'https://www.youtube.com/watch?v=x', video: 'x', date: Date.now(), html: '', text: '', read: false, starred: false, added: Date.now() });
                 selectArticle('st-v'); await new Promise(r => setTimeout(r, 300)); out.tvShown = !!$('[data-act="tv"]'); S.articles.delete('st-v');
                 try { await window.native.call('ha.set', { url: 'http://127.0.0.1:9' }); out.badAddress = 'accepted?'; } catch (e) { out.badAddress = e.message; }
-                // what the migration copies over from the web app: its own sign-in, issued to client_id <HA>/
+                // what the web app (served by Home Assistant) kept: its own sign-in, issued to client_id <HA>/
                 localStorage.setItem('feedme.ha', JSON.stringify({ access_token: 'stale', refresh_token: 'legacy-rt', expires: 0, clientId: \(json(mock + "/")), from: 'feedme' }));
                 return JSON.stringify(out);
                 """)
