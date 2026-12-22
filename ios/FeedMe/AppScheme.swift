@@ -30,7 +30,10 @@ final class AppScheme: NSObject, WKURLSchemeHandler {
         var extra: [String: String] = ["X-Content-Type-Options": "nosniff"]
         if file == root.appendingPathComponent("index.html"), let html = String(data: data, encoding: .utf8) {
             let nonce = Self.randomNonce()
-            data = Data(html.replacingOccurrences(of: "<script>", with: "<script nonce=\"\(nonce)\">").utf8)
+            // every script of the page, inline or its own files (<script src="core.js"> …), runs by this nonce alone:
+            // script-src has no 'self' (check-release.sh)
+            data = Data(html.replacingOccurrences(of: "<script>", with: "<script nonce=\"\(nonce)\">")
+                .replacingOccurrences(of: "<script src=", with: "<script nonce=\"\(nonce)\" src=").utf8)
             extra["Content-Security-Policy"] = Self.csp(nonce: nonce)
         }
         respond(task, url, 200, mime, data, extra: extra)

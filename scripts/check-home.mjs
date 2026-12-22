@@ -88,7 +88,7 @@ async function device(name, user) {
     if (u.origin === APP) {
       const f = join(root, decodeURIComponent(u.pathname));
       if (!f.startsWith(root) || !existsSync(f) || u.pathname === '/') return route.fulfill({ status: 404, body: '' });
-      const type = { '.html': 'text/html', '.js': 'text/javascript', '.svg': 'image/svg+xml' }[extname(f)] || 'application/octet-stream';
+      const type = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' }[extname(f)] || 'application/octet-stream';
       return route.fulfill({ status: 200, contentType: type, body: readFileSync(f) });
     }
     if (u.origin === HA) return route.continue();
@@ -143,16 +143,16 @@ try {
   for (let i = 0; i < 50; i++) { try { await mock.state(); break; } catch { await sleep(100); } }
   browser = await webkit.launch();
 
-  // --- the copy of home-feed.js in index.html is the project's ---
+  // --- the copy of home-feed.js in app.js is the project's ---
   {
     const src = join(process.env.HOME_FEED || join(homedir(), 'work/home-feed'), 'home-feed.js');
-    const html = readFileSync(join(root, 'index.html'), 'utf8');
+    const html = readFileSync(join(root, 'app.js'), 'utf8');
     const copy = /\/\/ ---- home-feed\.js \(copied; don't edit here\) ----\n([\s\S]*?)\n\/\/ ---- end of home-feed\.js ----/.exec(html)?.[1];
     if (!existsSync(src)) console.log(`skip  the copy of home-feed.js matches the Home Feed project's (${src} isn't on this machine)`);
     else {
       // the copy is indented two spaces (inside HF) and has no exports
       const norm = (s, indented) => s.split('\n').map(l => (indented ? l.replace(/^ {2}/, '') : l).replace(/^export /, '').trimEnd()).join('\n').trim();
-      check('the copy of home-feed.js in index.html is the Home Feed project\'s, as is', !!copy && norm(copy, true) === norm(readFileSync(src, 'utf8'), false));
+      check('the copy of home-feed.js in app.js is the Home Feed project\'s, as is', !!copy && norm(copy, true) === norm(readFileSync(src, 'utf8'), false));
     }
   }
 

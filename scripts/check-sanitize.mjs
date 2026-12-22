@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Adversarial checks of sanitize() in index.html, the allowlist cleaner every feed's untrusted HTML goes through before
+// Adversarial checks of sanitize() in core.js, the allowlist cleaner every feed's untrusted HTML goes through before
 // it is shown in a web view that has a native bridge. Runs the page in Playwright WebKit (offline: every request that
 // isn't the page itself is aborted), sanitizes each payload, puts the output into the live DOM (innerHTML, so it is
 // parsed again the way the reader parses it) and asserts:
@@ -113,7 +113,7 @@ const benign = [
     o => o.includes('src="https://cdn.example/e.mp3"') && o.includes('poster="https://cdn.example/p.jpg"') ? '' : 'changed: ' + o],
 ];
 
-// the embed allowlist, written out here independently of index.html's EMBED regex
+// the embed allowlist, written out here independently of core.js's EMBED regex
 const IFRAME_ORIGINS = new Set(['https://www.youtube-nocookie.com', 'https://player.vimeo.com', 'https://w.soundcloud.com', 'https://open.spotify.com', 'https://player.twitch.tv']);
 
 let failed = 0, passed = 0;
