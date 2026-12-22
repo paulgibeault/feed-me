@@ -22,25 +22,27 @@ Serves, on plain http:
   GET  /mock/config?offline=1|0    offline=1: like an HA firewalled from the internet, it can't fetch any client_id page
                                    but its own (/local/feed-me/); clears the log. Also takes the sync test's switches
                                    (scripts/check-sync.mjs), each optional; an empty value turns one off:
-         max_msg=BYTES             a WebSocket message from the page larger than this closes the socket with 1009
-                                   ("message too big"), as aiohttp does (its default is 4 MiB)
-         max_doc=BYTES             frontend/set_user_data with a value larger than this (as JSON) is answered with an error
-         down=1                    every WebSocket is closed at once and new ones are refused (HA unreachable)
+         max_msg=BYTES             the cap on one WebSocket message from the page (default 4 MiB, as HA; 0: none). Over
+                                   it the socket closes with 1009 ("message too big"), as HA does. HA counts it after
+                                   decompression; this mock speaks no permessage-deflate, so the frame is the message.
+                                   As in HA, frontend/set_user_data has no size check of its own.
+         down=1|USER_ID            1: every WebSocket is closed at once and new ones are refused (HA unreachable); a
+                                   user id: that user's sockets are closed at once, and again as soon as they sign in
          drop=1                    closes the WebSockets open now (once; new ones work)
          drop_on=TYPE              closes the socket, unanswered, when a command of this type arrives (until cleared)
          hang=all|USER_ID          all: WebSocket upgrades get no answer; a user id: that user's commands get no answer
          delay=TYPE:MS[,...]       answers commands of this type MS milliseconds late
          fail=TYPE[,TYPE]          answers commands of these types with an error
-         sys_admin_read=1          frontend/get_system_data is admin-only (set_system_data always is)
   POST /mock/reset                 forgets every switch, the log and the counts. Body (JSON, optional):
                                    {"users": {USER_ID: feed_me doc or null}, "system": doc or null}; users not named go
                                    back to their start (the owner's profile has one feed, the others are empty)
 
 Users: the owner u1 ("Test Person", admin; every token from the sign-in flow is theirs), Ben u2 (admin) and Sam u3
-(not an admin), each with their own user data. The fixed access tokens tok-u1, tok-u2 and tok-u3 never expire, for
+(not an admin), each with their own user data. As in HA, frontend/set_system_data needs an admin and
+frontend/get_system_data doesn't. The fixed access tokens tok-u1, tok-u2 and tok-u3 never expire, for
 tests that skip the sign-in flow.
 
-Usage: mock_ha.py PORT [--expires-in SECONDS] [--max-msg BYTES] [--max-doc BYTES]
+Usage: mock_ha.py PORT [--expires-in SECONDS] [--max-msg BYTES]
 A refresh token "legacy-rt" exists from the start, issued to client_id http://127.0.0.1:PORT/ (the web app's own
 sign-in, as the migration copies it over).
 """
@@ -51,7 +53,7 @@ from urllib.parse import parse_qs, urlencode, urlparse
 
 PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8323
 EXPIRES = int(sys.argv[sys.argv.index('--expires-in') + 1]) if '--expires-in' in sys.argv else 1800
-arg = lambda name: int(sys.argv[sys.argv.index(name) + 1]) if name in sys.argv else 0
+MAX_MSG = int(sys.argv[sys.argv.index('--max-msg') + 1]) if '--max-msg' in sys.argv else 4 * 1024 * 1024
 ME = f'http://127.0.0.1:{PORT}'
 lock = threading.Lock()
 USERS = {
@@ -63,8 +65,7 @@ FIXED = {'tok-' + u: u for u in USERS}  # test tokens: never expire
 
 
 def conf0():
-    return {'max_msg': arg('--max-msg'), 'max_doc': arg('--max-doc'), 'down': False, 'drop_on': '', 'hang': '',
-            'delay': {}, 'fail': set(), 'sys_admin_read': False}
+    return {'max_msg': MAX_MSG, 'down': '', 'drop_on': '', 'hang': '', 'delay': {}, 'fail': set()}
 
 
 def seed():
@@ -146,16 +147,14 @@ def kill(h):
 def configure(q):
     """The sync test's switches (see the top of this file)."""
     c = S['conf']
-    for k in ('max_msg', 'max_doc'):
-        if k in q: c[k] = int(q[k] or 0)
-    for k in ('down', 'sys_admin_read'):
-        if k in q: c[k] = q[k] == '1'
+    if 'max_msg' in q: c['max_msg'] = int(q['max_msg']) if q['max_msg'] else MAX_MSG
+    if 'down' in q: c['down'] = q['down']
     for k in ('drop_on', 'hang'):
         if k in q: c[k] = q[k]
     if 'delay' in q: c['delay'] = {t: int(ms) for t, ms in (x.rsplit(':', 1) for x in q['delay'].split(',') if x)}
     if 'fail' in q: c['fail'] = {x for x in q['fail'].split(',') if x}
-    if c['down'] or q.get('drop') == '1':
-        for h in list(S['socks']): kill(h)
+    for h in list(S['socks']):
+        if c['down'] in ('1', getattr(h, 'user', None)) or q.get('drop') == '1': kill(h)
     return {**c, 'fail': sorted(c['fail'])}
 
 
@@ -208,7 +207,7 @@ class H(BaseHTTPRequestHandler):
             with lock:
                 if 'offline' in q: S['offline'] = q['offline'] == '1'
                 S['log'] = []
-                conf = configure(q)
+                conf = configure({k: v[0] for k, v in parse_qs(u.query, keep_blank_values=True).items()})
             return self.send(200, {'offline': S['offline'], **conf})
         if u.path == '/mock/state':
             with lock:
@@ -298,7 +297,7 @@ class H(BaseHTTPRequestHandler):
 
     # --- WebSocket (text frames only) ---
     def websocket(self):
-        if S['conf']['down']:
+        if S['conf']['down'] == '1':
             log('ws refused (down)'); return self.send(503, {'message': 'Unavailable'})
         while S['conf']['hang'] == 'all':  # no answer, like an HA that stopped responding
             time.sleep(0.05)
@@ -327,7 +326,10 @@ class H(BaseHTTPRequestHandler):
                 return
             if not user:
                 user = m.get('type') == 'auth' and user_of(m.get('access_token', ''))
+                if user and S['conf']['down'] == user:
+                    log('ws closed (down for', user + ')'); return
                 if user:
+                    self.user = user
                     self.ws_send({'type': 'auth_ok', 'ha_version': 'mock'})
                 else:
                     log('ws auth_invalid'); self.ws_send({'type': 'auth_invalid', 'message': 'Invalid access token'}); return
@@ -351,12 +353,8 @@ class H(BaseHTTPRequestHandler):
             with lock:
                 if t == 'auth/current_user': ok(me)
                 elif t == 'frontend/get_user_data': ok({'value': data.get(m.get('key'))})
-                elif t == 'frontend/set_user_data':
-                    if c['max_doc'] and len(json.dumps(m.get('value'))) > c['max_doc']: no('too_large', 'Document too large')
-                    else: data[m.get('key')] = m.get('value'); ok()
-                elif t == 'frontend/get_system_data':
-                    if c['sys_admin_read'] and not me['is_admin']: no('unauthorized', 'Unauthorized')
-                    else: ok({'value': S['system_data'].get(m.get('key'))})
+                elif t == 'frontend/set_user_data': data[m.get('key')] = m.get('value'); ok()
+                elif t == 'frontend/get_system_data': ok({'value': S['system_data'].get(m.get('key'))})
                 elif t == 'frontend/set_system_data':
                     if not me['is_admin']: no('unauthorized', 'Unauthorized')
                     else: S['system_data'][m.get('key')] = m.get('value'); ok()
