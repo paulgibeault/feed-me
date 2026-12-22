@@ -7696,7 +7696,7 @@ async function haNativeSignIn() {
   try {
     const t = await nCall('auth.signIn', { ha: haBase() });
     localStorage.removeItem('feedme.local'); // signing in here means syncing here
-    AC.user = null; AC.last = 0; AC.err = '';
+    wsReset(); AC.user = null; AC.last = 0; AC.err = '';
     haSave({ native: 1, access_token: t.access_token, expires: t.expires });
     renderAccount(); render(); sync();
   } catch (e) { toast(e.message); renderAccount(); }
@@ -7736,6 +7736,13 @@ function wsOpen(force) {
   const p = wsP;
   p.catch(() => { if (wsP === p) wsP = null; });
   return p;
+}
+// Signing out or in: the open socket is authenticated as whoever was signed in, so it must not carry the next
+// person's sync (it would read and write the previous person's profile). Close it; the next call opens a new one.
+function wsReset() {
+  clearTimeout(wsIdle);
+  const p = wsP; wsGen++; wsP = null;
+  p?.then(c => c.close(), () => {});
 }
 async function haCall(msg) {
   for (let i = 0; ; i++) {
@@ -8038,7 +8045,7 @@ async function accountAction(act) {
   }
   if (act === 'signout') {
     if (!await askConfirm({ title: 'Sign out of Feed Me?', body: 'Your feeds stay on this device, and stay in your Home Assistant profile.', confirmLabel: 'Sign out', danger: true })) return;
-    haSave(null); AC.user = null; AC.last = 0; lsPut('feedme.signedout', '1');
+    haSave(null); wsReset(); AC.user = null; AC.last = 0; lsPut('feedme.signedout', '1');
     if (NAUTH) nCall('auth.signOut').catch(() => {});
     return renderAccount();
   }
