@@ -85,10 +85,10 @@ echo "screenshot: $WORK/screen.png"
 # assert the audio steps (not just that they finished); the bundle and native checks still run, the exit code says
 AUDIO=0; python3 ios/scripts/check-selftest.py "$WORK/console.log" $([ "$NETWORK" = 1 ] && echo --network) || AUDIO=1
 
-# NETWORK=1: YouTube's player, in the reader through yt.html on GitHub Pages and in an article (SelfTest.ytCheck)
+# NETWORK=1: YouTube's player on the bundled page, in the reader through yt.html on GitHub Pages and in an article's
+# own iframe (SelfTest.ytCheck)
 if [ "$NETWORK" = 1 ]; then
-  xcrun simctl launch --console-pty --terminate-running-process "$SIM" "$BUNDLE_ID" \
-    -FeedMeURL "http://localhost:$APP_PORT/index.html" -FeedMeYTTest M7lc1UVf-VE > "$WORK/yt.log" 2>&1 &
+  xcrun simctl launch --console-pty --terminate-running-process "$SIM" "$BUNDLE_ID" -FeedMeYTTest M7lc1UVf-VE > "$WORK/yt.log" 2>&1 &
   L=$!
   for _ in $(seq 1 90); do grep -q "SELFTEST yt-done" "$WORK/yt.log" && break; sleep 1; done
   kill $L 2>/dev/null || true; xcrun simctl terminate "$SIM" "$BUNDLE_ID" 2>/dev/null || true
@@ -99,9 +99,12 @@ y = json.loads(m.group(1)) if m else {}
 print('SELFTEST yt ' + (m.group(1)[:600] if m else 'missing'))
 bad = [w for ok, w in [
     (bool(y), 'the yt step ran'),
+    (str(y.get('wrapper', '')).startswith('https://'), 'the bundled page uses the yt.html player page'),
     ((y.get('loaded') or {}).get('ready'), 'the reader loaded the player page'),
-    ((y.get('playing') or {}).get('state') == 1, 'the video played'),
+    ((y.get('playing') or {}).get('state') == 1 and (y.get('playing') or {}).get('podcastPaused', 0) >= 1, 'the video played (pausing the podcast)'),
     ((y.get('paused') or {}).get('state') == 2, 'the video paused'),
+    ((y.get('resumed') or {}).get('state') == 1, 'the video resumed after a seek'),
+    ((y.get('podcastStarted') or {}).get('state') == 2, 'a podcast starting paused the video'),
     ((y.get('embed') or {}).get('ready'), "an article's own YouTube iframe loaded"),
 ] if not ok]
 print('YouTube checks (network): ' + ('all passed' if not bad else 'FAILED: ' + '; '.join(bad)))
