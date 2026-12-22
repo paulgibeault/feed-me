@@ -42,6 +42,24 @@ final class AccessibilityAuditTests: XCTestCase {
         RunLoop.current.run(until: Date().addingTimeInterval(4)) // the "Subscribed" toast goes (mid-audit it can't be named)
         try audit("list")
 
+        // tapping the dimmed backdrop over an article closes the sheet and nothing else: WebKit's click from the same
+        // tap must not land on the article the closing sheet uncovers (the phone's list bar opens the Actions sheet)
+        let articleFrame = article.frame // (the list is inert, so unqueryable, while the sheet is open)
+        tap(web.buttons["More actions"])
+        let sheetItem = web.buttons["Refresh feeds"]
+        XCTAssertTrue(sheetItem.waitForExistence(timeout: 10), "the Actions sheet")
+        let sheetTop = web.staticTexts["Actions"].frame.minY
+        // at the accessibility sizes the sheet can reach up to the list's bar, so no list is left above it: tap the
+        // bar's empty middle there instead (the sheet still has to close, and nothing under it open)
+        let target = articleFrame.maxY < sheetTop - 24 ? articleFrame
+            : app.frame.height * 0.2 < sheetTop - 24 ? CGRect(x: 0, y: app.frame.height * 0.2, width: app.frame.width, height: 1)
+            : CGRect(x: app.frame.width * 0.45, y: sheetTop - 40, width: 0, height: 0) // ("Actions" sits below the sheet's top edge)
+        XCTAssertLessThan(target.midY, sheetTop - 6, "a spot on the backdrop, outside the sheet")
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: target.midX, dy: target.midY)).tap()
+        XCTAssertTrue(wait(5) { !sheetItem.exists }, "a backdrop tap closes the sheet")
+        RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+        XCTAssertFalse(web.buttons["Star"].exists, "the backdrop tap didn't also open the article underneath")
+
         // an article; the reader's buttons say what they do and what state they're in
         tap(article)
         let star = web.buttons["Star"]
@@ -96,7 +114,7 @@ final class AccessibilityAuditTests: XCTestCase {
         tap(ytAd)
         XCTAssertTrue(web.buttons["Undo skipping"].waitForExistence(timeout: 5), "Undo appears after Skip ad")
         XCTAssertTrue(web.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Continue in YouTube'")).firstMatch.exists, "Continue in YouTube shows timestamp")
-        XCTAssertTrue(web.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Queue 2 in YouTube'")).firstMatch.exists, "Queue in YouTube shows unread count")
+        XCTAssertTrue(web.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Queue 2 '")).firstMatch.exists, "Queue in YouTube shows unread count")
         tap(web.buttons["Undo skipping"])
         XCTAssertTrue(web.buttons["Open in YouTube"].waitForExistence(timeout: 5), "Undo restores the timestamp")
         tap(ytAd)
@@ -107,7 +125,7 @@ final class AccessibilityAuditTests: XCTestCase {
                 .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)))
         }
         try audit("video")
-        let ytNext = web.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Next:'")).firstMatch
+        let ytNext = web.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Next video:'")).firstMatch
         for _ in 0..<6 where !ytNext.isHittable || ytNext.frame.maxY > barTop - 8 {
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
                 .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.10)))
