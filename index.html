@@ -89,11 +89,11 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .brand-id{display:flex;align-items:center;gap:10px;min-width:0}
 .brand img{width:26px;height:26px;border-radius:7px;flex:none}
 #nav{flex:1;overflow-y:auto;padding:4px 10px calc(20px + var(--sb));overscroll-behavior:contain}
-.nav-label{font-size:calc(11px + var(--fa));text-transform:uppercase;letter-spacing:.08em;color:var(--muted);font-weight:600;padding:16px 10px 6px}
-.nav-head{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:14px 4px 4px 10px;flex-wrap:wrap}
-.nav-head .nav-label{padding:0}
-.nav-acts{display:inline-flex;align-items:center;gap:4px}
-.nav-act{display:inline-flex;align-items:center;gap:4px;padding:4px 9px;border-radius:7px;font-size:calc(12.5px + var(--fc));font-weight:600;color:var(--muted)}
+.nav-label{font-size:calc(10.5px + var(--fa));text-transform:uppercase;letter-spacing:.05em;color:var(--muted);font-weight:600;padding:16px 10px 6px}
+.nav-head{display:flex;align-items:center;justify-content:space-between;gap:4px;padding:14px 2px 4px 8px;flex-wrap:wrap}
+.nav-head .nav-label{padding:0;white-space:nowrap}
+.nav-acts{display:inline-flex;align-items:center;gap:2px;flex:none}
+.nav-act{display:inline-flex;align-items:center;gap:3px;padding:4px 6px;border-radius:7px;font-size:calc(12px + var(--fc));font-weight:600;color:var(--muted);white-space:nowrap}
 .nav-act:hover{background:var(--bg3);color:var(--text)}
 .nav-act.primary{color:var(--accent);background:var(--accent-soft)}
 .nav-act.primary:hover{filter:brightness(.97)}
@@ -154,7 +154,7 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .navpill.show{opacity:1;transform:translate(-50%,0);pointer-events:auto;visibility:visible}
 .fab{position:absolute;right:14px;bottom:calc(16px + var(--sb));z-index:7;width:calc(38px*var(--sc));height:calc(38px*var(--sc));border-radius:50%;display:grid;place-items:center;background:var(--card);color:var(--muted);box-shadow:var(--shadow),0 0 0 1px var(--border);opacity:0;transform:translateY(8px) scale(.9);pointer-events:none;visibility:hidden;transition:opacity .2s,transform .2s,visibility .2s}
 .fab .ic{width:calc(18px*var(--sc));height:calc(18px*var(--sc))}
-.fab.show{opacity:.85;transform:none;pointer-events:auto;visibility:visible}
+.fab.show{opacity:.96;transform:none;pointer-events:auto;visibility:visible}
 @media (hover:hover){.fab:hover,.navpill:hover{color:var(--accent);opacity:1}}
 .ghead{position:sticky;top:0;z-index:3;display:flex;align-items:center;gap:6px;padding:12px 10px 6px 16px;background:var(--lbg)}
 .ghead.big{padding:18px 10px 8px 16px}
@@ -171,6 +171,11 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .gread .ic{width:calc(14px*var(--sc));height:calc(14px*var(--sc))}
 @media (hover:hover){.gread:hover{color:var(--accent);border-color:var(--accent)}}
 .gopen{width:30px;height:30px}
+/* compact list headers stay tight beside dense rows; .app extends the pill's hit area back to 44pt */
+#listpane:not(.cards) .ghead{padding:7px 12px 4px 16px}
+#listpane:not(.cards) .ghead.big{padding:12px 12px 5px 16px}
+#listpane:not(.cards) .gread{position:relative;padding:3px 9px 3px 7px;min-height:26px;font-size:calc(11.5px + var(--fc));gap:4px}
+#listpane:not(.cards) .gread .ic{width:calc(13px*var(--sc));height:calc(13px*var(--sc))}
 .item{border-bottom:1px solid var(--border);cursor:pointer;position:relative}
 .item .inner{position:relative;z-index:1;padding:12px 16px;background:var(--lbg);transition:transform .22s cubic-bezier(.2,.8,.2,1)}
 .item.swiping .inner{transition:none}
@@ -196,6 +201,16 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .item.read h3{font-weight:500;color:var(--muted)}
 .item.read .thumb{opacity:.65}
 .item.unread .src::before{content:"";display:inline-block;width:max(7px,.4em);height:max(7px,.4em);border-radius:50%;background:var(--accent);margin-right:6px;vertical-align:1px}
+/* compact rows: meta + 2-line headline, no snippet, small top-aligned thumb */
+.item.row .inner{min-height:44px;padding:8px 14px 8px 16px}
+.item.row .row{gap:10px;align-items:flex-start}
+.item.row .meta{gap:5px;font-size:calc(11.5px + var(--fa));line-height:1.25;margin-bottom:2px}
+.item.row .meta .src{flex:0 1 auto;min-width:0;max-width:none}
+.item.row .meta :is(.fav,.fav-l){width:calc(14px*var(--sc));height:calc(14px*var(--sc));border-radius:3px;font-size:calc(9px*var(--sc))}
+.item.row .meta :is(.prio,.kind,.star) .ic{width:calc(12px*var(--sc));height:calc(12px*var(--sc))}
+.item.row.unread .src::before{width:max(6px,.38em);height:max(6px,.38em);margin-right:5px}
+.item.row h3{margin:0;font-size:calc(14.5px + var(--fa));line-height:1.25;-webkit-line-clamp:2}
+.item.row .thumb{width:52px;height:52px;border-radius:8px;align-self:flex-start}
 
 /* cards */
 .cards .item{border:0;margin:0 12px 14px;border-radius:16px}
@@ -240,22 +255,42 @@ button{cursor:pointer;background:none;border:0;padding:0}
 @media (hover:hover){.endread:hover{border-color:var(--accent)}}
 .item.popdot .src::before{animation:dotpop .32s var(--d,0ms) cubic-bezier(.3,1.6,.6,1) forwards}
 @keyframes dotpop{45%{transform:scale(2.1)}100%{transform:scale(0);opacity:0}}
+/* centered send-off while clearRows clears the viewport, so the screen never flashes blank */
+.clear-burst{position:absolute;inset:0;z-index:6;display:grid;place-items:center;pointer-events:none;background:radial-gradient(circle,var(--lbg) 35%,transparent 75%)}
+.cb-pill{position:relative;display:inline-flex;flex-direction:column;align-items:center;gap:6px;padding:16px 24px;border-radius:18px;background:var(--card);border:1px solid var(--border);box-shadow:var(--shadow);text-align:center}
+.cb-ic{display:grid;place-items:center;width:calc(44px*var(--sc));height:calc(44px*var(--sc));border-radius:50%;background:var(--accent);color:var(--on-accent)}
+.cb-ic .ic{width:calc(22px*var(--sc));height:calc(22px*var(--sc));stroke-width:2.4}
+.cb-pill b{font-size:calc(16px + var(--fc));color:var(--text)}
+.cb-pill small{font-size:calc(13px + var(--fc));color:var(--muted)}
+.cb-pill i{position:absolute;left:50%;top:38px;width:8px;height:8px;border-radius:2px;pointer-events:none}
 /* the ☰ button bottom right (Settings → Menu button): a round button within thumb reach, in the list's corner, so the
    mini player (which shortens #app) and the reader (which covers the list on a phone) need nothing of their own */
 @media (max-width:1180px){
   body.menu-br #btn-menu{position:absolute;right:calc(16px + var(--sr));bottom:calc(16px + var(--sb));z-index:8;width:calc(52px*var(--sc));height:calc(52px*var(--sc));border-radius:50%;background:var(--accent);color:var(--on-accent);box-shadow:var(--shadow),0 0 0 1px var(--border)}
   body.menu-br #btn-menu .ic{width:calc(22px*var(--sc));height:calc(22px*var(--sc))}
   body.has-mini.menu-br #btn-menu{bottom:16px}
-  body.menu-br #ltop{right:auto;left:calc(14px + var(--sl))}
+  /* stack back-to-top above the floating menu button instead of over headlines on the left */
+  body.menu-br #ltop{right:calc(16px + var(--sr) + 7px*var(--sc));bottom:calc(16px + var(--sb) + 52px*var(--sc) + 12px)}
   body.has-mini #ltop{bottom:16px}
-  body.menu-br #list{padding-bottom:calc(84px + var(--sb))}
-  body.menu-br:not(.reading) #toast{bottom:calc(84px + var(--sb))}
-  body.has-mini.menu-br:not(.reading) #toast{bottom:calc(var(--mini) + 78px)}
+  body.has-mini.menu-br #ltop{bottom:calc(16px + 52px*var(--sc) + 12px)}
+  body.menu-br:not(.reading):has(#toast.show) #ltop{opacity:0;pointer-events:none;visibility:hidden}
+  body.menu-br #list{padding-bottom:calc(32px + 52px*var(--sc) + var(--sb))}
+  body.has-mini.menu-br #list{padding-bottom:calc(32px + 52px*var(--sc))}
+  body.menu-br:not(.reading) #toast{bottom:calc(16px + 52px*var(--sc) + 12px + var(--sb))}
+  body.has-mini.menu-br:not(.reading) #toast{bottom:calc(var(--mini) + 16px + 52px*var(--sc) + 12px)}
 }
 @media (max-width:760px){body.menu-br.reading #btn-menu{visibility:hidden}}
 @media (min-width:1181px){#s-menupos{display:none}}
-.list-empty{padding:60px 30px;text-align:center;color:var(--muted)}
+.list-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:60%;padding:48px 28px;text-align:center;color:var(--muted)}
 .list-empty .big{font-size:calc(40px + var(--fa));margin-bottom:8px}
+.list-empty .empty-ic{display:grid;place-items:center;width:calc(56px*var(--sc));height:calc(56px*var(--sc));margin-bottom:14px;border-radius:50%;background:var(--accent-soft);color:var(--accent)}
+.list-empty .empty-ic .ic{width:calc(28px*var(--sc));height:calc(28px*var(--sc));stroke-width:2.2}
+.list-empty b{font-size:calc(18px + var(--fa));color:var(--text);letter-spacing:-.01em}
+.list-empty p{margin:6px 0 0;font-size:calc(14px + var(--fa));line-height:1.45;max-width:30ch}
+.list-empty>.btn{margin-top:14px}
+.empty-acts{display:flex;flex-wrap:wrap;justify-content:center;gap:10px;margin-top:18px}
+@media (prefers-reduced-motion:no-preference){.list-empty.caught-in{animation:caught-in .28s cubic-bezier(.2,.8,.2,1)}}
+@keyframes caught-in{from{opacity:0;transform:translateY(8px) scale(.97)}}
 
 /* shows view: provider tile grid for podcasts and video channels */
 #listpane.shows :is(#btn-layout,#btn-view,#btn-markall,#btn-search,.subbar,#newpill){display:none!important}
@@ -714,6 +749,8 @@ select.input{width:auto;padding:6px 10px}
    same sheet (the header's back button returns to the list where it was) */
 #dlg-manage .dh{gap:2px}
 #dlg-manage .dh h2{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* initial modal focus lands on the heading so the + button never opens with a focus ring on touch */
+#m-title:focus{outline:none}
 .m-search{position:sticky;top:-6px;z-index:1;margin:0 -16px 6px;padding:6px 16px 8px;background:var(--bg2)}
 .m-search .add-input-wrap .input{padding-right:12px;background:var(--card)}
 .m-gh{display:flex;align-items:center;gap:6px;margin:16px 0 0 4px;min-height:44px}
@@ -863,6 +900,9 @@ dialog.fmenu.at{position:fixed;margin:0;right:auto;bottom:auto}
 .app .setrow>input[type=checkbox]{position:absolute;inset:0;width:100%;height:100%;margin:0;--cbx:calc(100% - 2px - var(--cb)/2)}
 .app .setrow:has(>input[type=checkbox])>label{padding-right:calc(14px + var(--cb))}
 .app .btn,.app .gread,.app .seg button,.app .nav-act,.app .sadv>summary,.app .srow-btn,.app .alink,.app .mitem{min-height:44px}
+.app #listpane:not(.cards) .gread{min-height:26px}
+.app #listpane:not(.cards) .gread::after{content:"";position:absolute;inset:-9px -2px}
+.app .fab::after{content:"";position:absolute;inset:-3px}
 .app .nav-act{min-width:44px;justify-content:center;padding:6px 10px}
 .app input[type=range]{height:44px}
 .app input[type=checkbox]:focus-visible::before{outline:2px solid var(--accent);outline-offset:2px}
@@ -880,10 +920,12 @@ dialog.fmenu.at{position:fixed;margin:0;right:auto;bottom:auto}
 .dt-xl #mini .skip,.dt-xl #mini .speed{display:none}
 .dt-ax .fs-ctl{flex-wrap:wrap}
 .dt-ax .item h3{-webkit-line-clamp:8}
+.dt-ax .item.row h3{-webkit-line-clamp:6}
 .dt-ax .item p{-webkit-line-clamp:4}
 .dt-ax .item .meta,.dt-ax .ghead,.dt-ax .np-times{flex-wrap:wrap}
 .dt-ax .item .meta .src{max-width:100%}
 .dt-ax .item .thumb{width:calc(72px*var(--sc));height:calc(72px*var(--sc))}
+.dt-ax .item.row .thumb{width:calc(52px*var(--sc));height:calc(52px*var(--sc))}
 .dt-ax .gname,.dt-ax .whead .wt small,.dt-ax .pick small,.dt-ax .np-meta span,.dt-ax .btn,.dt-ax .pair-item b,.dt-ax .pair-cand b,.dt-ax .pair-cand small,.dt-ax .add-card b,.dt-ax .add-card small{white-space:normal}
 .dt-ax .pair-cand,.dt-ax .ytsearch,.dt-ax .pair-sec-row,.dt-ax .add-bar{flex-wrap:wrap}
 .dt-ax .add-input-wrap{flex-basis:100%}
@@ -1067,7 +1109,7 @@ dialog.fmenu.at{position:fixed;margin:0;right:auto;bottom:auto}
 <dialog id="dlg-manage" class="fullsheet" aria-labelledby="m-title">
   <div class="dh">
     <button type="button" class="iconbtn" id="m-back" data-ic="back" aria-label="Back to feeds" hidden></button>
-    <h2 id="m-title">Manage feeds</h2>
+    <h2 id="m-title" tabindex="-1" autofocus>Manage feeds</h2>
     <button type="button" class="iconbtn" id="m-add" data-ic="plus" aria-label="Add a feed" title="Add a feed"></button>
     <button type="button" class="iconbtn" data-close data-ic="x" aria-label="Close"></button>
   </div>
@@ -5071,7 +5113,7 @@ function itemHtml(a, v = 'row') {
     : a.video ? 'Video' : a.audio ? ['Podcast episode', left.replace(/(\d+)h/, '$1 hours').replace(/(\d+)m\b/, '$1 minutes')].filter(Boolean).join(', ') : '';
   const said = [a.title, f?.title, spokenKind, agoSpoken(a.date), a.read ? '' : 'Unread', pinned ? 'Prioritized' : '', a.starred ? 'Starred' : ''].filter(Boolean).join(', ');
   const inner = `<div class="inner" role="button" tabindex="0" aria-label="${esc(said)}">`;
-  if (v === 'row') return `<li class="${cls}" data-id="${esc(a.id)}" data-v="row">${inner}${meta}<div class="row"><div class="txt">${title}${snip}</div>${img('thumb')}</div></div></li>`;
+  if (v === 'row') return `<li class="${cls}" data-id="${esc(a.id)}" data-v="row">${inner}<div class="row"><div class="txt">${meta}${title}</div>${img('thumb')}</div></div></li>`;
   const badge = paired ? `<span class="badge">${ic('play', 'fill')}${ic('headphones')}${left || 'Paired'}</span>`
     : a.video ? `<span class="badge">${ic('play', 'fill')}Video</span>`
     : a.audio ? `<span class="badge">${ic('headphones')}${left || 'Episode'}</span>` : '';
@@ -5164,9 +5206,10 @@ function buildList() {
     // nothing to show yet because nothing could be fetched: say why, and that it comes back by itself
     else if (!S.query && !S.feeds.some(f => f.lastFetched) && navigator.onLine === false) msg = `<div class="big">📡</div><b>You're offline</b><p>Your feeds will load as soon as you're back online.</p><button class="btn" data-act="refreshall">${ic('refresh')} Try again</button>`;
     else if (!S.query && S.feeds.length && S.feeds.every(f => f.error)) msg = `<div class="big">⚠️</div><b>Couldn't load your feeds</b><p>${esc(S.feeds[0].error)}</p><button class="btn primary" data-act="refreshall">${ic('refresh')} Try again</button>`;
-    else if (S.settings.filter === 'unread') msg = `<div class="big">✨</div><b>You're all caught up</b><p>Nothing unread here.</p><button class="btn" data-act="showall">Show read articles</button>`;
+    else if (S.settings.filter === 'unread') msg = `<div class="empty-ic" aria-hidden="true">${ic('checks')}</div><b>You're all caught up</b><p>Nothing unread here.</p><div class="empty-acts"><button class="btn" data-act="showall">Show read articles</button><button class="btn" data-act="refreshall">${ic('refresh')}Refresh</button></div>`;
     else msg = `<div class="big">📭</div><b>No articles</b><p>Try refreshing.</p>`;
-    patchHTML(ul, `<li class="list-empty">${msg.replace('<div class="big">', '<div class="big" aria-hidden="true">')}</li>`);
+    const pop = caughtIn; caughtIn = false;
+    patchHTML(ul, `<li class="list-empty${pop ? ' caught-in' : ''}">${msg.replace('<div class="big">', '<div class="big" aria-hidden="true">')}</li>`);
     return;
   }
   const g = groupMode(), groups = groupArticles(arr, g);
@@ -5641,49 +5684,77 @@ function markRead(items, { kept = 0 } = {}) {
 }
 // the view's unread articles, less the ones that arrived this session and haven't been on screen yet (SEEN).
 // From the button at the end of the list (btn) the rows go with a little flourish first.
-let clearing = false;
+let clearing = false, caughtIn = false;
 function markAllRead(btn) {
   if (clearing) return;
   const un = visibleArticles().filter(a => !a.read), items = un.filter(a => SEEN.has(a.id)), kept = un.length - items.length;
   if (!btn?.isConnected || !items.length) return markRead(items, { kept });
   clearing = true;
-  clearRows(items, btn).then(() => { clearing = false; markRead(items, { kept }); });
-}
-// the rows on screen lift away one after another as their unread dots pop, then the button bursts into a check
-// (~0.85s). Only transform and opacity move, so nothing reflows and no unread row slides in from off screen before
-// the list redraws. Reduce Motion: a plain fade. Where read articles stay listed (Show: All) the rows only dim.
-function clearRows(items, btn) {
-  const ul = $('#list'), ids = new Set(items.map(a => a.id)), top = ul.getBoundingClientRect().top, bottom = top + ul.clientHeight;
   const gone = S.settings.filter === 'unread' && S.view.type !== 'starred';
+  clearRows(items, btn, { kept, gone }).finally(() => {
+    clearing = false;
+    if (gone && !kept) caughtIn = true;
+    markRead(items, { kept });
+    if (gone && !kept) $('#list').scrollTop = 0;
+  });
+}
+// the rows on screen lift away one after another as their unread dots pop, then a centered check card bursts confetti
+// (~0.85s) so the cleared viewport never flashes blank. Only transform and opacity move; clearing _h forces patchHTML
+// to replace mutated nodes instead of reusing leftover animation/done state. Reduce Motion: a plain fade.
+function clearRows(items, btn, { kept = 0, gone = true } = {}) {
+  const ul = $('#list'), ids = new Set(items.map(a => a.id)), top = ul.getBoundingClientRect().top, bottom = top + ul.clientHeight;
   const onScreen = el => { const r = el.getBoundingClientRect(); return r.bottom > top && r.top < bottom; };
-  // a day/feed heading goes too when every unread article under it does
+  // hide earlier sticky headers pinned behind the frontmost one so they don't ghost through as it fades
+  const stuck = gone ? $$('.ghead', ul).filter(el => el.getBoundingClientRect().top <= top + 1) : [];
+  stuck.slice(0, -1).forEach(el => { delete el._h; el.style.visibility = 'hidden'; });
   const rows = $$('.item, .ghead', ul).filter(el => onScreen(el) && (el.matches('.item') ? ids.has(el.dataset.id)
-    : gone && S.groups.get(el.dataset.g)?.items.every(a => a.read || ids.has(a.id))));
+    : gone && el.style.visibility !== 'hidden' && S.groups.get(el.dataset.g)?.items.every(a => a.read || ids.has(a.id))));
   const wait = ms => new Promise(r => setTimeout(r, ms));
+  const endLi = btn.parentElement;
+  rows.forEach(el => delete el._h);
+  if (endLi) delete endLi._h;
   if (!btn.animate || matchMedia('(prefers-reduced-motion: reduce)').matches) {
     rows.forEach(el => { el.style.transition = 'opacity .2s'; el.style.opacity = gone ? 0 : .5; });
+    if (gone && endLi) { endLi.style.transition = 'opacity .2s'; endLi.style.opacity = 0; }
     return wait(220);
   }
-  const step = rows.length ? Math.min(45, 420 / rows.length) : 0, ease = 'cubic-bezier(.4,0,.2,1)';
+  const step = rows.length ? Math.min(32, 260 / rows.length) : 0, ease = 'cubic-bezier(.4,0,.2,1)';
   rows.forEach((el, i) => {
-    const d = 40 + i * step;
+    const d = 20 + i * step;
     el.style.setProperty('--d', d + 'ms'); el.classList.add('popdot');
     el.animate(gone ? [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(-14px) scale(.96)' }] : [{ opacity: 1 }, { opacity: .5 }],
-      { duration: 280, delay: d + 90, easing: ease, fill: 'forwards' });
+      { duration: 240, delay: d + 60, easing: ease, fill: 'forwards' });
   });
-  const end = rows.length ? 130 + (rows.length - 1) * step + 280 : 0;
-  return wait(Math.max(0, end - 200)).then(() => {
-    btn.classList.add('done'); btn.innerHTML = ic('check') + '<span>Done</span>';
-    btn.animate([{ transform: 'scale(.86)' }, { transform: 'scale(1.08)' }, { transform: 'none' }], { duration: 320, easing: ease });
-    const css = getComputedStyle(document.documentElement), cols = ['--accent', '--star', '--accent-inv', '--muted'].map(v => css.getPropertyValue(v).trim() || 'currentColor');
-    for (let i = 0; i < 14; i++) {
-      const c = document.createElement('i'), a = i / 14 * Math.PI * 2 + Math.random() * .4, r = 36 + Math.random() * 28;
-      c.style.background = cols[i % cols.length]; btn.append(c);
-      c.animate([{ transform: 'translate(-50%,-50%) scale(1)', opacity: 1 },
-        { transform: `translate(calc(-50% + ${Math.cos(a) * r * 1.8}px), calc(-50% + ${Math.sin(a) * r}px)) rotate(${200 + i * 40}deg) scale(.4)`, opacity: 0 }],
-        { duration: 520, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'forwards' });
+  const end = rows.length ? 80 + (rows.length - 1) * step + 240 : 0;
+  // bring the burst in as rows clear (≤320ms) so the viewport never sits blank waiting for the last row
+  return wait(Math.max(0, Math.min(320, end - 240))).then(() => {
+    const host = gone ? $('#listpane') : null;
+    let burst = null;
+    const burstConfetti = target => {
+      const css = getComputedStyle(document.documentElement), cols = ['--accent', '--star', '--accent-inv', '--muted'].map(v => css.getPropertyValue(v).trim() || 'currentColor');
+      for (let i = 0; i < 14; i++) {
+        const c = document.createElement('i'), a = i / 14 * Math.PI * 2 + Math.random() * .4, r = 42 + Math.random() * 34;
+        c.style.background = cols[i % cols.length]; target.append(c);
+        c.animate([{ transform: 'translate(-50%,-50%) scale(1)', opacity: 1 },
+          { transform: `translate(calc(-50% + ${Math.cos(a) * r * 1.6}px), calc(-50% + ${Math.sin(a) * r}px)) rotate(${200 + i * 40}deg) scale(.4)`, opacity: 0 }],
+          { duration: 520, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'forwards' });
+      }
+    };
+    if (host) {
+      if (endLi) endLi.animate([{ opacity: 1 }, { opacity: 0, transform: 'scale(.9)' }], { duration: 160, easing: ease, fill: 'forwards' });
+      burst = document.createElement('div');
+      burst.className = 'clear-burst'; burst.setAttribute('aria-hidden', 'true');
+      burst.innerHTML = `<div class="cb-pill"><span class="cb-ic">${ic('check')}</span><b>${kept ? 'Caught up' : 'All caught up'}</b>${kept ? `<small>${kept} new kept above</small>` : ''}</div>`;
+      host.append(burst);
+      const pill = burst.firstElementChild;
+      pill.animate([{ opacity: 0, transform: 'scale(.86)' }, { opacity: 1, transform: 'scale(1.04)' }, { opacity: 1, transform: 'none' }], { duration: 300, easing: ease, fill: 'forwards' });
+      burstConfetti(pill);
+    } else {
+      btn.classList.add('done'); btn.innerHTML = ic('check') + '<span>Done</span>';
+      btn.animate([{ transform: 'scale(.86)' }, { transform: 'scale(1.08)' }, { transform: 'none' }], { duration: 320, easing: ease });
+      burstConfetti(btn);
     }
-    return wait(420);
+    return wait(420).finally(() => burst?.remove());
   });
 }
 function openOriginal(a = S.articles.get(S.selectedId)) { if (pairRole(a).vid) ytOpenApp(a); else if (safeUrl(a?.link)) window.open(safeUrl(a.link), '_blank', 'noopener'); }
