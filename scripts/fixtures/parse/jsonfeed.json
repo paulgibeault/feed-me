@@ -1,0 +1,38 @@
+{
+  "version": "https://jsonfeed.org/version/1.1",
+  "title": "Example JSON Feed",
+  "home_page_url": "https://json.example/",
+  "feed_url": "https://json.example/feed.json",
+  "description": "A JSON Feed",
+  "icon": "https://json.example/icon.png",
+  "authors": [{ "name": "Jo Json" }],
+  "items": [
+    {
+      "id": "1",
+      "url": "https://json.example/posts/1",
+      "title": "JSON item with HTML",
+      "content_html": "<p>Hello <b>JSON</b>.</p>",
+      "date_published": "2026-12-21T07:00:00-05:00",
+      "image": "https://json.example/img/1.jpg",
+      "authors": [{ "name": "Jo Json" }]
+    },
+    {
+      "id": 2,
+      "url": "/posts/2",
+      "title": "JSON item with text only",
+      "content_text": "Plain <text> here.",
+      "date_modified": "2026-12-20T07:00:00Z"
+    },
+    {
+      "id": "3",
+      "url": "https://json.example/episodes/3",
+      "title": "JSON podcast episode",
+      "summary": "An episode",
+      "date_published": "2026-12-19T07:00:00Z",
+      "attachments": [
+        { "url": "https://json.example/cover.jpg", "mime_type": "image/jpeg" },
+        { "url": "https://cdn.json.example/ep3.mp3", "mime_type": "audio/mpeg", "duration_in_seconds": 1830.4 }
+      ]
+    }
+  ]
+}
