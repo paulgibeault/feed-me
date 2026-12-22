@@ -15,6 +15,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { dirname, join, resolve, extname } from 'node:path';
+import { gunzipSync } from 'node:zlib';
 
 const require = createRequire(import.meta.url);
 const { webkit } = require('playwright');
@@ -23,9 +24,11 @@ const t0 = Date.now();
 const PORT = +process.env.HA_PORT || 8243;
 const HA = `http://127.0.0.1:${PORT}`;
 const APP = 'http://feedme.test'; // the page, served by the route below (no second server, no second port)
-// An older build, for the format scenario: index.html as it was before the sync format grew (#58), from git.
-const OLD_BUILD = 'ab8c8c2';
-let oldHtml = null; try { oldHtml = execFileSync('git', ['-C', root, 'show', `${OLD_BUILD}:index.html`], { maxBuffer: 64 << 20 }); } catch {}
+// Older builds, for the format scenarios, from git: index.html before the sync format grew (#66), and main before
+// stars moved into bucket keys (#58, v2).
+const OLD_BUILD = 'ab8c8c2', V1_BUILD = 'cf9cf1b';
+const gitHtml = sha => { try { return execFileSync('git', ['-C', root, 'show', `${sha}:index.html`], { maxBuffer: 64 << 20 }); } catch { return null; } };
+const oldHtml = gitHtml(OLD_BUILD), v1Html = gitHtml(V1_BUILD);
 const mockProc = spawn('python3', [join(root, 'ios/scripts/mock_ha.py'), String(PORT)], { stdio: ['ignore', 'ignore', 'inherit'] });
 
 const rows = []; let failed = 0, xpassed = 0;
@@ -46,6 +49,18 @@ const mock = {
   async config(q) { return (await fetch(HA + '/mock/config?' + new URLSearchParams(q))).json(); },
   async state() { return (await fetch(HA + '/mock/state')).json(); },
   async doc(user) { return (await this.state()).users[user]; },
+  // a user's user data keys and their sizes; a star bucket's records (gunzipped); all their star records
+  async keys(user = 'u1') { return (await fetch(`${HA}/mock/keys?user=${user}`)).json(); },
+  async value(user, key) { return (await (await fetch(`${HA}/mock/keys?user=${user}&key=${encodeURIComponent(key)}`)).json()).value; },
+  async bucket(user, key) { const v = await this.value(user, key); return v ? JSON.parse(gunzipSync(Buffer.from(v.z, 'base64'))) : {}; },
+  async stars(user = 'u1') {
+    const out = {};
+    for (const k of Object.keys(await this.keys(user)).filter(k => k.startsWith('feed_me.s.'))) Object.assign(out, await this.bucket(user, k));
+    return out;
+  },
+  // the set_user_data commands in the log from line `from` on, by key
+  async writes(from = 0) { return (await this.state()).log.slice(from).filter(l => l.startsWith('ws frontend/set_user_data')).map(l => l.split(' ')[2]); },
+  async logLen() { return (await this.state()).log.length; },
 };
 const feed = (id, title, extra = {}) => ({ id, url: `https://example.com/${id}.xml`, title, folder: '', siteUrl: '', at: 1000, fat: 1000, pat: 0, prat: 0, ...extra });
 const profile = (feeds, extra = {}) => ({ v: 1, at: 1000, feeds, gone: {}, stars: {}, ...extra });
@@ -108,6 +123,7 @@ async function device(name, def) {
     const u = new URL(route.request().url());
     if (u.origin === APP) {
       if (u.pathname === '/index-old.html' && oldHtml) return route.fulfill({ status: 200, contentType: 'text/html', body: oldHtml });
+      if (u.pathname === '/index-v1.html' && v1Html) return route.fulfill({ status: 200, contentType: 'text/html', body: v1Html });
       const f = join(root, decodeURIComponent(u.pathname));
       if (!f.startsWith(root) || !existsSync(f) || u.pathname === '/') return route.fulfill({ status: 404, body: '' });
       const type = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png' }[extname(f)] || 'application/octet-stream';
@@ -122,7 +138,7 @@ async function device(name, def) {
   const d = {
     name, ctx, page, errors, logs,
     ev: (fn, arg) => page.evaluate(fn, arg),
-    async open() { await page.goto(APP + (def.old ? '/index-old.html' : '/index.html')); await this.idle(); return this; },
+    async open() { await page.goto(APP + (def.old ? '/index-old.html' : def.v1 ? '/index-v1.html' : '/index.html')); await this.idle(def.idle); return this; },
     async reload() { await page.reload(); await this.idle(); return this; },
     idle: (ms = 8000) => page.waitForFunction(() => typeof S !== 'undefined' && S.ready && !AC.busy && (!AC.auth || AC.last || AC.err || AC.welcome), null, { timeout: ms }),
     sync: () => page.evaluate(() => T.sync()),
@@ -201,14 +217,25 @@ try {
   await scenario('stars with snapshots', async () => {
     await mock.reset({ users: { u1: profile([feed('f1', 'One')]) } });
     const [A, B] = [await device('A', {}), await device('B', {})];
-    await A.ev(() => { T.art('s1', 'f1', { html: '<p>Full <b>text</b> of the starred one</p>' }); T.star('s1', true); });
+    const long = '<p>' + 'A long article, past the old 8,000-character cap. '.repeat(400) + '</p>'; // 20,400 characters
+    await A.ev(long => {
+      T.art('s1', 'f1', { html: '<p>Full <b>text</b> of the starred one</p>' }); T.star('s1', true);
+      T.art('s2', 'f1', { html: '<p>Feed teaser</p>', full: long }); T.star('s2', true);
+    }, long);
     await A.sync(); await B.sync();
-    const b = await B.ev(() => { const a = S.articles.get('s1'); return a && { starred: a.starred, title: a.title, html: a.html }; });
+    const b = await B.ev(() => { const a = S.articles.get('s1'), c = S.articles.get('s2'); return a && { starred: a.starred, title: a.title, html: a.html, full: c?.full, shown: c && fullShown(c) }; });
     check('a star on A shows on B, which never fetched the article', b?.starred === true && b.title === 'Article s1');
     check('the snapshot carries the article\'s text', /Full <b>text<\/b>/.test(b?.html || ''));
+    check('a full text over 8,000 characters reaches B whole, and shows', b?.full?.length === long.length && b.shown === true, `${b?.full?.length} of ${long.length} characters`);
+    const d0 = await mock.doc('u1'), st0 = await mock.stars('u1');
+    check('HA: the stars are in a bucket key (gzipped), the profile is v2 with an index, inline stars empty',
+      d0.v === 2 && !Object.keys(d0.stars).length && st0.s1?.on === 1 && st0.s2?.a?.full === long && Object.values(d0.chunks).reduce((t, c) => t + c.n, 0) === 2, JSON.stringify(d0.chunks));
+    check('this device keeps only { on, at } per star in localStorage', await A.ev(() => Object.values(lsGet('feedme.stars', {})).every(s => Object.keys(s).join() === 'on,at')));
     await B.ev(() => T.star('s1', false)); await B.sync(); await A.sync();
-    const doc = await mock.doc('u1');
-    check('an unstar on B reaches A, and HA keeps it as a dated tombstone', (await A.ev(() => S.articles.get('s1').starred)) === false && doc.stars.s1?.on === 0);
+    const st = await mock.stars('u1');
+    check('an unstar on B reaches A, and HA keeps it as a dated tombstone', (await A.ev(() => S.articles.get('s1').starred)) === false && st.s1?.on === 0 && !st.s1.a);
+    const acct = await A.ev(() => T.account());
+    check('Settings: "Stars: 1 · N KB in Home Assistant", no warning', /Stars: 1 · \d+ KB in Home Assistant/.test(acct) && !/Over 10 MB/.test(acct), acct);
   });
 
   await scenario('lost update: two devices of one person sync at the same moment', async () => {
@@ -282,8 +309,8 @@ try {
     await D.ev(() => { T.star('x1', false); flush(); }); // unstarred an hour after the star in HA, with no HA
     await D.stub({ ha: HA, user: 'u1' }); // connect and sign in: the app reloads the page
     await D.reload();
-    const st = await D.ev(() => S.articles.get('x1')?.starred), doc = await mock.doc('u1');
-    expectFail('G11', 'the later unstar wins over HA\'s older star', st === false && doc.stars.x1?.on === 0, `starred=${st}, HA on=${doc.stars.x1?.on}`);
+    const st = await D.ev(() => S.articles.get('x1')?.starred), hs = (await mock.stars('u1')).x1;
+    expectFail('G11', 'the later unstar wins over HA\'s older star', st === false && hs?.on === 0, `starred=${st}, HA on=${hs?.on}`);
   });
 
   await scenario('a profile from a newer build', async () => {
@@ -294,17 +321,17 @@ try {
     check('the write went through', !r1.err && titleOf(d1.feeds, 'f1') === 'One renamed', r1.err);
     check('G3: an unknown top-level key survives an older build\'s write', d1.x_future?.readSince === 123);
     check('G3: an unknown field of a feed this build changed survives its write', d1.feeds.find(f => f.id === 'f1')?.fut === 'keep me');
-    check('a v1 profile stays v1 (nothing here needs a bump)', d1.v === 1);
-    check('Settings says nothing about updating for a v1 profile', !/Update Feed Me/.test(await A.ev(() => T.account())));
-    await mock.reset({ users: { u1: profile([feed('f1', 'One')], { v: 2, x_future: { readSince: 123 } }) } });
+    check('a v1 profile becomes v2 (its stars moved to bucket keys), with an index', d1.v === 2 && typeof d1.chunks === 'object');
+    check('Settings says nothing about updating for a v1 or v2 profile', !/Update Feed Me/.test(await A.ev(() => T.account())));
+    await mock.reset({ users: { u1: profile([feed('f1', 'One')], { v: 3, x_future: { readSince: 123 } }) } });
     await A.reload();
     const r2 = await A.ev(() => { T.edit('f1', { title: 'One renamed again' }); return T.sync(); });
     const d2 = await mock.doc('u1');
-    check('the v2 profile was read', !r2.err, r2.err);
-    check('G3: a v2 profile is not overwritten wholesale by a v1 build', d2.v === 2 && d2.x_future?.readSince === 123, `v=${d2.v}`);
+    check('the v3 profile was read', !r2.err, r2.err);
+    check('G3: a v3 profile is not overwritten wholesale by a v2 build', d2.v === 3 && d2.x_future?.readSince === 123, `v=${d2.v}`);
     check('the known fields still merge into it', titleOf(d2.feeds, 'f1') === 'One renamed again');
     check('Settings says "Update Feed Me to sync"', /Update Feed Me to sync/.test(await A.ev(() => T.account())));
-    check('a debug line gives the profile\'s size', A.logs.some(l => /^Feed Me sync: profile [\d.]+ KB, 2 feeds, 0 stars, v2 \(from a newer Feed Me/.test(l)), A.logs.filter(l => /Feed Me sync/.test(l)).pop());
+    check('a debug line gives the profile\'s size', A.logs.some(l => /^Feed Me sync: profile [\d.]+ KB, stars [\d.]+ MB in \d+ keys \(\d+ written\), 2 feeds, 0 stars, v3 \(from a newer Feed Me/.test(l)), A.logs.filter(l => /Feed Me sync/.test(l)).pop());
     // remote fields of the wrong type: nothing breaks, and each lands as its type
     await mock.reset({ users: { u1: { v: 1, at: 1000, gone: { f9: 'soon', f8: 5000 }, stars: { s1: { on: 1, at: 'x', a: { title: 7, feedId: 'f1', link: {}, date: 'garbage', dur: 'long' } }, s2: 'nope' },
       feeds: [feed('f1', 42, { folder: ['x'], siteUrl: null, at: 'yesterday', pair: 7, priority: 'yes', ft: { title: 'x' } }), { id: 5, url: 'https://example.com/n.xml' }, 'junk', null] } } });
@@ -317,9 +344,10 @@ try {
     if (!oldHtml) { check(`git show ${OLD_BUILD}:index.html (the older build)`, false); return; }
     await mock.reset({ users: { u1: profile([feed('f1', 'One'), feed('f2', 'Two')]) } }); // as v1 builds write it: no ft
     const N = await device('new', {});
+    await N.ev(() => { T.art('n1', 'f1', { full: '<p>' + 'Kept in a bucket. '.repeat(600) + '</p>' }); T.star('n1', true); });
     await N.sync();
     const d0 = await mock.doc('u1');
-    check('this build migrates a v1 profile: each feed gets ft, dated from its at, v stays 1', d0.v === 1 && d0.feeds.every(f => f.ft?.title === 1000 && f.ft?.url === 1000) && ids(d0.feeds) === 'f1,f2', JSON.stringify(d0.feeds[0]));
+    check('this build migrates a v1 profile: each feed gets ft, dated from its at (and v becomes 2)', d0.v === 2 && d0.feeds.every(f => f.ft?.title === 1000 && f.ft?.url === 1000) && ids(d0.feeds) === 'f1,f2', JSON.stringify(d0.feeds[0]));
     const O = await device('old', { old: true });
     check('the older build reads the migrated profile', ids(await O.feeds()) === 'f1,f2' && !O.errors.length, O.errors.join(' | '));
     await O.ev(() => T.edit('f1', { title: 'One renamed on old' })); await O.sync();
@@ -333,24 +361,104 @@ try {
     await O.sync();
     const fo = (await O.feeds()).find(f => f.id === 'f1');
     check('and the older build picks both up', fo.title === 'One renamed on old' && fo.folder === 'Later on new');
+    // the older build rewrote the profile as v1, without the index: this build reads every bucket and puts it back
+    check('the older build\'s write drops the index and v2 (as expected of it)', d1.v === 1 && !d1.chunks);
+    const st = await mock.stars('u1');
+    check('this build puts v2 and the index back; the star in its bucket survived', d2.v === 2 && d2.chunks && Object.values(d2.chunks).reduce((t, c) => t + c.n, 0) === 1 && st.n1?.on === 1 && st.n1.a.full.length > 10000, JSON.stringify(d2.chunks));
   });
 
-  await scenario('a profile over HA\'s 4 MiB message cap', async () => {
+  await scenario('main before this PR (v1 stars inline) and this one share a profile', async () => {
+    if (!v1Html) { check(`git show ${V1_BUILD}:index.html (the v1 build)`, false); return; }
+    const t0 = Date.now() - 3600e3;
+    await mock.reset({ users: { u1: profile([feed('f1', 'One')], { stars: { old1: { on: 1, at: t0, a: { feedId: 'f1', title: 'Starred inline', link: 'https://example.com/a/old1', date: t0, html: '<p>Inline</p>' } } } }) } });
+    const N = await device('new', {});
+    const d0 = await mock.doc('u1'), st0 = await mock.stars('u1');
+    check('this build moves a v1 profile\'s inline stars into a bucket and empties the inbox', d0.v === 2 && !Object.keys(d0.stars).length && st0.old1?.on === 1 && (await N.ev(() => S.articles.get('old1')?.starred)) === true);
+    const O = await device('v1', { v1: true });
+    check('the v1 build reads the v2 profile; Settings says "Update Feed Me"', ids(await O.feeds()) === 'f1' && /Update Feed Me/.test(await O.ev(() => T.account())) && !O.errors.length, O.errors.join(' | '));
+    await O.ev(() => { T.art('o1', 'f1', { html: '<p>Starred on the v1 build</p>' }); T.star('o1', true); T.edit('f1', { title: 'One renamed on v1' }); });
+    await O.sync();
+    const d1 = await mock.doc('u1');
+    check('the v1 build\'s write keeps v2 and the index; its star is in the inbox', d1.v === 2 && JSON.stringify(d1.chunks) === JSON.stringify(d0.chunks) && d1.stars.o1?.on === 1);
+    await N.sync();
+    const d2 = await mock.doc('u1'), st2 = await mock.stars('u1');
+    const n2 = await N.ev(() => ({ o1: S.articles.get('o1')?.starred, html: S.articles.get('o1')?.html, title: S.feedMap.get('f1')?.title }));
+    check('this build folds the v1 build\'s star into a bucket, empties the inbox, and shows it', n2.o1 === true && /Starred on the v1 build/.test(n2.html) && st2.o1?.on === 1 && !Object.keys(d2.stars).length, JSON.stringify(n2));
+    check('and gets the v1 build\'s rename', n2.title === 'One renamed on v1');
+    await new Promise(r => setTimeout(r, 20));
+    await O.ev(() => T.star('o1', false)); await O.sync(); await N.sync();
+    check('an unstar on the v1 build reaches this one and the bucket', (await N.ev(() => S.articles.get('o1')?.starred)) === false && (await mock.stars('u1')).o1?.on === 0);
+    // the v1 build writes its whole star list to the inbox on each sync; nothing new: no bucket is written
+    await O.sync(); const from = await mock.logLen(); await N.sync();
+    const w = await mock.writes(from);
+    check('once converged, the v1 build\'s re-sent stars write no bucket', !w.some(k => k.startsWith('feed_me.s.')), w.join(' '));
+  });
+
+  await scenario('2,000 full-text stars (G4): over HA\'s 4 MiB message cap in all, never in one message', async () => {
     await mock.reset({ users: { u1: profile([feed('f1', 'One')]) } }); // the mock's default cap: 4 MiB, as HA
     const A = await device('A', {});
-    const N = 560;
-    const size = await A.ev(N => {
-      const body = '<p>' + 'Long-form text. '.repeat(490) + '</p>'; // just under the 8,000-character snapshot cap
-      // starred without starChanged (as before accounts): mergeSync still snapshots them all, and the 4 MB of
-      // snapshots stay out of localStorage, whose quota is #41's business, not this check's
-      for (let i = 0; i < N; i++) T.art('big' + i, 'f1', { html: body, starred: true });
-      return JSON.stringify(mergeSync(null)).length;
+    const N = 2000;
+    // articles of about 20,000 characters of word-like text (it gzips about as well as real prose), starred before
+    // accounts (no starChanged: the uploads are this check's business)
+    const raw = await A.ev(N => {
+      let x = 7; const rnd = () => { x = Math.imul(x ^ (x >>> 15), 0x2c1b3c6d) + 0x6d2b79f5 | 0; return (x >>> 0) / 4294967296; };
+      const abc = 'etaoinshrdlcumwfgypbvkjxqz', vocab = Array.from({ length: 5000 }, () => Array.from({ length: 2 + Math.floor(rnd() * rnd() * 10) }, () => abc[Math.floor(rnd() * rnd() * 26)]).join(''));
+      let total = 0;
+      for (let i = 0; i < N; i++) {
+        let html = '';
+        while (html.length < 20000) html += '<p>' + Array.from({ length: 40 + Math.floor(rnd() * 60) }, () => vocab[Math.floor(rnd() * rnd() * 5000)]).join(' ') + '.</p>';
+        T.art('big' + i, 'f1', { html, starred: true }); total += html.length;
+      }
+      return total;
     }, N);
-    const r = await A.sync(), st = await mock.state();
-    console.log(`  ${N} long stars: a ${(size / 1048576).toFixed(2)} MiB profile; sync said "${r.err}"`);
-    check('the mock closed the socket as HA does (1009, message too big)', size > 4 * 1048576 && st.log.some(l => l.startsWith('ws message too big')));
-    expectFail('G4', `${N} long-form stars still sync (snapshots bounded under the cap)`, !r.err && Object.keys(st.users.u1.stars).length === N, `${(size / 1048576).toFixed(2)} MiB`);
-    expectFail('G4', 'a profile over 4 MiB doesn\'t lose the connection (refused with a clear size error instead)', !/connection|reach/i.test(r.err), `"${r.err}"`);
+    let t = Date.now();
+    const r = await A.sync();
+    const up = (Date.now() - t) / 1000, keys = await mock.keys('u1'), st = await mock.state();
+    const buckets = Object.entries(keys).filter(([k]) => k.startsWith('feed_me.s.')), total = Object.values(keys).reduce((x, y) => x + y, 0);
+    const biggest = Math.max(...buckets.map(([, n]) => n));
+    console.log(`  ${N} stars, ${(raw / 1e6).toFixed(1)} MB of HTML: ${(total / 1e6).toFixed(2)} MB in HA (${buckets.length} bucket keys, the biggest ${(biggest / 1048576).toFixed(2)} MiB, profile ${(keys.feed_me / 1024).toFixed(1)} KB); uploaded in ${up.toFixed(1)} s`);
+    check(`G4: ${N} full-text stars sync, all of them, without losing the connection`, !r.err && !st.log.some(l => l.startsWith('ws message too big')) && Object.values(st.users.u1.chunks).reduce((x, c) => x + c.n, 0) === N, `"${r.err}"`);
+    check('G4: no message over the 3 MiB budget, though the whole is over 4 MiB', total > 4 * 1048576 && biggest < 3 * 1048576, `${(total / 1048576).toFixed(1)} MiB in all`);
+    // a second device, fresh: every star, full text and all
+    t = Date.now();
+    const B = await device('B', { idle: 60000 });
+    const down = (Date.now() - t) / 1000;
+    const b = await B.ev(() => ({ n: [...S.articles.values()].filter(a => a.starred).length, html: S.articles.get('big1234')?.html, err: AC.err }));
+    const a = await A.ev(() => S.articles.get('big1234').html);
+    console.log(`  a fresh device opened and got them in ${down.toFixed(1)} s`);
+    check(`a fresh device gets all ${N}, each with its full text`, b.n === N && b.html === a && !b.err, `${b.n} stars; ${b.html?.length} of ${a.length} characters ${b.err}`);
+    // one more star: one bucket and the profile are written, nothing else
+    const from = await mock.logLen();
+    await A.ev(() => { T.art('one-more', 'f1', { html: '<p>One more</p>' }); T.star('one-more', true); });
+    const r2 = await A.sync(), w = await mock.writes(from);
+    check('one more star writes its bucket and the profile, no other bucket', !r2.err && w.length === 2 && w[0].startsWith('feed_me.s.') && w[1] === 'feed_me', w.join(' '));
+    const from2 = await mock.logLen(); await B.sync(); await A.sync();
+    const w2 = await mock.writes(from2);
+    check('B picks it up by reading that bucket; then nothing is written', (await B.ev(() => S.articles.get('one-more')?.starred)) === true && !w2.length, w2.join(' '));
+    const acct = await A.ev(() => T.account()), mb = (await A.ev(() => AC.stored)) / 1e6;
+    check('Settings: "Stars: 2,001 · N MB in Home Assistant"', new RegExp(`Stars: 2,001 · ${mb.toFixed(1).replace('.', '\\.')} MB in Home Assistant`).test(acct), acct);
+    check('Settings warns past 10 MB (and only then)', /Over 10 MB/.test(acct) === mb > 10, `${mb.toFixed(1)} MB`);
+    console.log(`  Settings: ${acct.match(/Stars:[^.]*\.\d MB in Home Assistant/)?.[0]}`);
+  });
+
+  await scenario('one star too big for a message; a profile too big', async () => {
+    await mock.reset({ users: { u1: profile([feed('f1', 'One')]) } });
+    const A = await device('A', {});
+    // 5 million random characters: gzipped and base64'd it's still over 4 MiB
+    await A.ev(() => {
+      const c = 'abcdefghijklmnopqrstuvwxyz0123456789'; let s = '';
+      for (let i = 0; i < 5e6; i += 1000) s += Array.from({ length: 1000 }, () => c[Math.floor(Math.random() * 36)]).join('');
+      T.art('huge', 'f1', { html: '<p>' + s + '</p>', text: 'A huge article' }); T.star('huge', true);
+      T.art('small', 'f1', { html: '<p>Small</p>' }); T.star('small', true);
+    });
+    const r = await A.sync(), st = await mock.stars('u1'), log = (await mock.state()).log;
+    check('the star syncs without its full text (title and summary kept); nothing loses the connection', !r.err && st.huge?.on === 1 && !st.huge.a.html && st.huge.a.title === 'Article huge' && st.small?.on === 1 && !log.some(l => l.startsWith('ws message too big')), `"${r.err}"`);
+    // the profile itself over the budget: refused here with a clear error, not sent for HA to drop the connection
+    const e = await A.ev(async () => { try { await pushSync({ v: 2, feeds: [], gone: {}, stars: {}, pad: 'x'.repeat(3.2e6) }); return ''; } catch (e) { return e.message; } });
+    check('G4: a profile over the budget is refused with a clear size error, not a lost connection', /too big/.test(e) && !(await mock.state()).log.some(l => l.startsWith('ws message too big')), `"${e}"`);
+    // and HA (the mock) does drop a message over 4 MiB, as the budget assumes
+    const e2 = await A.ev(async () => { try { await haCall({ type: 'frontend/set_user_data', key: 'x', value: 'x'.repeat(4.3e6) }); return ''; } catch (e) { return e.message; } });
+    check('the mock closes the socket over 4 MiB, as HA does (1009, message too big)', /connection/i.test(e2) && (await mock.state()).log.some(l => l.startsWith('ws message too big')), `"${e2}"`);
   });
 
   await scenario('plain http address', async () => {

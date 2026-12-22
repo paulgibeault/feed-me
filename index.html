@@ -7638,7 +7638,8 @@ function onKey(e) {
 
 /* ---------- your account (Home Assistant) ---------- */
 // Optional sync with the user's own Home Assistant server: keeps subscriptions and starred articles in their HA
-// profile (frontend user data, key feed_me). Read state, settings and the article cache stay on this device.
+// profile (frontend user data: key feed_me, and starred articles' full text in feed_me.s.*). Read state, settings and
+// the article cache stay on this device.
 // Merging: every feed and star carries the time it last changed, removed feeds and unstars leave a dated tombstone,
 // and the newest change wins, so two devices never undo each other. Each write reads the profile first.
 const AC = { auth: null, user: null, starter: null, sig: null, applying: false, busy: null, again: false, last: 0, err: '', welcome: null, newer: 0, size: 0, stored: 0, stars: 0, wrote: 0 };
@@ -7987,6 +7988,9 @@ const STAR_KEYS = Array.from({ length: STAR_N }, (_, i) => 's.' + i.toString(16)
 const starBucket = id => STAR_KEYS[parseInt(fnv(id, 0x811c9dc5), 36) % STAR_N];
 const starHash = recs => hash(JSON.stringify(Object.keys(recs).sort().map(id => [id, recs[id].on, recs[id].at])));
 const starsOn = recs => Object.values(recs).filter(s => s.on).length;
+// A star this device doesn't have the article for makes its bucket be read again (the articles were lost, say);
+// unless the bucket was read and had no snapshot for it either.
+const STAR_HOLLOW = new Set();
 const utf8Len = s => new TextEncoder().encode(s).length;
 const inChunks = c => isObj(c) ? Object.fromEntries(STAR_KEYS.filter(k => isObj(c[k]) && typeof c[k].h === 'string')
   .map(k => [k, { h: c[k].h, n: Number.isInteger(c[k].n) && c[k].n >= 0 ? c[k].n : 0, b: Number.isInteger(c[k].b) && c[k].b >= 0 ? c[k].b : 0 }])) : null;
@@ -8030,7 +8034,7 @@ async function syncStars(r) {
   const out = {}, want = [];
   for (const [k, L] of by) {
     const n = Object.keys(L).length;
-    if (idx && (idx[k] ? idx[k].h === starHash(L) && !Object.entries(L).some(([id, s]) => s.on && !S.articles.has(id)) : !n)) {
+    if (idx && (idx[k] ? idx[k].h === starHash(L) && !Object.entries(L).some(([id, s]) => s.on && !S.articles.has(id) && !STAR_HOLLOW.has(id)) : !n)) {
       if (idx[k]) out[k] = idx[k];
       Object.assign(mine, L);
     } else want.push(k);
@@ -8053,6 +8057,7 @@ async function syncStars(r) {
       M[id] = s;
     }
     applyStars(M);
+    for (const [id, s] of Object.entries(M)) if (s.on && !S.articles.has(id)) STAR_HOLLOW.add(id); // no snapshot to show: not re-read every sync
     if (!Object.keys(M).length) { if (got[i] != null) { await haCall({ type: 'frontend/set_user_data', key: `${SYNC_KEY}.${k}`, value: null }); wrote++; } continue; }
     if (got[i] != null && syncCanon(M) === syncCanon(R)) out[k] = { h: starHash(M), n: starsOn(M), b: utf8Len(JSON.stringify(got[i])) };
     else {
@@ -8212,7 +8217,7 @@ function renderAppAccount(el) {
   } else {
     el.innerHTML = sect + `<div class="sgroup">` + (AC.auth
       ? `<div class="setrow"><span>${u ? `Signed in as <b>${esc(u.name)}</b>` : 'Signed in'}<br><span class="hint">${off ? 'Not syncing on this phone' : AC.err ? `Couldn't sync: ${esc(AC.err)}` : AC.newer ? 'Update Feed Me to sync everything: a newer version saved this profile. Feeds and stars still sync.' : AC.last ? `Synced ${AC.last > Date.now() - 60e3 ? 'just now' : ago(AC.last) + ' ago'}` : 'Syncing…'}</span></span><button class="btn" data-acct="signout">Sign out</button></div>`
-        + (AC.stored && !off ? `<div class="setrow"><span>Stars: ${AC.stars.toLocaleString()} · ${(AC.stored / 1e6).toFixed(1)} MB in Home Assistant${AC.stored > STORED_WARN ? `<br><span class="hint" style="color:var(--text)">Over ${STORED_WARN / 1e6} MB, Home Assistant slows down: it rewrites all of it on every save, and every backup carries it. Unstarring articles you no longer need makes it smaller.</span>` : ''}</span></div>` : '')
+        + (AC.stored && !off ? `<div class="setrow"><span>Stars: ${AC.stars.toLocaleString()} · ${AC.stored < 1e6 ? Math.max(1, Math.round(AC.stored / 1e3)) + ' KB' : (AC.stored / 1e6).toFixed(1) + ' MB'} in Home Assistant${AC.stored > STORED_WARN ? `<br><span class="hint" style="color:var(--text)">Over ${STORED_WARN / 1e6} MB, Home Assistant slows down: it rewrites all of it on every save, and every backup carries it. Unstarring articles you no longer need makes it smaller.</span>` : ''}</span></div>` : '')
         + (u?.is_admin ? `<div class="setrow"><span>Starter feeds for new accounts<br><span class="hint">${AC.starter ? `${AC.starter.starter.length} feeds from ${esc(AC.starter.by || 'an admin')}` : 'Not set (using built-in list)'}</span></span><button class="btn" data-acct="starter">Use my ${S.feeds.length}</button></div>` : '')
       : `<div class="setrow"><span>Not signed in<br><span class="hint">Sign in with Home Assistant to sync feeds and stars across devices.</span></span><button class="btn primary" data-acct="signin">Sign in</button></div>`)
       + `<div class="setrow"><label for="s-ha-nosync">Don't sync on this phone<br><span class="hint">Subscriptions and stars stay on this phone only.</span></label><input type="checkbox" id="s-ha-nosync" data-acct="nosync"${off ? ' checked' : ''}></div>`
