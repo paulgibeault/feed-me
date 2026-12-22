@@ -418,7 +418,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
             Task { replyHandler(await Downloads.shared.all(), nil) }
         case "net": replyHandler(NetState.shared.state, nil)
         case "app.keepAlive": keepAlive(args["on"] as? Bool ?? false); replyHandler(true, nil)
-        case "icon.save": // a site's icon, from the site itself (the page finds it; see findIcon in index.html)
+        case "icon.save": // a site's icon, from the site itself (the page finds it; see findIcon in app.js)
             guard let s = args["url"] as? String, let u = URL(string: s), u.isWebURL else { return replyHandler(nil, "Bad URL") }
             Task {
                 do { replyHandler(try await ImageStore.shared.saveIcon(u, fresh: args["fresh"] as? Bool ?? false), nil) }

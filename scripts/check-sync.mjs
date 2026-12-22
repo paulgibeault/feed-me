@@ -139,7 +139,7 @@ async function device(name, def) {
       if (u.pathname === '/index-v1.html' && v1Html) return route.fulfill({ status: 200, contentType: 'text/html', body: v1Html });
       const f = join(root, decodeURIComponent(u.pathname));
       if (!f.startsWith(root) || !existsSync(f) || u.pathname === '/') return route.fulfill({ status: 404, body: '' });
-      const type = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png' }[extname(f)] || 'application/octet-stream';
+      const type = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png' }[extname(f)] || 'application/octet-stream';
       return route.fulfill({ status: 200, contentType: type, body: readFileSync(f) });
     }
     if (u.origin === HA) return route.continue();

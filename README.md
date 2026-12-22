@@ -4,11 +4,11 @@ A calm, private RSS, podcast, and video reader for iPhone (iOS 17+). On first la
 
 Zero third-party dependencies, no developer server, no accounts, and no tracking — feeds come straight from their publishers directly over HTTPS, and your data stays on your iPhone (or optionally syncs through your own Home Assistant). See [Data Sovereignty in Feed Me](docs/ethos.md) for the principles and how the code enforces them.
 
-*(Note: the earlier standalone web PWA prototype and its proxy/self-hosting infrastructure have been retired in favor of the iOS app. The UI still lives in `index.html` and `icon.svg`, bundled directly into the app at build time.)*
+*(Note: the earlier standalone web PWA prototype and its proxy/self-hosting infrastructure have been retired in favor of the iOS app. The UI still lives in `index.html` (with `core.js`, `pair.js`, `app.js` and `app.css`, plain files with no build step) and `icon.svg`, bundled directly into the app at build time.)*
 
 ## iPhone app
 
-`ios/` contains the native iOS app, which bundles `index.html` and `icon.svg` into `FeedMe.app/web/` and backs it with native Swift subsystems: direct HTTPS fetching (no CORS proxies, never rss2json), native `AVPlayer` podcast & video playback with Lock Screen / AirPods controls and background downloads, publisher-sourced site icons, Home Screen & Lock Screen widgets, Siri & Shortcuts, the "Add to Feed Me" share extension, and optional Home Assistant sync.
+`ios/` contains the native iOS app, which bundles `index.html`, its scripts and style sheet, and `icon.svg` into `FeedMe.app/web/` and backs it with native Swift subsystems: direct HTTPS fetching (no CORS proxies, never rss2json), native `AVPlayer` podcast & video playback with Lock Screen / AirPods controls and background downloads, publisher-sourced site icons, Home Screen & Lock Screen widgets, Siri & Shortcuts, the "Add to Feed Me" share extension, and optional Home Assistant sync.
 
 - Architecture, native bridge, simulator tests, and local builds: [ios/README.md](ios/README.md)
 - TestFlight & App Store release workflow: [docs/app-store.md](docs/app-store.md)

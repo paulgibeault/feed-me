@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Checks the full-article extractor (extractArticle and its tidyLead step in index.html) in a real browser engine.
+// Checks the full-article extractor (extractArticle and its tidyLead step in app.js) in a real browser engine.
 //
 //   node scripts/check-extract.mjs                       # synthetic cases: what must go, and what must stay
 //   node scripts/check-extract.mjs --pages DIR --base OLD.html

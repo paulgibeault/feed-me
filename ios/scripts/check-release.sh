@@ -56,5 +56,18 @@ for p in "$APP/PrivacyInfo.xcprivacy" "$APP"/PlugIns/*.appex/PrivacyInfo.xcpriva
   [ "$(/usr/libexec/PlistBuddy -c 'Print :NSPrivacyTracking' "$p")" = false ] && ! /usr/libexec/PlistBuddy -c 'Print :NSPrivacyCollectedDataTypes:0' "$p" >/dev/null 2>&1 \
     && echo "ok: ${p#"$APP"/}: no tracking, no data collected" || fail "$p declares tracking or collected data"
 done
+# the bundled page (#49): its files; every <script> of index.html one AppScheme nonces (a bare <script> or <script src=);
+# and script-src the nonce alone, with no 'self' and no 'unsafe-inline'
+WEB="$APP/web"
+for f in index.html core.js pair.js app.js app.css icon.svg; do [ -s "$WEB/$f" ] || fail "web/$f is missing from the app"; done
+srcs=$(grep -o '<script src="[^"]*"' "$WEB/index.html" | sed 's/.*src="//; s/"$//' | tr '\n' ' ')
+[ "$srcs" = "core.js pair.js app.js " ] && echo "ok: index.html loads core.js, pair.js, app.js, in that order" || fail "index.html's script files: $srcs"
+other=$(grep -o '<script[^>]*>' "$WEB/index.html" | grep -v -e '^<script>$' -e '^<script src="[a-z]*\.js">$' -e '^<script type="application/json"' || true)
+[ -z "$other" ] && echo "ok: every script tag in index.html is one AppScheme nonces" || fail "script tags AppScheme won't nonce: $other"
+grep -qF 'replacingOccurrences(of: "<script src=", with: "<script nonce=' ios/FeedMe/AppScheme.swift || fail "AppScheme.swift doesn't nonce <script src=…> tags"
+csp=$(grep -o '"script-src [^"]*"' ios/FeedMe/AppScheme.swift || true)
+if [ "$(grep -c . <<<"$csp")" = 1 ] && grep -q "^\"script-src 'nonce-[^ ]*'\"$" <<<"$csp" && ! grep -qiE "unsafe-inline|'self'" <<<"$csp"; then
+  echo "ok: script-src is the nonce alone, no 'self', no 'unsafe-inline' ($csp)"
+else fail "script-src isn't the nonce alone: ${csp:-not found}"; fi
 echo "release checks: $([ $bad = 0 ] && echo 'all passed' || echo FAILED)"
 exit $bad

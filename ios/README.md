@@ -1,14 +1,14 @@
 # Feed Me for iPhone
 
 A native iOS app around the bundled Feed Me interface. At build time the "Bundle web page"
-build phase (`scripts/bundle-web.sh`) copies `../index.html` and `../icon.svg` into
-`FeedMe.app/web/` and stamps the version meta with the app's version and build; `FeedMe/AppScheme.swift` serves them
-as `feedme-app://app/index.html`. The app starts with no Home Assistant at all, and UI changes reach the app with a new build.
+build phase (`scripts/bundle-web.sh`) copies `../index.html`, its scripts and style sheet (`core.js`, `pair.js`,
+`app.js`, `app.css`) and `../icon.svg` into `FeedMe.app/web/` and stamps the version meta with the app's version and build; `FeedMe/AppScheme.swift` serves them
+as `feedme-app://app/index.html`, with a fresh CSP nonce on each of the page's `<script>` tags (no `'self'` in `script-src`). The app starts with no Home Assistant at all, and UI changes reach the app with a new build.
 Native code provides what a web page can't do on iOS: podcast audio that AirPods and the lock screen can always
 pause **and resume** (iOS freezes a web page a few seconds after its audio stops), direct HTTPS fetching, offline downloads, Siri and Shortcuts, `feedme://`
 links, Home Screen and Lock Screen widgets, and "Add to Feed Me" in the share sheet (below).
 
-The page and the app talk through `window.native` (injected by `FeedMe/bridge.js`). In `index.html`,
+The page and the app talk through `window.native` (injected by `FeedMe/bridge.js`). In `app.js`,
 `NativeAudio` drives the native `AVPlayer` when `window.native.caps` includes `audio`.
 
 | File | What it does |

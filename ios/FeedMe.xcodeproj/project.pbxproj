@@ -342,6 +342,10 @@
 			inputPaths = (
 				"$(SRCROOT)/../index.html",
 				"$(SRCROOT)/../icon.svg",
+				"$(SRCROOT)/../core.js",
+				"$(SRCROOT)/../pair.js",
+				"$(SRCROOT)/../app.js",
+				"$(SRCROOT)/../app.css",
 				"$(SRCROOT)/scripts/bundle-web.sh",
 			);
 			name = "Bundle web page";
@@ -350,6 +354,10 @@
 			outputPaths = (
 				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/web/index.html",
 				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/web/icon.svg",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/web/core.js",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/web/pair.js",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/web/app.js",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/web/app.css",
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/bash;
