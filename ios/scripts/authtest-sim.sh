@@ -19,15 +19,19 @@ trap 'kill $P1 $P2 2>/dev/null || true' EXIT
 
 # by its id: a name alone means the newest iOS, and some simulators (iPhone 15 Pro here) only have an older one
 UDID=$(xcrun simctl list devices available -j | python3 -c 'import json, sys; print(next(d["udid"] for r in json.load(sys.stdin)["devices"].values() for d in r if d["name"] == sys.argv[1]))' "$SIM")
+# the app's bundle ID, from the project (not hard-coded), as in selftest-sim.sh; BUNDLE_ID overrides it
+BUNDLE_ID=${BUNDLE_ID:-$(xcodebuild -project ios/FeedMe.xcodeproj -scheme FeedMe -showBuildSettings -json 2>/dev/null \
+  | python3 -c 'import json, sys; print(next(t["buildSettings"]["PRODUCT_BUNDLE_IDENTIFIER"] for t in json.load(sys.stdin) if t["target"] == "FeedMe"))')} ||
+  { echo "couldn't read PRODUCT_BUNDLE_IDENTIFIER (xcodebuild -showBuildSettings failed); set BUNDLE_ID" >&2; exit 1; }
 xcodebuild -project ios/FeedMe.xcodeproj -scheme FeedMe -destination "id=$UDID" \
   -derivedDataPath "$WORK/dd" build -quiet
 xcrun simctl boot "$SIM" 2>/dev/null || true
 xcrun simctl bootstatus "$SIM" -b >/dev/null
-xcrun simctl uninstall "$SIM" dev.garage.feedme 2>/dev/null || true # fresh page storage (the app resets its Keychain item)
+xcrun simctl uninstall "$SIM" "$BUNDLE_ID" 2>/dev/null || true # fresh page storage (the app resets its Keychain item)
 xcrun simctl install "$SIM" "$WORK/dd/Build/Products/Debug-iphonesimulator/FeedMe.app"
 
 # the mock HA's sign-in page: Feed Me's own index.html, which must declare the feedme:// redirect in its first 10 kB
-xcrun simctl launch --console-pty --terminate-running-process "$SIM" dev.garage.feedme \
+xcrun simctl launch --console-pty --terminate-running-process "$SIM" "$BUNDLE_ID" \
   -FeedMeURL "http://localhost:$APP_PORT/index.html" -FeedMeAuthTest "http://127.0.0.1:$HA_PORT" \
   -haClientID "http://localhost:$APP_PORT/index.html" -FeedMeAuthBypass "$([ "${AUTH_BYPASS:-0}" = 1 ] && echo YES || echo NO)" \
   > "$WORK/console.log" 2>&1 &
@@ -72,13 +76,13 @@ echo "screenshot: $WORK/screen.png"
 # served index.html, so the phone sees it declare the redirect but HA can't fetch it.
 PUBLIC="http://localhost:$APP_PORT/index.html"; LOCAL="http://127.0.0.1:$HA_PORT/local/feed-me/"
 curl -fsS "http://127.0.0.1:$HA_PORT/mock/config?offline=1" >/dev/null
-xcrun simctl launch --console-pty --terminate-running-process "$SIM" dev.garage.feedme \
+xcrun simctl launch --console-pty --terminate-running-process "$SIM" "$BUNDLE_ID" \
   -FeedMeURL "http://localhost:$APP_PORT/index.html" -FeedMeAuthTest "http://127.0.0.1:$HA_PORT" -FeedMeAuthClientTest YES \
   -haPublicClientID "$PUBLIC" -FeedMeAuthCancelAfter 6 -FeedMeAuthTryOther YES \
   -FeedMeAuthBypass "$([ "${AUTH_BYPASS:-0}" = 1 ] && echo YES || echo NO)" > "$WORK/console-client.log" 2>&1 &
 L=$!
 for _ in $(seq 1 90); do grep -q "SELFTEST-AUTH client-done" "$WORK/console-client.log" && break; sleep 1; done
-kill $L 2>/dev/null || true; xcrun simctl terminate "$SIM" dev.garage.feedme 2>/dev/null || true
+kill $L 2>/dev/null || true; xcrun simctl terminate "$SIM" "$BUNDLE_ID" 2>/dev/null || true
 grep -o "SELFTEST-AUTH client.*" "$WORK/console-client.log" || { echo "client_id case: no output; see $WORK/console-client.log"; exit 1; }
 python3 - "$WORK/console-client.log" "$PUBLIC" "$LOCAL" <<'PY'
 import json, re, sys

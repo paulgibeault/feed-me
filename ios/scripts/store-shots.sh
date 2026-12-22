@@ -30,6 +30,10 @@ trap cleanup EXIT
 
 # by its id: a name alone means the newest iOS, and some simulators only have an older one
 UDID=$(xcrun simctl list devices available -j | python3 -c 'import json, sys; print(next(d["udid"] for r in json.load(sys.stdin)["devices"].values() for d in r if d["name"] == sys.argv[1]))' "$SIM")
+# the app's bundle ID, from the project (not hard-coded), as in selftest-sim.sh; BUNDLE_ID overrides it
+BUNDLE_ID=${BUNDLE_ID:-$(xcodebuild -project ios/FeedMe.xcodeproj -scheme FeedMe -showBuildSettings -json 2>/dev/null \
+  | python3 -c 'import json, sys; print(next(t["buildSettings"]["PRODUCT_BUNDLE_IDENTIFIER"] for t in json.load(sys.stdin) if t["target"] == "FeedMe"))')} ||
+  { echo "couldn't read PRODUCT_BUNDLE_IDENTIFIER (xcodebuild -showBuildSettings failed); set BUNDLE_ID" >&2; exit 1; }
 [ "${NOBUILD:-0}" = 1 ] || xcodebuild -project ios/FeedMe.xcodeproj -scheme FeedMe -destination "id=$UDID" \
   -derivedDataPath "$WORK/dd" FEEDME_EXTENSIONS=YES build -quiet
 xcrun simctl boot "$UDID" 2>/dev/null || true
@@ -38,7 +42,7 @@ LOOK=$(xcrun simctl ui "$UDID" appearance 2>/dev/null || true); case "$LOOK" in 
 xcrun simctl ui "$UDID" appearance light
 xcrun simctl status_bar "$UDID" override --time 9:41 --dataNetwork wifi --wifiMode active --wifiBars 3 \
   --cellularMode active --cellularBars 4 --operatorName '' --batteryState discharging --batteryLevel 100
-xcrun simctl uninstall "$UDID" dev.garage.feedme 2>/dev/null || true
+xcrun simctl uninstall "$UDID" "$BUNDLE_ID" 2>/dev/null || true
 xcrun simctl install "$UDID" "$APP"
 
 # the size class, from a first screenshot
@@ -53,7 +57,7 @@ esac
 OUT=ios/build/store-shots/$SIZE; rm -rf "$OUT"; mkdir -p "$OUT"
 
 LOG="$WORK/store-shots.log"
-xcrun simctl launch --console-pty --terminate-running-process "$UDID" dev.garage.feedme -FeedMeStoreShots "$BASE" > "$LOG" 2>&1 &
+xcrun simctl launch --console-pty --terminate-running-process "$UDID" "$BUNDLE_ID" -FeedMeStoreShots "$BASE" > "$LOG" 2>&1 &
 L=$!
 seen=""
 for _ in $(seq 1 1200); do
@@ -66,7 +70,7 @@ for _ in $(seq 1 1200); do
   sleep 0.2
 done
 grep -o "SELFTEST shot-log.*\|SELFTEST shot-error.*" "$LOG" || true
-xcrun simctl terminate "$UDID" dev.garage.feedme 2>/dev/null || true
+xcrun simctl terminate "$UDID" "$BUNDLE_ID" 2>/dev/null || true
 grep -q "SELFTEST shots-done" "$LOG" || { echo "the steps did not finish; see $LOG"; exit 1; }
 if grep -q "SELFTEST shot-error" "$LOG"; then echo "a step failed (shot-error above); see $LOG"; exit 1; fi
 

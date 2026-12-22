@@ -148,7 +148,16 @@ changes, re-check the ones it touches. Apple renames fields now and then: the me
 
 ### 1. Pre-submission verification (runnable)
 
-Run these from the repo root on the commit you'll submit. Each prints a clear pass line; anything else is a stop.
+Commit, then **run `ios/scripts/release-gate.sh`** from the repo root. It runs the site and listing checks, every
+web check (`npm run check:dedup`, `check:extract`, `check:sanitize`, `check:parse`, `check:storage`, `check:sync`,
+`check:home`), `check-release.sh`, `selftest-sim.sh`, `uitest-sim.sh` and `authtest-sim.sh`, stops at the first
+failure and ends with a summary: `release gate: all passed` is the pass line, anything else is a stop. It uses the
+iPhone 16 Pro Max simulator unless given another (`release-gate.sh "iPhone 16 Pro"`; `SIM`, `WORK` and the port
+variables are in its header); `--quick` runs only the JS and Python checks. `ios/scripts/testflight.sh` runs the gate
+itself before archiving and won't upload from a checkout with uncommitted changes. The gate is local: there is no CI.
+
+Then run the rest by hand, which the gate doesn't cover (it needs live feeds, or a person to look). The table also says
+what each of the gate's own steps prints when it passes.
 
 | Command | Expect |
 | --- | --- |
@@ -174,10 +183,11 @@ Run these from the repo root on the commit you'll submit. Each prints a clear pa
    (guideline 4.2), so **never submit a build without them**. `ios/scripts/check-release.sh` fails unless the
    xcconfig turns them on and both are embedded, and `ios/scripts/testflight.sh` refuses to upload a build with
    `FEEDME_EXTENSIONS` not `YES` (`--export-only` still runs, with a warning).
-2. **Version.** `MARKETING_VERSION = 1.0` for the first release. Commit, then run section 1.
-3. **Publish the site** (`site/publish.sh`) and check it with the two `curl` lines. The privacy policy and support
-   URLs must work before you submit.
-4. **Upload**: `ios/scripts/testflight.sh`. Wait for "Ready to Test".
+2. **Version.** `MARKETING_VERSION = 1.0` for the first release. Commit, then run section 1 (`release-gate.sh` first).
+3. **Publish the site** (`site/publish.sh`, which runs `check-site.py` first) and check it with the two `curl` lines.
+   The privacy policy and support URLs must work before you submit.
+4. **Upload**: `ios/scripts/testflight.sh`. It runs `release-gate.sh` again, refuses uncommitted changes, and after
+   the upload tags the commit `build-<N>` and pushes the tag. Wait for "Ready to Test".
 5. **Rehearse Beta App Review with external TestFlight.** Feed Me Reader → TestFlight → External Testing → **+** → group
    "Review rehearsal". Add the build and fill in Test Information (beta description: the description's first
    paragraph; feedback email; review notes: section 6, with the screen recording). Beta App Review applies most of
