@@ -10,6 +10,12 @@ import UIKit
 /// 4. Pocket Handoff Engine: synchronously hands off a paired YouTube video to its matching podcast on lock/background
 ///    and fast-resumes YouTube on return when the screen is available again.
 /// 5. Flight Recorder: a local-only ring buffer of timestamped media events for diagnosing real-device AirPods runs.
+/// Who has the audio: the native player, the YouTube video in the page, or nothing. For the log and the page's
+/// Stream Doctor dialog; the names are the ones the log has always used.
+enum AudioOwner: String {
+    case none, native, yt
+}
+
 @MainActor
 final class StreamDoctor: NSObject {
     static let shared = StreamDoctor()
@@ -20,13 +26,13 @@ final class StreamDoctor: NSObject {
     var onDeferredAppEvent: (([String: Any]) -> Void)?
 
     struct Checkpoint: Codable {
-        var engine: String = "none"          // "none" | "native" | "yt"
-        var intent: String = "paused"        // "paused" | "playing"
         var ytArticleId: String?
         var ytVideoId: String?
         var ytTime: Double = 0
         var ytDuration: Double = 0
         var ytPlaying: Bool = false
+        /// Pocket Handoff gave the audio back to the video, which the page is starting (not playing yet).
+        var ytResuming: Bool = false
         var ytUpdatedAt: Double = 0
         var pairedAudioId: String?
         var pairedAudioUrl: String?
@@ -88,8 +94,7 @@ final class StreamDoctor: NSObject {
            let c = try? JSONDecoder().decode(Checkpoint.self, from: d) {
             var loaded = c
             // Never carry active playback or in-flight handoff state across a fresh app launch.
-            loaded.engine = "none"
-            loaded.intent = "paused"
+            loaded.ytResuming = false
             loaded.handoffActive = false
             loaded.ytPlaying = false
             checkpoint = loaded
@@ -125,6 +130,26 @@ final class StreamDoctor: NSObject {
             Task { @MainActor in self?.onNetworkChanged(online: state["online"] ?? false, kind: kind) }
         }
         record("boot", "net=\(checkpoint.lastNetKind) route=\(checkpoint.lastRoute)")
+    }
+
+    /// The native player plays, or should (stalled, buffering, starting).
+    private var nativePlaying: Bool { AudioEngine.shared.intent == .playing }
+
+    /// Who has the audio now.
+    var owner: AudioOwner {
+        let a = AudioEngine.shared
+        if a.intent == .playing { return .native }
+        if checkpoint.ytPlaying || checkpoint.ytResuming { return .yt }
+        return a.currentKey != nil && !a.isYieldedToWeb ? .native : .none
+    }
+
+    /// The owner's intent.
+    var ownerIntent: PlayerIntent {
+        switch owner {
+        case .native: return AudioEngine.shared.intent
+        case .yt: return .playing
+        case .none: return .paused
+        }
     }
 
     // MARK: Flight Recorder
@@ -169,8 +194,8 @@ final class StreamDoctor: NSObject {
             ["ts": ev.ts, "time": fmt.string(from: Date(timeIntervalSince1970: ev.ts / 1000)), "tag": ev.tag, "detail": ev.detail]
         }
         let cp: [String: Any] = [
-            "engine": checkpoint.engine,
-            "intent": checkpoint.intent,
+            "engine": owner.rawValue,
+            "intent": ownerIntent.rawValue,
             "ytVideoId": checkpoint.ytVideoId ?? "",
             "ytTime": Int(checkpoint.ytTime),
             "ytPlaying": checkpoint.ytPlaying,
@@ -234,8 +259,7 @@ final class StreamDoctor: NSObject {
                 return
             }
             lastIgnoredBgKey = nil
-            checkpoint.engine = "yt"
-            checkpoint.intent = "playing"
+            checkpoint.ytResuming = false // it plays now
             checkpoint.handoffActive = false
             stopWatchdog()
             if !wasYtPlaying {
@@ -243,21 +267,20 @@ final class StreamDoctor: NSObject {
             }
         } else {
             if wasYtPlaying && !checkpoint.handoffActive && !handoffPrepared {
-                if checkpoint.engine == "yt" { checkpoint.intent = "paused" }
+                checkpoint.ytResuming = false
                 record("yt", "paused v=\(checkpoint.ytVideoId ?? "-") t=\(Int(checkpoint.ytTime))s")
             } else if wasYtPlaying && handoffPrepared {
                 // Our own resign-prep paused YouTube; keep intent="playing" armed so a Side-Button lock blink
                 // cannot abort Pocket Handoff when didEnterBackground arrives ~30 ms later.
                 record("yt", "paused-prep v=\(checkpoint.ytVideoId ?? "-") t=\(Int(checkpoint.ytTime))s")
-            } else if checkpoint.ytVideoId == nil && checkpoint.engine == "yt" && !handoffPrepared {
-                checkpoint.engine = "none"
-                checkpoint.intent = "paused"
+            } else if checkpoint.ytVideoId == nil && checkpoint.ytResuming && !handoffPrepared {
+                checkpoint.ytResuming = false // the video was closed before it started again
                 AudioEngine.shared.clearStandby()
             }
         }
         // Pre-warm the paired podcast into standby as soon as a paired video is open (unless another native podcast
         // is actively playing or we are offline), so locking soon after Play finds the asset metadata already warmed.
-        let otherNativePlaying = checkpoint.engine == "native" && checkpoint.intent == "playing" && !ytPlaying
+        let otherNativePlaying = nativePlaying && !ytPlaying
         let online = NetState.shared.state["online"] == true
         if checkpoint.handoffEnabled, !checkpoint.handoffActive, !handoffPrepared, !otherNativePlaying, online,
            (ytPlaying || checkpoint.readerOnPaired),
@@ -275,28 +298,27 @@ final class StreamDoctor: NSObject {
 
     // MARK: Native AudioEngine hooks
 
-    func nativeWillPlay(key: String?) {
+    /// The native player was started: by AudioEngine.play(), or by AVKit's or Picture in Picture's play button
+    /// (`external`). Its intent is playing (AudioEngine.intent).
+    func nativeWillPlay(key: String?, external: Bool = false) {
         prepResumeWork?.cancel()
         prepResumeWork = nil
         handoffPrepared = false
         interrupted = false
-        checkpoint.engine = "native"
-        checkpoint.intent = "playing"
+        checkpoint.ytResuming = false
         resetWatchdogState(at: AudioEngine.shared.currentPosition)
         startWatchdog()
-        record("native", "play key=\(short(key)) t=\(Int(lastProgressTime))s")
+        record("native", "\(external ? "play-ext" : "play") key=\(short(key)) t=\(Int(lastProgressTime))s")
         persist(force: true)
     }
 
-    func nativePaused(userInitiated: Bool, key: String?) {
+    /// The native player was paused (its intent is paused now): by the listener (`userInitiated`; `external` when it
+    /// was AVKit's or Picture in Picture's button), or by the app itself (yielding to a video, a fade, a stale wake).
+    func nativePaused(userInitiated: Bool, key: String?, external: Bool = false) {
+        stopWatchdog()
         if userInitiated {
-            // Only clear intent when native playback actually owns the stream (never let a stale pause clobber yt resume).
-            if checkpoint.engine == "native" {
-                checkpoint.intent = "paused"
-                stopWatchdog()
-                persist(force: true)
-            }
-            record("native", "pause-user key=\(short(key)) engine=\(checkpoint.engine) t=\(Int(AudioEngine.shared.currentPosition))s")
+            persist(force: true)
+            record("native", "\(external ? "pause-ext" : "pause-user") key=\(short(key)) engine=\(owner.rawValue) t=\(Int(AudioEngine.shared.currentPosition))s")
         } else {
             record("native", "pause-sys key=\(short(key)) t=\(Int(AudioEngine.shared.currentPosition))s")
         }
@@ -306,10 +328,6 @@ final class StreamDoctor: NSObject {
         prepResumeWork?.cancel()
         prepResumeWork = nil
         handoffPrepared = false
-        if checkpoint.engine == "native" {
-            checkpoint.engine = "none"
-            checkpoint.intent = "paused"
-        }
         checkpoint.handoffActive = false
         interrupted = false
         stopWatchdog()
@@ -322,7 +340,6 @@ final class StreamDoctor: NSObject {
         prepResumeWork?.cancel()
         prepResumeWork = nil
         handoffPrepared = false
-        checkpoint.intent = "paused"
         checkpoint.handoffActive = false
         interrupted = false
         stopWatchdog()
@@ -332,7 +349,7 @@ final class StreamDoctor: NSObject {
     }
 
     func nativeProgress(time: Double, waitingReason: AVPlayer.WaitingReason?, isActuallyPlaying: Bool) {
-        guard checkpoint.engine == "native", checkpoint.intent == "playing", !interrupted else { return }
+        guard nativePlaying, !interrupted else { return }
         let now = Date()
         guard isActuallyPlaying, waitingReason == nil else {
             // Still buffering/waiting (e.g. during a handoff seek): never stop silenceBridge or clear stalls yet!
@@ -363,7 +380,7 @@ final class StreamDoctor: NSObject {
     }
 
     func nativeStalled() {
-        guard checkpoint.engine == "native", checkpoint.intent == "playing", !interrupted else { return }
+        guard nativePlaying, !interrupted else { return }
         if stallSince == nil { stallSince = Date() }
         record("stall", "playbackStalled t=\(Int(AudioEngine.shared.currentPosition))s net=\(NetState.shared.interfaceKind)")
         attemptNativeRecovery(trigger: "playbackStalled", forceRebuild: false)
@@ -371,7 +388,7 @@ final class StreamDoctor: NSObject {
 
     func nativeItemFailed(_ message: String) {
         record("error", "itemFailed: \(message)")
-        guard checkpoint.engine == "native", checkpoint.intent == "playing", !interrupted else { return }
+        guard nativePlaying, !interrupted else { return }
         // A failed AVPlayerItem is permanently unusable: rebuild immediately instead of wasting attempt 1 on a nudge.
         attemptNativeRecovery(trigger: "itemFailed", forceRebuild: true)
     }
@@ -394,7 +411,7 @@ final class StreamDoctor: NSObject {
         prepResumeWork?.cancel()
         prepResumeWork = nil
         guard !webInFullscreenOrPiP, !checkpoint.handoffActive, !handoffPrepared else { return nil }
-        let ytActiveOrResuming = checkpoint.ytPlaying || (checkpoint.engine == "yt" && checkpoint.intent == "playing")
+        let ytActiveOrResuming = checkpoint.ytPlaying || checkpoint.ytResuming
         guard checkpoint.handoffEnabled,
               ytActiveOrResuming,
               let pid = checkpoint.pairedAudioId,
@@ -430,7 +447,7 @@ final class StreamDoctor: NSObject {
         prepResumeWork = nil
         handoffSeq += 1
         let seq = handoffSeq
-        let ytActiveOrResuming = handoffPrepared || checkpoint.ytPlaying || (checkpoint.engine == "yt" && checkpoint.intent == "playing")
+        let ytActiveOrResuming = handoffPrepared || checkpoint.ytPlaying || checkpoint.ytResuming
         record("app", "bg seq=\(seq) pip=\(webInFullscreenOrPiP) prep=\(handoffPrepared) ytPlaying=\(checkpoint.ytPlaying) handoff=\(checkpoint.handoffEnabled) paired=\(checkpoint.pairedAudioId != nil)")
         if webInFullscreenOrPiP {
             if handoffPrepared { AudioEngine.shared.stopSilenceBridge() }
@@ -458,8 +475,7 @@ final class StreamDoctor: NSObject {
         checkpoint.handoffActive = true
         checkpoint.handoffAudioStart = targetAudioT
         checkpoint.handoffStartedAt = Date().timeIntervalSince1970
-        checkpoint.engine = "native"
-        checkpoint.intent = "playing"
+        checkpoint.ytResuming = false
         checkpoint.ytPlaying = false
 
         AudioEngine.shared.handoffPlay(
@@ -497,7 +513,7 @@ final class StreamDoctor: NSObject {
         endBgTask()
         lastIgnoredBgKey = nil
         let wasPreparedOnly = handoffPrepared && !checkpoint.handoffActive
-        record("app", "fg seq=\(seq) handoffActive=\(checkpoint.handoffActive) prepOnly=\(wasPreparedOnly) intent=\(checkpoint.intent) nativePaused=\(AudioEngine.shared.isPaused) webReady=\(canResumeWeb)")
+        record("app", "fg seq=\(seq) handoffActive=\(checkpoint.handoffActive) prepOnly=\(wasPreparedOnly) intent=\(AudioEngine.shared.intent.rawValue) nativePaused=\(AudioEngine.shared.isPaused) webReady=\(canResumeWeb)")
         if wasPreparedOnly {
             // Debounce by 350 ms AND keep `handoffPrepared = true` during the window: on iPhones with Side-Button
             // Apple Pay, pressing Lock briefly blinks willResignActive → didBecomeActive (~25–30 ms) → didEnterBackground
@@ -542,7 +558,7 @@ final class StreamDoctor: NSObject {
         }
 
         let audioPos = AudioEngine.shared.currentPosition
-        let wasPlaying = !AudioEngine.shared.isPaused && checkpoint.intent == "playing" && !interrupted
+        let wasPlaying = !AudioEngine.shared.isPaused && nativePlaying && !interrupted
         let ytArticleId = checkpoint.ytArticleId ?? ""
         let videoId = checkpoint.ytVideoId ?? ""
         let audioId = checkpoint.pairedAudioId ?? ""
@@ -551,8 +567,7 @@ final class StreamDoctor: NSObject {
         checkpoint.handoffActive = false
 
         if wasPlaying && canResumeWeb && checkpoint.autoResumeVideo && checkpoint.readerOnPaired {
-            checkpoint.engine = "yt"
-            checkpoint.intent = "playing"
+            checkpoint.ytResuming = true
             checkpoint.ytTime = targetVideoT
             stopWatchdog()
             AudioEngine.shared.stopSilenceBridge()
@@ -626,21 +641,22 @@ final class StreamDoctor: NSObject {
             }
             // Only mark interrupted when native AVPlayer owns audio (WKWebView's GPU process has its own AVAudioSession
             // and fires .began in the app process when YouTube starts playing).
-            if checkpoint.engine == "native" {
+            let engine = owner, intent = ownerIntent
+            if nativePlaying {
                 interrupted = true
                 AudioEngine.shared.stopSilenceBridge()
                 stopWatchdog()
             }
-            record("interrupt", "began engine=\(checkpoint.engine) intent=\(checkpoint.intent)\(reasonDesc)")
+            record("interrupt", "began engine=\(engine.rawValue) intent=\(intent.rawValue)\(reasonDesc)")
             // If WebKit.GPU fires a stray dying-gasp interruption within the first 4 s of Pocket Handoff while locked,
             // attempt one clean reclaim 0.9 s later (a real phone call will simply decline setActive cleanly).
             let sinceHandoff = Date().timeIntervalSince1970 - checkpoint.handoffStartedAt
-            if checkpoint.engine == "native", checkpoint.handoffActive, checkpoint.intent == "playing",
+            if nativePlaying, checkpoint.handoffActive,
                !handoffInterruptRecovered, sinceHandoff >= 0, sinceHandoff < 4.0 {
                 handoffInterruptRecovered = true
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { [weak self] in
-                    guard let self, self.checkpoint.engine == "native", self.checkpoint.handoffActive,
-                          self.checkpoint.intent == "playing", AudioEngine.shared.isPaused else { return }
+                    guard let self, self.nativePlaying, self.checkpoint.handoffActive,
+                          AudioEngine.shared.isPaused else { return }
                     self.interrupted = false
                     self.record("recover", "post-handoff-interrupt-reclaim")
                     AudioEngine.shared.resumeFromDoctor()
@@ -650,8 +666,8 @@ final class StreamDoctor: NSObject {
             interrupted = false
             let optsRaw = info[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
             let shouldResume = AVAudioSession.InterruptionOptions(rawValue: optsRaw).contains(.shouldResume)
-            record("interrupt", "ended shouldResume=\(shouldResume) engine=\(checkpoint.engine) intent=\(checkpoint.intent)")
-            if checkpoint.engine == "native", checkpoint.intent == "playing" {
+            record("interrupt", "ended shouldResume=\(shouldResume) engine=\(owner.rawValue) intent=\(ownerIntent.rawValue)")
+            if nativePlaying {
                 if shouldResume {
                     resetWatchdogState(at: AudioEngine.shared.currentPosition)
                     AudioEngine.shared.resumeFromDoctor()
@@ -659,8 +675,7 @@ final class StreamDoctor: NSObject {
                 } else {
                     // Another app (e.g. Spotify/Music) took audio or iOS declined resume: do not hijack it back.
                     AudioEngine.shared.stopSilenceBridge()
-                    checkpoint.intent = "paused"
-                    stopWatchdog()
+                    AudioEngine.shared.pause(userInitiated: false)
                     persist(force: true)
                 }
             }
@@ -681,20 +696,19 @@ final class StreamDoctor: NSObject {
         switch reason {
         case .oldDeviceUnavailable:
             // AirPods removed or Bluetooth disconnected: respect iOS's pause so audio never blasts from the speaker.
-            if checkpoint.engine == "native" || handoffPrepared {
+            if nativePlaying || handoffPrepared {
                 AudioEngine.shared.stopSilenceBridge()
-                if checkpoint.engine == "native" {
-                    checkpoint.intent = "paused"
-                    stopWatchdog()
+                if nativePlaying {
+                    AudioEngine.shared.pause(userInitiated: false)
                     persist(force: true)
                 }
             }
             emitStatus("route-unplugged", detail: route)
         case .newDeviceAvailable, .override, .categoryChange:
             // Transient Bluetooth / route re-negotiation while user intended playback (never during an active call/Siri).
-            if !interrupted, checkpoint.engine == "native", checkpoint.intent == "playing", AudioEngine.shared.isPaused {
+            if !interrupted, nativePlaying, AudioEngine.shared.isPaused {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
-                    guard let self, !self.interrupted, self.checkpoint.engine == "native", self.checkpoint.intent == "playing", AudioEngine.shared.isPaused else { return }
+                    guard let self, !self.interrupted, self.nativePlaying, AudioEngine.shared.isPaused else { return }
                     self.record("recover", "route-blip resume (\(route))")
                     AudioEngine.shared.resumeFromDoctor()
                 }
@@ -706,8 +720,8 @@ final class StreamDoctor: NSObject {
 
     private func onMediaServicesReset(_ n: Notification) {
         interrupted = false
-        record("session", "mediaServicesWereReset engine=\(checkpoint.engine) intent=\(checkpoint.intent)")
-        let resume = checkpoint.engine == "native" && checkpoint.intent == "playing"
+        record("session", "mediaServicesWereReset engine=\(owner.rawValue) intent=\(ownerIntent.rawValue)")
+        let resume = nativePlaying
         if resume {
             resetWatchdogState(at: AudioEngine.shared.currentPosition)
             startWatchdog()
@@ -720,7 +734,7 @@ final class StreamDoctor: NSObject {
         let prev = checkpoint.lastNetKind
         checkpoint.lastNetKind = kind
         record("net", "\(prev) -> \(kind) online=\(online)")
-        guard online, !interrupted, checkpoint.engine == "native", checkpoint.intent == "playing",
+        guard online, !interrupted, nativePlaying,
               AudioEngine.shared.currentKey != nil,
               !AudioEngine.shared.isPlayingLocalFile else { return }
         // A fresh network path (e.g. tunnel → 5G or Wi-Fi → 5G) resets prior stall exhaustion.
@@ -730,7 +744,7 @@ final class StreamDoctor: NSObject {
         startWatchdog()
         let before = AudioEngine.shared.currentPosition
         DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) { [weak self] in
-            guard let self, !self.interrupted, self.checkpoint.engine == "native", self.checkpoint.intent == "playing" else { return }
+            guard let self, !self.interrupted, self.nativePlaying else { return }
             let after = AudioEngine.shared.currentPosition
             if abs(after - before) < 0.35 {
                 self.record("stall", "frozen after net switch \(prev)->\(kind) at \(Int(after))s")
@@ -766,7 +780,7 @@ final class StreamDoctor: NSObject {
     }
 
     private func watchdogTick() {
-        guard checkpoint.engine == "native", checkpoint.intent == "playing", !interrupted,
+        guard nativePlaying, !interrupted,
               AudioEngine.shared.currentKey != nil else {
             stopWatchdog()
             return
@@ -780,7 +794,6 @@ final class StreamDoctor: NSObject {
                 record("recover", "stale-suspend-\(Int(stalledFor))s paused")
                 AudioEngine.shared.stopSilenceBridge()
                 AudioEngine.shared.pause(userInitiated: false)
-                checkpoint.intent = "paused"
                 stopWatchdog()
                 persist(force: true)
                 return

@@ -3,6 +3,14 @@ import ImageIO
 import MediaPlayer
 import UIKit
 
+/// What the listener wants from the native player: playing or paused. AudioEngine owns it. Its own play and pause
+/// calls set it before they touch the player; anything else that starts or stops the shared `AVPlayer` (AVKit's and
+/// Picture in Picture's buttons) is read from the player's rate-change reason (`rateChanged`). A pause the system makes
+/// (an interruption, the app going to the background, a failed start) leaves it as it was, so recovery knows to resume.
+enum PlayerIntent: String {
+    case paused, playing
+}
+
 /// Plays podcast episodes natively so AirPods, the lock screen and Control Center keep working after a pause.
 /// A web page can't do this on iOS: the system freezes it a few seconds after its audio stops.
 ///
@@ -38,6 +46,10 @@ final class AudioEngine: NSObject {
     private var lastSave = Date.distantPast
     private var itemObservers: [NSKeyValueObservation] = []
     private var statusObserver: NSKeyValueObservation?
+    private var rateObserver: NSObjectProtocol?
+    /// The listener's intent for the native player (see `PlayerIntent`).
+    private(set) var intent: PlayerIntent = .paused
+    private var extPauseCheck: Task<Void, Never>?
     private var endObserver: NSObjectProtocol?
     private var stallObserver: NSObjectProtocol?
     private var failEndObserver: NSObjectProtocol?
@@ -92,6 +104,9 @@ final class AudioEngine: NSObject {
     private static let nativeGen = -1
 
     private static let savedKey = "feedme.audio.saved" // [url: position], survives the app being killed
+    #if DEBUG
+    private(set) var widgetReloads = 0 // the Listening widget reloads publish() asked for (SelfTest)
+    #endif
 
     private override init() {
         super.init()
@@ -101,6 +116,10 @@ final class AudioEngine: NSObject {
         }
         player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.5, preferredTimescale: 600), queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
+        }
+        rateObserver = NotificationCenter.default.addObserver(forName: AVPlayer.rateDidChangeNotification, object: player, queue: .main) { [weak self] n in
+            let reason = (n.userInfo?[AVPlayer.rateDidChangeReasonKey] as? AVPlayer.RateDidChangeReason)?.rawValue
+            MainActor.assumeIsolated { self?.rateChanged(reason: reason) }
         }
         setUpRemoteCommands()
         setRemoteCommandsEnabled(false) // claimed only while a native episode is loaded and not yielded to web video
@@ -224,6 +243,7 @@ final class AudioEngine: NSObject {
             player.seek(to: .zero) // like <audio>: play after the end starts over
         }
         activateSession()
+        intent = .playing
         player.defaultRate = rate
         player.playImmediately(atRate: rate)
         StreamDoctor.shared.nativeWillPlay(key: currentKey)
@@ -242,6 +262,7 @@ final class AudioEngine: NSObject {
             }
             stopSilenceBridge()
             if !isPaused { pause(userInitiated: false) }
+            intent = .paused // the web video plays now; nothing native to resume
             webVideoActive = true
             syncRemoteCommands()
             MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
@@ -384,6 +405,7 @@ final class AudioEngine: NSObject {
         atEnd = false
         isVideo = false
         pendingFadeIn = fadeIn
+        intent = .playing
 
         if key != currentKey || player.currentItem == nil || player.currentItem?.status == .failed {
             if currentKey != nil { save(force: true) }
@@ -527,6 +549,7 @@ final class AudioEngine: NSObject {
         stopSilenceBridge()
         resumeAfterReady = false
         cancelFade(restoreVolume: true)
+        intent = .paused
         player.pause()
         save(force: true)
         StreamDoctor.shared.nativePaused(userInitiated: userInitiated, key: currentKey)
@@ -660,6 +683,7 @@ final class AudioEngine: NSObject {
         clearStandby()
         handoffOwned = false
         url = nil; currentKey = nil; ready = false; pinned = nil; isVideo = false; resumeAfterReady = false; pendingFadeIn = 0
+        intent = .paused
         Downloads.shared.playerReleased()
         syncRemoteCommands()
         StreamDoctor.shared.nativeUnloaded()
@@ -672,6 +696,8 @@ final class AudioEngine: NSObject {
 
     var isNativeGen: Bool { gen == Self.nativeGen }
     var isHandoffOwned: Bool { handoffOwned }
+    /// A web video (YouTube) has the audio: remote commands and Now Playing are its.
+    var isYieldedToWeb: Bool { webVideoActive }
 
     func currentEpisodeInfo() -> EpisodeInfo? {
         guard let key = currentKey, let url else { return nil }
@@ -760,34 +786,49 @@ final class AudioEngine: NSObject {
         if !paused, gen == Self.nativeGen, !handoffOwned, let ep = currentEpisodeInfo() {
             Podcasts.showInPage(ep)
         }
-        // AVKit's and Picture in Picture's play/pause buttons drive the shared AVPlayer directly, not through
-        // play()/pause(), so StreamDoctor has to hear about them here (#42; #45 reworks this from the rate-change reason).
-        if paused {
-            if !atEnd { checkExternalPause() }
-        } else {
-            let doc = StreamDoctor.shared
-            if !webVideoActive, doc.checkpoint.engine == "native", doc.checkpoint.intent != "playing",
-               !doc.checkpoint.handoffActive, !doc.handoffPrepared {
-                doc.nativeWillPlay(key: currentKey) // re-arms the watchdog, so a resumed video is guarded again
+    }
+
+    /// The player's rate changed. `.setRateCalled` is someone pressing play or pause: AudioEngine's own calls have set
+    /// `intent` already, so a change that disagrees with it came from AVKit's or Picture in Picture's buttons, which
+    /// drive the shared AVPlayer directly (#42). Any other reason (an interruption, the app going to the background, a
+    /// start that failed) is the system's, and leaves the intent alone so recovery resumes.
+    private func rateChanged(reason: String?) {
+        guard player.currentItem != nil, !atEnd else { return }
+        let running = player.rate > 0
+        guard reason == AVPlayer.RateDidChangeReason.setRateCalled.rawValue else {
+            if !running, intent == .playing {
+                StreamDoctor.shared.record("native", "rate=0 reason=\(Self.reasonName(reason)) (system: intent stays playing)")
+            }
+            return
+        }
+        if running, intent == .paused, !webVideoActive {
+            intent = .playing
+            StreamDoctor.shared.nativeWillPlay(key: currentKey, external: true) // re-arms the watchdog
+        } else if !running, intent == .playing {
+            // Checked a moment later, and only if the pause still stands: iOS pauses the player itself at the end of an
+            // episode (ended()) and for some route changes (StreamDoctor.onRouteChange decides those).
+            let key = currentKey
+            extPauseCheck?.cancel()
+            extPauseCheck = Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .milliseconds(600))
+                guard let self, !Task.isCancelled, self.currentKey == key, self.intent == .playing, self.isPaused,
+                      !self.atEnd, !self.webVideoActive, self.player.currentItem?.status != .failed,
+                      !StreamDoctor.shared.isInterrupted,
+                      Date().timeIntervalSince(StreamDoctor.shared.lastRouteChangeAt) > 2 else { return }
+                self.intent = .paused
+                self.save(force: true)
+                StreamDoctor.shared.nativePaused(userInitiated: true, key: key, external: true)
             }
         }
     }
 
-    /// A pause nobody reported (AVKit or PiP controls): tell StreamDoctor the listener paused, or its watchdog takes
-    /// the stopped clock for a stall and starts playback again about 6 s later. Checked a moment later and only if
-    /// the pause still stands, so pauses that come with an interruption, a route change or a Pocket Handoff, which
-    /// StreamDoctor handles (and may resume), are left to it. pause() already reported its own, so intent isn't "playing".
-    private func checkExternalPause() {
-        let key = currentKey
-        Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .seconds(1))
-            guard let self, let key, self.currentKey == key, self.isPaused, !self.atEnd, !self.webVideoActive,
-                  self.player.currentItem?.status != .failed else { return }
-            let doc = StreamDoctor.shared
-            guard doc.checkpoint.engine == "native", doc.checkpoint.intent == "playing", !doc.isInterrupted,
-                  !doc.checkpoint.handoffActive, !doc.handoffPrepared,
-                  Date().timeIntervalSince(doc.lastRouteChangeAt) > 2 else { return }
-            doc.nativePaused(userInitiated: true, key: key)
+    private static func reasonName(_ r: String?) -> String {
+        switch r {
+        case AVPlayer.RateDidChangeReason.setRateCalled.rawValue: return "setRate"
+        case AVPlayer.RateDidChangeReason.setRateFailed.rawValue: return "setRateFailed"
+        case AVPlayer.RateDidChangeReason.audioSessionInterrupted.rawValue: return "interrupted"
+        case AVPlayer.RateDidChangeReason.appBackgrounded.rawValue: return "appBackgrounded"
+        default: return r ?? "?"
         }
     }
 
@@ -804,6 +845,7 @@ final class AudioEngine: NSObject {
         stopSilenceBridge()
         // <audio> order: pause, then ended (the page saves the position on pause, then marks the episode played)
         atEnd = true
+        intent = .paused
         if !lastPaused { lastPaused = true; emit("pause") }
         if let currentKey { var s = Self.savedEntries(); s[currentKey] = nil; UserDefaults.standard.set(s, forKey: Self.savedKey) }
         StreamDoctor.shared.nativeEnded()
@@ -1010,6 +1052,17 @@ final class AudioEngine: NSObject {
             snap = s
         }
         let shown = snap?.sameShown(old) ?? (old == nil)
-        if SharedStore.write(snap, SharedStore.playerKey), reload, !shown { Shortcuts.reloadWidgets(WidgetKind.listening) }
+        // `reload: false` skips the reload for a new place only. Anything else the widget shows (playing or paused, the
+        // episode) reloads it even then: pause() saves first, and the publish after it then found nothing new, so the
+        // Listening widget went on showing "Playing" (#45)
+        var placeOnly = snap
+        if let o = old?.episode, placeOnly?.episode.id == o.id { placeOnly?.episode.position = o.position; placeOnly?.episode.duration = o.duration }
+        let onlyPlaceChanged = placeOnly?.sameShown(old) ?? (old == nil)
+        if SharedStore.write(snap, SharedStore.playerKey), !shown, reload || !onlyPlaceChanged {
+            #if DEBUG
+            widgetReloads += 1
+            #endif
+            Shortcuts.reloadWidgets(WidgetKind.listening)
+        }
     }
 }

@@ -36,7 +36,12 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         let config = WKWebViewConfiguration()
         config.allowsInlineMediaPlayback = true
         config.mediaTypesRequiringUserActionForPlayback = []
-        config.allowsPictureInPictureMediaPlayback = true
+        // No Picture in Picture for web video (#45). WebKit put the YouTube player (two frames down: yt.html, then
+        // YouTube's own) into PiP by itself when the app went to the Home Screen; on a device it came up black and its
+        // buttons did nothing, while the page and the widget still believed the video or the podcast was playing. Web
+        // video now pauses when the app leaves (appBackground), unless Pocket Handoff hands it to the podcast. Direct
+        // video feeds still have PiP: that is AVKit's, over the native player (presentVideo).
+        config.allowsPictureInPictureMediaPlayback = false
         config.applicationNameForUserAgent = "FeedMeApp/\(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0")"
 
         config.setURLSchemeHandler(ImageStore.shared, forURLScheme: ImageStore.scheme) // pictures saved for offline
@@ -186,8 +191,13 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         let payload = StreamDoctor.shared.handleAppBackground(webInFullscreenOrPiP: webViewInFullscreenOrPiP)
         if payload["handoff"] as? String == "to-audio" {
             suspendWebMedia(true)
-        } else if payload["pip"] as? Bool == true {
-            suspendWebMedia(false)
+        } else if pipActive {
+            suspendWebMedia(false) // AVKit's Picture in Picture plays the native player; nothing of the page's
+        } else if !webMediaSuspended {
+            // No handoff (an unpaired video, handoff off, or a video in WebKit's full screen): web video can't go on in
+            // the background, so pause it here, and the page and YouTube agree it's paused, rather than leaving WebKit
+            // to stop it in its own way (#45)
+            webView.pauseAllMediaPlayback()
         }
         if hasPage { emit("app", payload) }
     }
