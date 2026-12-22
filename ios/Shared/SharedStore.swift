@@ -143,8 +143,40 @@ enum SharedStore {
     static let encoder: JSONEncoder = { let e = JSONEncoder(); e.dateEncodingStrategy = .millisecondsSince1970; return e }()
 }
 
+// The App Group's data contract (#50). The app, its widgets and its share extension can be different versions for a
+// while (a widget can hold a snapshot written before an update), and the page writes what the app stores. So every
+// type here decodes leniently: a missing or mistyped field takes its default, and only a missing `id` (nothing to show
+// or play without one) rejects that one value, never the snapshot it is in (`Lossy`). `v` is the format's version,
+// written with every value: 1 today; one stored before it existed has none and is read as 1. A change a reader must
+// know about bumps it; adding a field with a default doesn't.
+enum SharedFormat {
+    static let version = 1
+}
+
+/// Decodes a value, or nil where it doesn't decode: one bad headline or episode doesn't reject the whole snapshot.
+struct Lossy<T: Decodable>: Decodable {
+    let value: T?
+    init(from decoder: Decoder) throws { value = try? T(from: decoder) }
+}
+
+extension KeyedDecodingContainer {
+    /// The value under `key`, or nil when it's missing, null or doesn't decode.
+    /// (Through the container, not `Lossy`: a Date must go through the decoder's date strategy, milliseconds here;
+    /// `Date(from:)` called directly would read seconds since 2001.)
+    func lenient<T: Decodable>(_ type: T.Type, _ key: Key) -> T? {
+        guard let v = try? decodeIfPresent(T.self, forKey: key) else { return nil }
+        return v
+    }
+    /// The array under `key`, without the elements that don't decode ([] when it's missing or not an array).
+    func lenientArray<T: Decodable>(_ type: T.Type, _ key: Key) -> [T] {
+        guard let a = try? decodeIfPresent([Lossy<T>].self, forKey: key) else { return [] }
+        return a.compactMap(\.value)
+    }
+}
+
 /// A podcast episode, as the page names it: `id` is its article id (the player's and the downloads' key).
 struct EpisodeInfo: Codable, Hashable, Sendable {
+    var v = SharedFormat.version
     var id: String
     var title: String
     var show: String
@@ -155,13 +187,43 @@ struct EpisodeInfo: Codable, Hashable, Sendable {
 
     /// Seconds left, or nil when the length isn't known yet.
     var remaining: Double? { duration > 0 ? max(0, duration - position) : nil }
+
+    init(id: String, title: String, show: String, url: String, art: String? = nil, position: Double = 0, duration: Double = 0) {
+        self.id = id; self.title = title; self.show = show; self.url = url; self.art = art; self.position = position; self.duration = duration
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        v = c.lenient(Int.self, .v) ?? SharedFormat.version
+        id = try c.decode(String.self, forKey: .id)
+        title = c.lenient(String.self, .title) ?? ""
+        show = c.lenient(String.self, .show) ?? ""
+        url = c.lenient(String.self, .url) ?? ""
+        art = c.lenient(String.self, .art).flatMap { $0.isEmpty ? nil : $0 }
+        position = c.lenient(Double.self, .position) ?? 0
+        duration = c.lenient(Double.self, .duration) ?? 0
+    }
 }
 
 struct Headline: Codable, Hashable, Sendable, Identifiable {
+    var v = SharedFormat.version
     var id: String
     var title: String
     var source: String
     var date: Date
+
+    init(id: String, title: String, source: String, date: Date) {
+        self.id = id; self.title = title; self.source = source; self.date = date
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        v = c.lenient(Int.self, .v) ?? SharedFormat.version
+        id = try c.decode(String.self, forKey: .id)
+        title = c.lenient(String.self, .title) ?? ""
+        source = c.lenient(String.self, .source) ?? ""
+        date = c.lenient(Date.self, .date) ?? Date(timeIntervalSince1970: 0)
+    }
 }
 
 /// What the page tells the app after its lists change (`widget.snapshot` in the bridge).
@@ -184,16 +246,17 @@ struct PageSnapshot: Codable, Equatable, Sendable {
 }
 
 extension PageSnapshot {
-    /// Every key may be missing (a snapshot stored by an older version has no `shows`).
+    /// Every key may be missing (a snapshot stored by an older version has no `shows`), and a headline, episode or show
+    /// that doesn't decode is left out rather than rejecting the snapshot.
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        unread = try c.decodeIfPresent(Int.self, forKey: .unread) ?? 0
-        starred = try c.decodeIfPresent(Int.self, forKey: .starred) ?? 0
-        headlines = try c.decodeIfPresent([Headline].self, forKey: .headlines) ?? []
-        latest = try c.decodeIfPresent(EpisodeInfo.self, forKey: .latest)
-        next = try c.decodeIfPresent(EpisodeInfo.self, forKey: .next)
-        rate = try c.decodeIfPresent(Double.self, forKey: .rate) ?? 1
-        shows = try c.decodeIfPresent([ShowInfo].self, forKey: .shows) ?? []
+        unread = c.lenient(Int.self, .unread) ?? 0
+        starred = c.lenient(Int.self, .starred) ?? 0
+        headlines = c.lenientArray(Headline.self, .headlines)
+        latest = c.lenient(EpisodeInfo.self, .latest)
+        next = c.lenient(EpisodeInfo.self, .next)
+        rate = c.lenient(Double.self, .rate) ?? 1
+        shows = c.lenientArray(ShowInfo.self, .shows)
     }
 
     /// What the Unread widget shows changed.
@@ -222,22 +285,32 @@ struct ShowInfo: Codable, Hashable, Sendable, Identifiable {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
-        title = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
-        kind = try c.decodeIfPresent(String.self, forKey: .kind) ?? "podcast"
-        unread = try c.decodeIfPresent(Int.self, forKey: .unread) ?? 0
-        art = try c.decodeIfPresent(String.self, forKey: .art).flatMap { $0.isEmpty ? nil : $0 }
-        priority = try c.decodeIfPresent(Bool.self, forKey: .priority) ?? false
+        title = c.lenient(String.self, .title) ?? ""
+        kind = c.lenient(String.self, .kind) ?? "podcast"
+        unread = c.lenient(Int.self, .unread) ?? 0
+        art = c.lenient(String.self, .art).flatMap { $0.isEmpty ? nil : $0 }
+        priority = c.lenient(Bool.self, .priority) ?? false
     }
 }
 
 /// Stored separately from `PageSnapshot` so folder/subscription updates never burn WidgetKit reload budget or bloat
 /// widget memory.
 struct ShareMeta: Codable, Equatable, Sendable {
+    var v = SharedFormat.version
     /// Existing folder names, for the "Add to Feed Me" share extension's folder picker.
     var folders: [String] = []
     /// Subscribed feed URLs only (not root site URLs), so the share sheet can detect already-followed feeds without
     /// blocking a second feed on the same domain.
     var feedUrls: [String] = []
+
+    init(folders: [String] = [], feedUrls: [String] = []) { self.folders = folders; self.feedUrls = feedUrls }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        v = c.lenient(Int.self, .v) ?? SharedFormat.version
+        folders = c.lenientArray(String.self, .folders)
+        feedUrls = c.lenientArray(String.self, .feedUrls)
+    }
 }
 
 /// The episode in the app's player (AudioEngine), kept after the app quits so Siri and the widget can resume it.
@@ -249,6 +322,20 @@ struct PlayerSnapshot: Codable, Equatable, Sendable {
     /// When it last played: now while it plays, the moment it paused once paused. After two hours the Listening
     /// widget shows the grid of shows instead (nil in a snapshot stored by an older version).
     var updated: Date?
+
+    init(episode: EpisodeInfo, playing: Bool = false, finished: Bool = false, rate: Double = 1, updated: Date? = nil) {
+        self.episode = episode; self.playing = playing; self.finished = finished; self.rate = rate; self.updated = updated
+    }
+
+    /// Leniently, as the types above: only the episode is needed.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        episode = try c.decode(EpisodeInfo.self, forKey: .episode)
+        playing = c.lenient(Bool.self, .playing) ?? false
+        finished = c.lenient(Bool.self, .finished) ?? false
+        rate = c.lenient(Double.self, .rate) ?? 1
+        updated = c.lenient(Date.self, .updated)
+    }
 
     /// Equal apart from `updated`: whether anything the widgets show changed.
     func sameShown(_ o: PlayerSnapshot?) -> Bool {

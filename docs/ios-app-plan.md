@@ -1,5 +1,10 @@
 # Feed Me for iOS: native app plan
 
+> **Historical (2026-12-03).** This is the plan as written before the app was built, kept for its reasoning. Much of
+> it no longer describes Feed Me: the app bundles its page (served as `feedme-app://app/`) instead of loading it from
+> Home Assistant, so `deploy-ha.sh`, the service worker, the NGINX proxy and the one-time move of the HA-loaded data
+> are gone. For how the app works now, see `ios/README.md`.
+
 2026-12-03
 
 ## Summary

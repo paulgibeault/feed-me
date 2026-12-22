@@ -38,6 +38,18 @@
 		FE0000000000000000000020 /* FeedMeUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = FeedMeUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		FE5000000000000000000001 /* Exceptions for "Widgets" folder in "FeedMe" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				FeedMeWidgets.swift,
+				IntentStubs.swift,
+				PrivacyInfo.xcprivacy,
+			);
+			target = FE0000000000000000000006 /* FeedMe */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
+
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		FE0000000000000000000002 /* FeedMe */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
@@ -56,6 +68,9 @@
 		};
 		B1636B532E9E701CDBAD1EBF /* Widgets */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				FE5000000000000000000001 /* Exceptions for "Widgets" folder in "FeedMe" target */,
+			);
 			path = Widgets;
 			sourceTree = "<group>";
 		};
@@ -202,6 +217,7 @@
 				FE0000000000000000000002 /* FeedMe */,
 				264D33DBDBFCFAA811C06969 /* Shared */,
 				780D10399DF9F2BCF8FDF2EC /* WidgetsShared */,
+				B1636B532E9E701CDBAD1EBF /* Widgets */,
 			);
 			name = FeedMe;
 			productName = FeedMe;
@@ -584,6 +600,7 @@
 			isa = XCBuildConfiguration;
 			baseConfigurationReference = FE0000000000000000000010 /* Base.xcconfig */;
 			buildSettings = {
+				EXCLUDED_SOURCE_FILE_NAMES = WidgetViews.swift;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GENERATE_INFOPLIST_FILE = YES;

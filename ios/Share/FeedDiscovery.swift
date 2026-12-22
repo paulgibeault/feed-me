@@ -1,12 +1,12 @@
-import Darwin
 import Foundation
 import ImageIO
 import UIKit
 
-/// Lightweight, cookie-less, HTTPS-only feed discovery for the "Add to Feed Me" share extension.
-/// Uses only the public endpoints documented in docs/ethos.md: direct publisher feeds/pages,
-/// Apple's public iTunes lookup API (for Apple Podcasts links), and YouTube's official public oEmbed API
-/// plus standard `<link rel="alternate">` feed autodiscovery.
+/// The "Add to Feed Me" share extension's preview: cookie-less and https-only, one bounded fetch of the shared link.
+/// It shows what was shared (a feed's own title, or the page's title and picture) and offers the feeds a page
+/// advertises with `<link rel="alternate">`. Finding the feed itself is the page's job: Feed Me's Add runs its full
+/// discovery (Apple Podcasts, YouTube, Substack, Reddit, GitHub, common paths) on the link when it opens (#50), so none
+/// of that is repeated here.
 enum FeedDiscovery {
     enum Kind: String, Sendable {
         case articles, podcast, youtube
@@ -44,13 +44,15 @@ enum FeedDiscovery {
         let kind: Kind
         let itemCount: Int
         let artworkURL: URL?
+        /// A feed (the link itself, or one its page names); false for a page Feed Me resolves when it opens.
+        var resolved = true
     }
 
     private final class RedirectUpgrader: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
         static let shared = RedirectUpgrader()
         func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                         newRequest request: URLRequest) async -> URLRequest? {
-            guard let u = request.url, let upgraded = FeedDiscovery.upgradeHTTPS(u) else { return nil }
+            guard let u = request.url, let upgraded = u.secureWebURL else { return nil }
             if upgraded == u { return request }
             var r = request
             r.url = upgraded
@@ -77,97 +79,51 @@ enum FeedDiscovery {
     private static let maxTextBytes = 1_500_000
     private static let maxArtworkBytes = 2 * 1024 * 1024
 
-    /// Discovers one or more feeds from a shared URL. Returns empty if offline or no feed found.
+    /// What the shared link is: the feed it is, else the feeds its page names, else the page itself (the link is
+    /// handed over as it is). Empty if it couldn't be fetched (offline, not a page): Add still hands the link over.
     static func discover(_ rawURL: URL) async -> [Candidate] {
-        guard let url = upgradeHTTPS(rawURL) else { return [] }
-        let host = cleanHost(url)
-        let path = url.path
+        guard let url = rawURL.secureWebURL, let (text, finalURL) = await fetchText(url) else { return [] }
+        if let direct = parseFeedSummary(text, feedURL: finalURL) { return [direct] }
 
-        // 1. Apple Podcasts (never fall through to scraping podcasts.apple.com)
-        if host == "podcasts.apple.com" || host == "itunes.apple.com" {
-            if let c = await resolveApplePodcast(url) { return [c] }
-            return []
-        }
-
-        // 2. YouTube (channel, playlist, @handle, video, shorts, live, youtu.be)
-        if host == "youtube.com" || host == "youtu.be" {
-            if let c = await resolveYouTube(url, host: host) { return [c] }
-            return []
-        }
-
-        // 3. Substack
-        if host == "substack.com" || host == "open.substack.com" {
-            if let slug = firstMatch(path, #"^/pub/([\w-]+)"#),
-               let feedURL = URL(string: "https://\(slug).substack.com/feed") {
-                if let c = await fetchAndParseFeed(feedURL) { return [c] }
-                return [Candidate(feedURL: feedURL, title: slug, subtitle: "\(slug).substack.com", kind: .articles, itemCount: 0, artworkURL: nil)]
+        // a page: what its <head> says (a page cut at the size limit still has it)
+        let head = text.range(of: "</head>", options: .caseInsensitive).map { String(text[..<$0.lowerBound]) } ?? text
+        let page = pagePreview(head, url: url, finalURL: finalURL)
+        let alts = dedupeAlternateLinks(extractAlternateFeeds(from: head, baseURL: finalURL))
+            .filter { cleanHost(finalURL) != "youtube.com" || cleanHost($0.url) == "youtube.com" }
+        guard let first = alts.first else { return [page] }
+        let firstKind = page.kind == .articles ? guessKind(first.url, hint: first.title) : page.kind
+        return [Candidate(feedURL: first.url, title: page.title, subtitle: page.subtitle, kind: firstKind, itemCount: 0, artworkURL: page.artworkURL)]
+            + alts.dropFirst().prefix(4).map { alt in
+                Candidate(feedURL: alt.url, title: alt.title.isEmpty ? (alt.url.host() ?? alt.url.absoluteString) : alt.title,
+                          subtitle: alt.url.host() ?? "", kind: guessKind(alt.url, hint: alt.title), itemCount: 0, artworkURL: nil)
             }
-        } else if let slug = firstMatch(host, #"^([\w-]+)\.substack\.com$"#), path != "/feed",
-                  let feedURL = URL(string: "https://\(slug).substack.com/feed") {
-            if let c = await fetchAndParseFeed(feedURL) { return [c] }
-        }
+    }
 
-        // 4. Reddit subreddit
-        if host == "reddit.com", let sub = firstMatch(path, #"^/r/([\w-]+)/?$"#),
-           let feedURL = URL(string: "https://www.reddit.com/r/\(sub)/.rss") {
-            if let c = await fetchAndParseFeed(feedURL) { return [c] }
-        }
-
-        // 5. GitHub repository releases
-        if host == "github.com",
-           let m = matchGroups(path, #"^/([\w.-]+)/([\w.-]+)(?:/releases)?/?$"#), m.count >= 2 {
-            let skip: Set<String> = ["topics", "orgs", "sponsors", "features", "marketplace", "explore", "settings", "notifications"]
-            if !skip.contains(m[0].lowercased()),
-               let feedURL = URL(string: "https://github.com/\(m[0])/\(m[1])/releases.atom"),
-               let c = await fetchAndParseFeed(feedURL) {
-                return [c]
+    /// The page's own title, site and picture (Open Graph, else `<title>`); its link is what Add hands over.
+    private static func pagePreview(_ head: String, url: URL, finalURL: URL) -> Candidate {
+        let metas = matches(head, #"<meta\b[^>]*>"#)
+        func meta(_ key: String) -> String? {
+            for tag in metas {
+                let name = (attr("property", in: tag) ?? attr("name", in: tag))?.lowercased()
+                if name == key, let v = attr("content", in: tag).map(decodeEntities), !v.isEmpty { return v }
             }
+            return nil
         }
-
-        // 6. Direct fetch: either already a feed or an HTML page advertising <link rel="alternate">
-        guard let (text, finalURL) = await fetchText(url) else { return [] }
-        if let direct = parseFeedSummary(text, feedURL: finalURL) {
-            return [direct]
-        }
-
-        // 7. HTML autodiscovery (<link rel="alternate">), deduplicated before replacing [0] with parsed XML title
-        let alts = dedupeAlternateLinks(extractAlternateFeeds(from: text, baseURL: finalURL))
-        if !alts.isEmpty {
-            var resolved: [Candidate] = []
-            if let first = alts.first, let parsed = await fetchAndParseFeed(first.url) {
-                resolved.append(parsed)
-                for extra in alts.dropFirst().prefix(4) {
-                    resolved.append(Candidate(
-                        feedURL: extra.url,
-                        title: extra.title.isEmpty ? (extra.url.host() ?? extra.url.absoluteString) : extra.title,
-                        subtitle: extra.url.host() ?? "",
-                        kind: guessKind(extra.url, hint: extra.title),
-                        itemCount: 0,
-                        artworkURL: nil
-                    ))
-                }
-                return resolved
-            }
-            for alt in alts.dropFirst().prefix(3) {
-                if let parsed = await fetchAndParseFeed(alt.url) {
-                    return [parsed]
-                }
-            }
-        }
-
-        // 8. Common fallback paths
-        for suffix in ["/feed", "/rss", "/feed.xml", "/rss.xml", "/atom.xml"] {
-            if let probe = URL(string: suffix, relativeTo: finalURL)?.absoluteURL,
-               let parsed = await fetchAndParseFeed(probe) {
-                return [parsed]
-            }
-        }
-        return []
+        let host = cleanHost(finalURL)
+        let kind: Kind = host == "youtube.com" || host == "youtu.be" ? .youtube
+            : host == "podcasts.apple.com" || host == "itunes.apple.com" ? .podcast : .articles
+        let title = meta("og:title") ?? firstMatch(head, #"<title(?:\s[^>]*?)?>([\s\S]*?)</title>"#).map(decodeEntities) ?? ""
+        let p = url.path
+        let video = kind == .youtube && (p.hasPrefix("/watch") || p.hasPrefix("/shorts/") || p.hasPrefix("/live/") || cleanHost(url) == "youtu.be")
+        let site = video ? "Feed Me adds this video's channel" : meta("og:site_name") ?? (finalURL.host() ?? "")
+        let art = (meta("og:image") ?? meta("twitter:image")).flatMap { URL(string: $0, relativeTo: finalURL)?.absoluteURL.secureWebURL }
+        return Candidate(feedURL: url, title: title.isEmpty ? (finalURL.host() ?? url.absoluteString) : stripHTML(title), subtitle: site,
+                         kind: kind, itemCount: 0, artworkURL: art, resolved: false)
     }
 
     /// Streams & downsamples artwork to a small thumbnail (≤160 px) so hostile or huge PNGs can never OOM the extension.
     static func fetchArtworkImage(_ url: URL) async -> UIImage? {
-        guard let secure = upgradeHTTPS(url),
+        guard let secure = url.secureWebURL,
               let (data, _) = await fetchBounded(secure, maxBytes: maxArtworkBytes, allowBinary: true) else { return nil }
         guard let src = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
         let opts: [CFString: Any] = [
@@ -188,139 +144,25 @@ enum FeedDiscovery {
         return s
     }
 
-    // MARK: - Resolvers
-
-    private static func resolveApplePodcast(_ url: URL) async -> Candidate? {
-        guard let id = firstMatch(url.path, #"/id(\d+)"#) else { return nil }
-        var comps = URLComponents(string: "https://itunes.apple.com/lookup")
-        comps?.queryItems = [URLQueryItem(name: "id", value: id), URLQueryItem(name: "entity", value: "podcast")]
-        guard let apiURL = comps?.url,
-              let (text, _) = await fetchText(apiURL),
-              let data = text.data(using: .utf8),
-              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let results = obj["results"] as? [[String: Any]],
-              let row = results.first(where: { ($0["feedUrl"] as? String)?.isEmpty == false }),
-              let feedStr = row["feedUrl"] as? String,
-              let feedURL = URL(string: feedStr).flatMap(upgradeHTTPS) else { return nil }
-        let title = (row["collectionName"] as? String) ?? (row["trackName"] as? String) ?? (feedURL.host() ?? "Podcast")
-        let artist = (row["artistName"] as? String) ?? (feedURL.host() ?? "")
-        let count = (row["trackCount"] as? Int) ?? 0
-        let artStr = (row["artworkUrl100"] as? String) ?? (row["artworkUrl600"] as? String)
-        let artURL = artStr.flatMap(URL.init(string:)).flatMap(upgradeHTTPS)
-        return Candidate(feedURL: feedURL, title: title, subtitle: artist, kind: .podcast, itemCount: count, artworkURL: artURL)
-    }
-
-    private static func resolveYouTube(_ url: URL, host: String) async -> Candidate? {
-        let comps = URLComponents(url: url, resolvingAgainstBaseURL: false)
-        if url.path.hasPrefix("/feeds/") {
-            return await fetchAndParseFeed(url)
-        }
-        if let cid = firstMatch(url.path, #"^/channel/(UC[\w-]{22})"#),
-           let feedURL = youtubeFeedURL(name: "channel_id", value: cid) {
-            return await fetchAndParseFeed(feedURL) ?? Candidate(feedURL: feedURL, title: "YouTube Channel", subtitle: "youtube.com", kind: .youtube, itemCount: 0, artworkURL: nil)
-        }
-        let list = comps?.queryItems?.first(where: { $0.name == "list" })?.value ?? ""
-        let vid = extractYouTubeVideoID(url, host: host)
-        // Explicit /playlist URLs or real public playlists (skip auto-generated Mix RD… / Watch Later WL / Liked LL)
-        if !list.isEmpty, url.path == "/playlist" || isPublicYouTubePlaylist(list),
-           let feedURL = youtubeFeedURL(name: "playlist_id", value: list) {
-            if let parsed = await fetchAndParseFeed(feedURL) { return parsed }
-            if url.path == "/playlist" {
-                return Candidate(feedURL: feedURL, title: "YouTube Playlist", subtitle: "youtube.com", kind: .youtube, itemCount: 0, artworkURL: nil)
-            }
-            // If a watch?v=...&list=... playlist returned 404, fall through to resolve the video's channel.
-        }
-        // Video / Shorts / Live / youtu.be -> official public oEmbed -> validated YouTube author_url -> <link rel="alternate">
-        if let vid {
-            var watchComps = URLComponents(string: "https://www.youtube.com/watch")
-            watchComps?.queryItems = [URLQueryItem(name: "v", value: vid)]
-            var oembedComps = URLComponents(string: "https://www.youtube.com/oembed")
-            oembedComps?.queryItems = [
-                URLQueryItem(name: "url", value: watchComps?.url?.absoluteString ?? "https://www.youtube.com/watch?v=\(vid)"),
-                URLQueryItem(name: "format", value: "json"),
-            ]
-            if let oembedURL = oembedComps?.url,
-               let (text, _) = await fetchText(oembedURL),
-               let data = text.data(using: .utf8),
-               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-               let authorStr = obj["author_url"] as? String,
-               let authorURL = URL(string: authorStr).flatMap(upgradeHTTPS),
-               cleanHost(authorURL) == "youtube.com" {
-                return await resolveYouTubeChannelPage(authorURL, fallbackName: obj["author_name"] as? String)
-            }
-            return nil
-        }
-        // Channel @handle / /c/ / /user/ -> <link rel="alternate">
-        return await resolveYouTubeChannelPage(url, fallbackName: nil)
-    }
-
-    private static func resolveYouTubeChannelPage(_ channelURL: URL, fallbackName: String?) async -> Candidate? {
-        guard cleanHost(channelURL) == "youtube.com" else { return nil }
-        if let cid = firstMatch(channelURL.path, #"^/channel/(UC[\w-]{22})"#),
-           let feedURL = youtubeFeedURL(name: "channel_id", value: cid) {
-            return await fetchAndParseFeed(feedURL)
-                ?? Candidate(feedURL: feedURL, title: fallbackName ?? "YouTube Channel", subtitle: "youtube.com", kind: .youtube, itemCount: 0, artworkURL: nil)
-        }
-        guard let (html, finalURL) = await fetchText(channelURL) else { return nil }
-        let alts = extractAlternateFeeds(from: html, baseURL: finalURL)
-        guard let feedURL = alts.first(where: { isValidYouTubeFeedURL($0.url) })?.url else { return nil }
-        return await fetchAndParseFeed(feedURL)
-            ?? Candidate(feedURL: feedURL, title: fallbackName ?? "YouTube Channel", subtitle: "youtube.com", kind: .youtube, itemCount: 0, artworkURL: nil)
-    }
-
-    private static func youtubeFeedURL(name: String, value: String) -> URL? {
-        var comps = URLComponents(string: "https://www.youtube.com/feeds/videos.xml")
-        comps?.queryItems = [URLQueryItem(name: name, value: value)]
-        return comps?.url
-    }
-
-    private static func isValidYouTubeFeedURL(_ url: URL) -> Bool {
-        guard url.scheme?.lowercased() == "https",
-              url.host()?.lowercased() == "www.youtube.com",
-              url.path == "/feeds/videos.xml",
-              let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems else { return false }
-        return items.contains { ($0.name == "channel_id" || $0.name == "playlist_id") && !($0.value ?? "").isEmpty }
-    }
-
-    private static func isPublicYouTubePlaylist(_ list: String) -> Bool {
-        let up = list.uppercased()
-        if up == "WL" || up == "LL" || up.hasPrefix("RD") || up.hasPrefix("LM") { return false }
-        return list.range(of: #"^[\w-]{10,}$"#, options: .regularExpression) != nil
-    }
-
-    private static func extractYouTubeVideoID(_ url: URL, host: String) -> String? {
-        if host == "youtu.be" {
-            return firstMatch(url.path, #"^/([\w-]{11})(?:/|$)"#)
-        }
-        if let v = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "v" })?.value,
-           v.range(of: #"^[\w-]{11}$"#, options: .regularExpression) != nil {
-            return v
-        }
-        return firstMatch(url.path, #"^/(?:shorts|live|embed)/([\w-]{11})(?:/|$)"#)
-    }
-
     // MARK: - Streaming HTTP & Feed Parsing
 
-    private static func fetchAndParseFeed(_ url: URL) async -> Candidate? {
-        guard let (text, finalURL) = await fetchText(url) else { return nil }
-        return parseFeedSummary(text, feedURL: finalURL)
-    }
-
+    /// A page or feed, at most `maxTextBytes`: a larger one (a YouTube channel page) is cut there, not refused (#50).
     private static func fetchText(_ rawURL: URL) async -> (String, URL)? {
-        guard let url = upgradeHTTPS(rawURL),
+        guard let url = rawURL.secureWebURL,
               let (data, http) = await fetchBounded(url, maxBytes: maxTextBytes, allowBinary: false) else { return nil }
         let text = decodeText(data, http)
-        let finalURL = http.url.flatMap(upgradeHTTPS) ?? url
+        let finalURL = http.url.flatMap(\.secureWebURL) ?? url
         return (text, finalURL)
     }
 
-    /// Streams response bytes up to `maxBytes`, aborting early if `expectedContentLength` exceeds the cap or
-    /// the MIME type is obviously non-text media (e.g. shared MP3/MP4/PDF links), preventing Share Extension OOM.
+    /// Streams response bytes up to `maxBytes`, refusing obviously non-text media (e.g. shared MP3/MP4/PDF links), so
+    /// the share extension never runs out of memory. Text past the limit is cut (`truncate`); a picture is refused.
     private static func fetchBounded(_ url: URL, maxBytes: Int, allowBinary: Bool) async -> (Data, HTTPURLResponse)? {
         var req = URLRequest(url: url)
         req.httpShouldHandleCookies = false
         // the shared size-limited download (Shared/LimitedDownload.swift); refused before the body when the headers say no
-        guard let (data, resp) = try? await session.limitedData(for: req, max: maxBytes, delegate: RedirectUpgrader.shared, check: { r in
+        guard let (data, resp) = try? await session.limitedData(for: req, max: maxBytes, truncate: !allowBinary,
+                                                                delegate: RedirectUpgrader.shared, check: { r in
             guard let http = r as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { throw URLError(.badServerResponse) }
             if !allowBinary, let mime = http.mimeType?.lowercased() {
                 let blocked = mime.hasPrefix("audio/") || mime.hasPrefix("video/") || mime.hasPrefix("image/")
@@ -332,7 +174,8 @@ enum FeedDiscovery {
     }
 
     private static func decodeText(_ data: Data, _ r: HTTPURLResponse) -> String {
-        if let s = String(data: data, encoding: .utf8) { return s }
+        // (a page cut at the limit may end inside a UTF-8 sequence: up to 3 bytes of it)
+        for cut in 0...min(3, data.count) { if let s = String(data: data.dropLast(cut), encoding: .utf8) { return s } }
         if let name = r.textEncodingName {
             let cf = CFStringConvertIANACharSetNameToEncoding(name as CFString)
             if cf != kCFStringEncodingInvalidId {
@@ -355,7 +198,7 @@ enum FeedDiscovery {
             let desc = (obj["description"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             let items = obj["items"] as? [[String: Any]] ?? []
             let iconStr = (obj["icon"] as? String) ?? (obj["favicon"] as? String)
-            let art = iconStr.flatMap(URL.init(string:)).flatMap(upgradeHTTPS)
+            let art = iconStr.flatMap(URL.init(string:)).flatMap(\.secureWebURL)
             return Candidate(
                 feedURL: feedURL,
                 title: (title?.isEmpty == false ? title! : (feedURL.host() ?? feedURL.absoluteString)),
@@ -387,7 +230,7 @@ enum FeedDiscovery {
         let artRaw = firstMatch(header, #"<itunes:image[^>]*\bhref=["']([^"']+)["']"#)
             ?? firstMatch(header, #"<image[^>]*>[\s\S]*?<url(?:\s[^>]*?)?(?<!/)>([\s\S]*?)</url>"#)
             ?? firstMatch(header, #"<logo(?:\s[^>]*?)?(?<!/)>([\s\S]*?)</logo>"#)
-        let artURL = artRaw.map(decodeEntities).flatMap(URL.init(string:)).flatMap(upgradeHTTPS)
+        let artURL = artRaw.map(decodeEntities).flatMap(URL.init(string:)).flatMap(\.secureWebURL)
 
         let itemCount = countMatches(trimmed, #"<(?:item|entry)(?:\s|>)"#)
         let isYouTube = cleanHost(feedURL) == "youtube.com"
@@ -427,9 +270,9 @@ enum FeedDiscovery {
             guard let type = attr("type", in: tag), isFeedMimeType(type) else { continue }
             guard let href = attr("href", in: tag),
                   let resolved = URL(string: decodeEntities(href), relativeTo: baseURL)?.absoluteURL,
-                  let secure = upgradeHTTPS(resolved) else { continue }
+                  let secure = resolved.secureWebURL else { continue }
             // Never let a public web page point feed discovery at local/LAN hosts
-            if !isLocalNetwork(baseURL) && isLocalNetwork(secure) { continue }
+            if !baseURL.isLocalNetwork && secure.isLocalNetwork { continue }
             let key = normalizedURLString(secure.absoluteString)
             guard !key.isEmpty, seen.insert(key).inserted else { continue }
             let title = decodeEntities(attr("title", in: tag) ?? "")
@@ -463,47 +306,6 @@ enum FeedDiscovery {
         (url.host() ?? "").lowercased().replacingOccurrences(of: #"^(www|m|music|old)\."#, with: "", options: .regularExpression)
     }
 
-    private static func isPrivateIPv4(_ b0: UInt8, _ b1: UInt8) -> Bool {
-        b0 == 127 || b0 == 10 || b0 == 0
-            || (b0 == 192 && b1 == 168)
-            || (b0 == 172 && (16...31).contains(b1))
-            || (b0 == 169 && b1 == 254)
-    }
-
-    /// Matches HTTPS.swift's IPv6-safe local-network detection (public IPv6 literals are NOT local).
-    private static func isLocalNetwork(_ url: URL) -> Bool {
-        guard let h = url.host?.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[]")), !h.isEmpty else { return false }
-        if h.contains(":") {
-            let clean = h.split(separator: "%", maxSplits: 1).first.map(String.init) ?? h
-            var addr = in6_addr()
-            guard inet_pton(AF_INET6, clean, &addr) == 1 else { return false }
-            let b = withUnsafeBytes(of: &addr) { Array($0) }
-            let allZero10 = b[0..<10].allSatisfy { $0 == 0 }
-            let allZero15 = b[0..<15].allSatisfy { $0 == 0 }
-            if allZero15 && (b[15] == 0 || b[15] == 1) { return true }
-            if (b[0] & 0xfe) == 0xfc { return true }
-            if b[0] == 0xfe && (b[1] & 0xc0) == 0x80 { return true }
-            if allZero10 && b[10] == 0xff && b[11] == 0xff { return isPrivateIPv4(b[12], b[13]) }
-            return false
-        }
-        if !h.contains(".") || h.hasSuffix(".local") { return true }
-        let labels = h.split(separator: ".", omittingEmptySubsequences: false)
-        guard labels.count == 4 else { return false }
-        let parts = labels.compactMap { UInt8($0) }
-        guard parts.count == 4 else { return false }
-        return isPrivateIPv4(parts[0], parts[1])
-    }
-
-    private static func upgradeHTTPS(_ url: URL) -> URL? {
-        guard let scheme = url.scheme?.lowercased(), (scheme == "https" || scheme == "http"),
-              let h = url.host(), !h.isEmpty else { return nil }
-        if scheme == "https" || isLocalNetwork(url) { return url }
-        var c = URLComponents(url: url, resolvingAgainstBaseURL: false)
-        c?.scheme = "https"
-        if c?.port == 80 { c?.port = nil }
-        return c?.url ?? url
-    }
-
     private static func attr(_ name: String, in tag: String) -> String? {
         let pattern = #"\b"# + name + #"\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))"#
         guard let re = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]),
@@ -523,10 +325,9 @@ enum FeedDiscovery {
         return String(s[r])
     }
 
-    private static func matchGroups(_ s: String, _ pattern: String) -> [String]? {
-        guard let re = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]),
-              let m = re.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)) else { return nil }
-        return (1..<m.numberOfRanges).compactMap { Range(m.range(at: $0), in: s).map { String(s[$0]) } }
+    private static func matches(_ s: String, _ pattern: String) -> [String] {
+        guard let re = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { return [] }
+        return re.matches(in: s, range: NSRange(s.startIndex..., in: s)).compactMap { Range($0.range, in: s).map { String(s[$0]) } }
     }
 
     private static func countMatches(_ s: String, _ pattern: String) -> Int {

@@ -1,6 +1,7 @@
 #!/bin/bash
 # Pre-submission check of what a Release build contains: no Debug-only code (self-tests, the tour, the store
-# screenshots' driver) and none of the screenshots' made-up demo content; App Transport Security with no internet
+# screenshots' driver, the widget views they draw) and none of the screenshots' made-up demo content; the widget's
+# play/pause intents in the app; App Transport Security with no internet
 # exception; export compliance answered; the widgets and share extension embedded. Builds Release (and Debug, for the
 # positive control) for the simulator, so it needs no signing.
 # The build uses FEEDME_EXTENSIONS from ios/Config/Base.xcconfig, as testflight.sh does, and fails unless it is YES:
@@ -28,9 +29,9 @@ has() { { grep -rlaF --exclude=PrivacyInfo.xcprivacy -- "$1" "$2" 2>/dev/null ||
 
 # Debug-only launch arguments and log lines. Longer than 15 bytes: the optimizer stores shorter strings inline in
 # the code, where grep can't see them. Each must be in the Debug build (else the check proves nothing).
-markers=(FeedMeStoreShots FeedMeMigrationContinue FeedMeMigrationTimeout FeedMeSelfTestImage FeedMeAuthCancelAfter
+markers=(FeedMeStoreShots FeedMeBundleTest FeedMeNativeTest FeedMeSelfTestImage FeedMeAuthCancelAfter
   "SELFTEST shots-done" "SELFTEST tour-done" "SELFTEST native-done" "SELFTEST bundle-done" "SELFTEST-AUTH client-done"
-  "SELFTEST pressing Continue without them" "SELFTEST native-launch started unknown" "SELFTEST shot-error unknown native step")
+  "SELFTEST native-launch started unknown" "SELFTEST shot-error unknown native step")
 for s in "${markers[@]}"; do [ -n "$(has "$s" "$DEBUG_APP")" ] || fail "positive control: \"$s\" isn't in the Debug build either"; done
 # every name and title of the screenshots' demo content (in neither build: the steps come from the demo server)
 NAMES=$(python3 ios/scripts/store-demo.py --names) || { fail "store-demo.py --names failed"; NAMES=""; }
@@ -41,6 +42,29 @@ for s in "${markers[@]}"; do
   f=$(has "$s" "$APP"); [ -z "$f" ] || { fail "the Release app contains \"$s\": $f"; found=1; }
 done
 [ $found = 0 ] && echo "ok: none of ${#markers[@]} Debug-only markers and demo-content strings in the Release app"
+
+# The app's own code (its binary; a Debug build keeps it in FeedMe.debug.dylib), not its extensions'.
+inapp() { cat "$1/FeedMe" "$1/FeedMe.debug.dylib" 2>/dev/null | grep -caF -- "$2" || true; }
+# The widgets' views (Widgets/WidgetViews.swift) are compiled into the Debug app only, for its self-tests (#50).
+for s in ListeningView ShowsGridView UnreadView; do
+  [ "$(inapp "$DEBUG_APP" "$s")" -gt 0 ] || fail "positive control: the widget view $s isn't in the Debug app either"
+  [ "$(inapp "$APP" "$s")" = 0 ] || fail "the Release app contains the widget view $s (Widgets/WidgetViews.swift is Debug-only in the app)"
+done
+# The widget's play/pause buttons run PlaybackIntents (WidgetsShared/PlaybackIntents.swift) in the app, not the widget:
+# if the file leaves the app target, the buttons quietly do nothing. Its intents must be in the app and its App Intents
+# metadata, and the file must stay in WidgetsShared/, which the app target compiles.
+pi=0
+for s in ResumePodcastIntent PausePodcastIntent PlayLatestEpisodeIntent; do
+  [ "$(inapp "$APP" "$s")" -gt 0 ] && grep -rqaF -- "$s" "$APP/Metadata.appintents" || { fail "$s (PlaybackIntents.swift) isn't in the Release app"; pi=1; }
+done
+python3 - ios/FeedMe.xcodeproj/project.pbxproj <<'PY' || { fail "the FeedMe target doesn't compile WidgetsShared/ (PlaybackIntents.swift)"; pi=1; }
+import re, sys
+pbx = open(sys.argv[1]).read()
+t = re.search(r'/\* FeedMe \*/ = \{\s*isa = PBXNativeTarget;.*?fileSystemSynchronizedGroups = \((.*?)\);', pbx, re.S)
+sys.exit(0 if t and '/* WidgetsShared */' in t.group(1) else 1)
+PY
+[ -f ios/WidgetsShared/PlaybackIntents.swift ] || { fail "ios/WidgetsShared/PlaybackIntents.swift has moved"; pi=1; }
+[ $pi = 0 ] && echo "ok: PlaybackIntents (the widget's play/pause) in the app target, binary and App Intents metadata; widget views Debug-only"
 
 plist() { /usr/libexec/PlistBuddy -c "Print :$1" "$APP/Info.plist" 2>/dev/null || echo "(none)"; }
 [ "$(plist ITSAppUsesNonExemptEncryption)" = false ] && echo "ok: ITSAppUsesNonExemptEncryption = NO" || fail "ITSAppUsesNonExemptEncryption is not NO"

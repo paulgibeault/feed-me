@@ -57,6 +57,8 @@ def check(ok, what):
     if not ok: bad.append(what)
 noha, disc = grab('no-ha'), grab('disconnected')
 check(noha.get('homeOn') is False and disc.get('homeOn') is False, 'Home must be off without Home Assistant')
+check(noha.get('signInNoHA') == 'Connect Home Assistant first' and noha.get('signInNoHAState') is False,
+      f"signing in with no Home Assistant must say Connect Home Assistant first: {noha.get('signInNoHA')}")
 check(adopted.get('homeOn') is True, 'Home must be on once signed in')
 home = adopted.get('home') or {}
 check(home.get('fetched') is True and home.get('row') is True, f'Home must load for an admin, making its list: {home}')

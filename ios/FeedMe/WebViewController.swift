@@ -28,7 +28,6 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
     private var downloads: [ObjectIdentifier: URL] = [:]
     private var lastExternal: (URL, Date)?
     private let errorView = UIStackView()
-    private var migration: Migration? // the one run allowed at a time; a run that is no longer this one is ignored
     private var pageStyle: UIUserInterfaceStyle = .unspecified // the page's theme (bridge `theme`)
     private var syncTask: UIBackgroundTaskIdentifier = .invalid // app.keepAlive: a sync finishing as the app leaves
     private var syncTaskEnd: DispatchWorkItem?
@@ -251,80 +250,18 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         w.overrideUserInterfaceStyle = pageStyle
     }
 
-    // MARK: loading (the bundled page; the first time, after copying the data the HA-loaded app kept)
+    // MARK: loading (the bundled page)
 
     private func load() {
         errorView.isHidden = true
         webView.scrollView.accessibilityElementsHidden = false
-        if AppScheme.isApp(home) && Migration.needed { return migrate() }
         webView.load(URLRequest(url: home, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 12))
-    }
-
-    private func migrate() {
-        guard migration == nil else { return } // one is running (Try again, or a reload while it runs)
-        let m = Migration(in: view)
-        migration = m
-        Task {
-            do {
-                _ = try await m.run()
-                guard migration === m else { return discarded(m) }
-                migration = nil
-                load()
-            } catch {
-                guard migration === m else { return discarded(m) }
-                migration = nil
-                NSLog("FeedMe migration failed: %@", error.localizedDescription)
-                migrationFailed()
-            }
-        }
-        // it takes about a second; don't leave an empty screen if WebKit never answers
-        var timeout = 60.0
-        #if DEBUG
-        if UserDefaults.standard.double(forKey: "FeedMeMigrationTimeout") > 0 { timeout = UserDefaults.standard.double(forKey: "FeedMeMigrationTimeout") }
-        #endif
-        watch(m, after: timeout, lastChance: false)
-    }
-
-    /// Gives up on a run that takes too long: it is cancelled (never writes or marks done after this) before the
-    /// person can choose to continue without it. One that is already writing into the new origin gets one more period,
-    /// so that the page doesn't start on half-written storage unless WebKit really is stuck.
-    private func watch(_ m: Migration, after seconds: Double, lastChance: Bool) {
-        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self] in
-            guard let self, self.migration === m else { return }
-            if m.importing && !lastChance {
-                NSLog("FeedMe migration still writing; waiting once more")
-                return self.watch(m, after: seconds, lastChance: true)
-            }
-            NSLog("FeedMe migration timed out")
-            self.migration = nil
-            m.cancel()
-            self.migrationFailed()
-        }
-    }
-
-    private func discarded(_ m: Migration) {
-        NSLog("FeedMe migration: a run that timed out has ended; it was cancelled, so it wrote nothing more and isn't marked done")
-        #if DEBUG
-        SelfTest.discardedMigrations += 1
-        #endif
-    }
-
-    private func migrationFailed() {
-        showError("Feed Me couldn't move your feeds and settings over to this version. If you continue without them, "
-                  + "it tries again the next time you open the app; your old data stays safe until then.", skip: "Continue without them")
-        #if DEBUG
-        // self-test (-FeedMeMigrationContinue YES): press Continue, as the person would
-        if UserDefaults.standard.bool(forKey: "FeedMeMigrationContinue") {
-            NSLog("SELFTEST pressing Continue without them")
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.skipButton.sendActions(for: .primaryActionTriggered) }
-        }
-        #endif
     }
 
     static func bridgeScript() -> String {
         let url = Bundle.main.url(forResource: "bridge", withExtension: "js")!
         var info: [String: Any] = [
-            "caps": ["audio", "video", "doctor", "openApp", "fetch", "download", "net", "images", "auth", "icons", "share", "haptics", "announce", "theme", "keepAlive"],
+            "caps": ["audio", "video", "doctor", "openApp", "fetch", "download", "images", "auth", "icons", "share", "haptics", "announce", "theme", "keepAlive"],
             "ha": HAAuth.shared.haURL ?? NSNull(), // Home Assistant's address, null until it's connected (Auth.swift)
             "bridge": 1,
             "app": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "",
@@ -683,10 +620,6 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
     // MARK: no page at all
 
     private let errorLabel = UILabel()
-    private lazy var skipButton = UIButton(configuration: .bordered(), primaryAction: UIAction(title: "Continue") { [weak self] _ in
-        Migration.skipForNow() // for this launch only; the old data stays where it is, and the next launch tries again
-        self?.load()
-    })
 
     private func setUpErrorView() {
         errorLabel.numberOfLines = 0
@@ -701,7 +634,6 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         errorView.alignment = .center
         errorView.addArrangedSubview(errorLabel)
         errorView.addArrangedSubview(button)
-        errorView.addArrangedSubview(skipButton)
         errorView.isHidden = true
         errorView.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(errorView)
@@ -712,10 +644,8 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         ])
     }
 
-    private func showError(_ message: String, skip: String? = nil) {
+    private func showError(_ message: String) {
         errorLabel.text = message
-        skipButton.configuration?.title = skip
-        skipButton.isHidden = skip == nil
         errorView.isHidden = false
         // VoiceOver: only the message and its buttons, starting with the message
         webView.scrollView.accessibilityElementsHidden = true

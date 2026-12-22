@@ -34,7 +34,9 @@ enum AuthSelfTest {
                 S.articles.set('st-v', { id: 'st-v', feedId: S.feeds[0]?.id, title: 'A video', link: 'https://www.youtube.com/watch?v=x', video: 'x', date: Date.now(), html: '', text: '', read: false, starred: false, added: Date.now() });
                 selectArticle('st-v'); await new Promise(r => setTimeout(r, 300)); out.tvShown = !!$('[data-act="tv"]'); S.articles.delete('st-v');
                 try { await window.native.call('ha.set', { url: 'http://127.0.0.1:9' }); out.badAddress = 'accepted?'; } catch (e) { out.badAddress = e.message; }
-                // what the migration copies over from the web app: its own sign-in, issued to client_id <HA>/
+                // Sign in with no Home Assistant connected: the page says so itself (#50), and nothing reaches the app
+                await haNativeSignIn(); out.signInNoHA = $('#toast').textContent; out.signInNoHAState = (await window.native.call('auth.state')).signedIn;
+                // what the web app (served by Home Assistant) kept: its own sign-in, issued to client_id <HA>/
                 localStorage.setItem('feedme.ha', JSON.stringify({ access_token: 'stale', refresh_token: 'legacy-rt', expires: 0, clientId: \(json(mock + "/")), from: 'feedme' }));
                 return JSON.stringify(out);
                 """)
@@ -142,7 +144,7 @@ enum AuthSelfTest {
             let auth = HAAuth.shared
             var out: [String: Any] = [:]
             @MainActor func attempt(_ n: String) async {
-                do { try await auth.signIn(ha: nil); out[n] = auth.state()["clientId"] } catch { out[n + "Error"] = error.localizedDescription }
+                do { try await auth.signIn(); out[n] = auth.state()["clientId"] } catch { out[n + "Error"] = error.localizedDescription }
                 out[n + "Offered"] = auth.offeredOther
             }
             do { out["ha"] = try await auth.setHA(mock) } catch { out["haError"] = error.localizedDescription }
