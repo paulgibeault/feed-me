@@ -22,8 +22,10 @@ NETWORK=${NETWORK:-0}
 if [ "$NETWORK" = 1 ]; then export SIMCTL_CHILD_FEEDME_OFFLINE=0; else export SIMCTL_CHILD_FEEDME_OFFLINE=1; fi
 
 # a ~2 minute spoken "episode"
-[ -f "$WORK/media/episode.m4a" ] || say -r 160 --file-format=m4af --data-format=aac -o "$WORK/media/episode.m4a" \
-  "$(for i in $(seq 1 25); do printf 'This is part %s of the Feed Me self test episode. ' "$i"; done)"
+# spoken at volume 0 ([[volm 0]]): the same timing as speech, but silent, so a test run makes no sound.
+# .silent marks a silent copy (an older run may have left an audible one)
+[ -f "$WORK/media"/.silent ] || { rm -f "$WORK/media"/episode.m4a "$WORK/media"/episode2.m4a; say -r 160 --file-format=m4af --data-format=aac -o "$WORK/media/episode.m4a" \
+  "[[volm 0]]$(for i in $(seq 1 25); do printf 'This is part %s of the Feed Me self test episode. ' "$i"; done)" && touch "$WORK/media"/.silent; }
 
 # a second episode, and an article page with a picture, for the auto-download / offline-saving step
 [ -f "$WORK/media/episode2.m4a" ] || cp "$WORK/media/episode.m4a" "$WORK/media/episode2.m4a"

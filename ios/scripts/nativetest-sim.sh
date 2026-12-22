@@ -16,8 +16,10 @@ WORK=${WORK:-${TMPDIR:-/tmp}/feedme-selftest}; MEDIA="$WORK/native-media"; mkdir
 MEDIA_PORT=${MEDIA_PORT:-8094}; EXTENSIONS=${EXTENSIONS:-YES}
 APP="$WORK/dd/Build/Products/Debug-iphonesimulator/FeedMe.app"
 
-[ -f "$MEDIA/episode.m4a" ] || say -r 160 --file-format=m4af --data-format=aac -o "$MEDIA/episode.m4a" \
-  "$(for i in $(seq 1 25); do printf 'This is part %s of the Feed Me native features test episode. ' "$i"; done)"
+# spoken at volume 0 ([[volm 0]]): the same timing as speech, but silent, so a test run makes no sound.
+# .silent marks a silent copy (an older run may have left an audible one)
+[ -f "$MEDIA"/.silent ] || { rm -f "$MEDIA"/episode.m4a "$MEDIA"/episode2.m4a; say -r 160 --file-format=m4af --data-format=aac -o "$MEDIA/episode.m4a" \
+  "[[volm 0]]$(for i in $(seq 1 25); do printf 'This is part %s of the Feed Me native features test episode. ' "$i"; done)" && touch "$MEDIA"/.silent; }
 cp "$MEDIA/episode.m4a" "$MEDIA/episode2.m4a"
 cp ios/FeedMe/Assets.xcassets/AppIcon.appiconset/icon-1024.png "$MEDIA/art.png"
 # over the size limits (hardening phase): a 40 MB "video" and a 20 MB "picture", sparse, so they cost no disk
