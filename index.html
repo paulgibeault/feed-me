@@ -4280,32 +4280,32 @@ function tvQueueFrom(id) {
 }
 
 /* ---------- duplicate articles ---------- */
-// BBC's guids end in a counter that moves when a story is republished (…/news/articles/cq1jjlkn8254o#0, later #1,
-// #2), and its links carry ?at_medium=RSS&at_campaign=rss: keyed on the raw guid, each republish came in as a new
-// article. Keys now drop known tracking parameters and a numeric fragment. The rest of the query stays: on many sites
-// it is the article (?p=123, ?id=…). The same story in two subscribed feeds (BBC Top stories and UK) shows once.
+// BBC's guids end in a page-section counter that changes as a story moves sections or is republished
+// (…/news/articles/c804wxv7nl65o#1 → #2, #1 → #5), and its links carry ?at_medium=RSS&at_campaign=rss: keyed on the raw
+// guid, each shift came in as a new article. Keys now strip fragments and known tracking parameters; identity query
+// parameters (?p=123, ?id=…) stay. The same story in two subscribed feeds (BBC Top stories and UK) shows once.
 const TRACK_PARAM = /^(utm_\w+|at_\w+|ns_\w+|wt\.\w+|ocid|cmpid|icid|xtor|mc_cid|mc_eid|fbclid|gclid|dclid|msclkid|igshid|smid|smtyp|_hsenc|_hsmi|mkt_tok|guccounter|ref_src)$/i;
 // the address without tracking parameters; otherwise the string as it was (ids are hashes of it)
 function stripTracking(u) {
   const h = u.indexOf('#'), base = h < 0 ? u : u.slice(0, h), q = base.indexOf('?');
   if (q < 0) return u;
   const name = p => { const k = p.split('=')[0]; try { return decodeURIComponent(k.replace(/\+/g, ' ')); } catch { return k; } };
-  const parts = base.slice(q + 1).split('&'), kept = parts.filter(p => !TRACK_PARAM.test(name(p)));
+  const parts = base.slice(q + 1).split('&'), kept = parts.filter(p => p && !TRACK_PARAM.test(name(p)));
   if (kept.length === parts.length) return u;
   return base.slice(0, q) + (kept.length ? '?' + kept.join('&') : '') + (h < 0 ? '' : u.slice(h));
 }
-// for comparing addresses: no scheme, www., tracking, trailing slash or numeric fragment; bbc.com is bbc.co.uk
+// for comparing addresses: no scheme, www./m., tracking, trailing slash or fragment; bbc.com is bbc.co.uk
 function canonUrl(u) {
   if (!/^https?:\/\//i.test(u || '')) return u || '';
   let x; try { x = new URL(stripTracking(u.trim())); } catch { return u; }
   const h = x.hostname.toLowerCase().replace(/^(www|m)\./, '').replace(/(^|\.)bbc\.com$/, '$1bbc.co.uk');
-  return h + x.pathname.replace(/\/+$/, '') + x.search + (/^#\d*$/.test(x.hash) ? '' : x.hash);
+  return h + x.pathname.replace(/\/+$/, '') + x.search;
 }
-// what an item's id hashes: its guid (or link, or title + date) without tracking parameters or a numeric fragment
+// what an item's id hashes: its guid (or link, or title + date) without tracking parameters or fragment
 function itemKey(it) {
   const raw = it.guid || it.link || it.title + it.date;
   if (!/^https?:\/\//i.test(raw)) return raw;
-  return stripTracking(raw).replace(/#\d+$/, '');
+  return stripTracking(raw.trim()).replace(/#.*$/, '');
 }
 // an article's address for matching copies: '' when it can't tell articles apart (none, or the site's front page)
 function linkCanon(link, feed) {
@@ -4322,6 +4322,7 @@ function dupKey(a) {
   dupMemo.set(a, [a.link, a.audio, su, k]); return k;
 }
 const XD = { map: null, size: -1 };
+const invalidateDups = () => { XD.map = null; };
 function dupIndex() {
   if (XD.map && XD.size === S.articles.size) return XD.map;
   const m = new Map();
@@ -4339,16 +4340,16 @@ function dropCrossDups(arr) {
   for (let i = arr.length - 1; i >= 0; i--) { const b = ks[i] && best.get(ks[i]); if (b && b.feedId !== arr[i].feedId) arr.splice(i, 1); }
   return arr;
 }
-// for the unread counts: an unread copy in another subscribed feed arrived first (so All and Today count the story once)
-const crossShadow = a => dupsOf(a).some(o => !o.read && S.feedMap.has(o.feedId) && ((o.added || 0) - (a.added || 0) || (o.id < a.id ? -1 : 1)) < 0);
+// for the unread counts: an unread copy in another subscribed feed arrived first (so All, Today and Folders count once)
+const crossShadow = (a, pred) => dupsOf(a).some(o => !o.read && S.feedMap.has(o.feedId) && (!pred || pred(o)) && ((o.added || 0) - (a.added || 0) || (o.id < a.id ? -1 : 1)) < 0);
 // reading (or unreading) one copy does the same to the others (from syncPairedState, which every read change calls)
 function syncDupRead(a, read) {
   if (!a || read === undefined) return;
   for (const o of dupsOf(a)) if (!!o.read !== !!read) { o.read = !!read; markDirty(o); updateItem(o); }
 }
-// Once: collapse the duplicates already stored (same feed, same address). The starred copy is kept (its id is the one
-// Home Assistant knows), else the oldest; it gets read, position, finished and full text from the others. Copies of a
-// story in different feeds are kept (each feed has its own), but share their read state.
+// Once: collapse duplicates already stored (same feed, same address). The oldest record stays and carries over read,
+// starred (keeping HA star sync up to date), position, finished and full text from the others. Copies of a story in
+// different feeds stay (each feed has its own), and share their read state.
 const DEDUP_V = '1';
 function dedupeStored() {
   if (localStorage.getItem('feedme.dedup') === DEDUP_V) return;
@@ -4359,21 +4360,26 @@ function dedupeStored() {
   }
   for (const g of groups.values()) {
     if (g.length < 2) continue;
-    g.sort((a, b) => (b.starred ? 1 : 0) - (a.starred ? 1 : 0) || (a.added || 0) - (b.added || 0) || (a.date || 0) - (b.date || 0));
-    const keep = g[0];
-    for (const d of g.slice(1)) {
-      // several entries on one page (a changelog) have different titles and days: those stay
-      if (d.title !== keep.title && Math.abs((d.date || 0) - (keep.date || 0)) > 36 * 36e5) continue;
+    g.sort((a, b) => (a.added || 0) - (b.added || 0) || (a.date || 0) - (b.date || 0) || (a.id < b.id ? -1 : 1));
+    const kept = [];
+    for (const d of g) {
+      // several entries on one page (a changelog) have different titles and days: those stay independent
+      const keep = kept.find(k => d.title === k.title || Math.abs((d.date || 0) - (k.date || 0)) <= 36 * 36e5);
+      if (!keep) { kept.push(d); continue; }
       if (d.read) keep.read = true;
+      if (d.starred) {
+        if (!keep.starred) { keep.starred = true; starChanged(keep); }
+        starChanged({ id: d.id, starred: false }); // drop the deleted duplicate's star from HA sync
+      }
       if (d.done && !keep.done) { keep.done = true; keep.pos = 0; }
       else if (!keep.done && (d.pos || 0) > (keep.pos || 0)) keep.pos = d.pos;
       if (d.full && !keep.full) { keep.full = d.full; keep.fullWords = d.fullWords; if (d.offline) keep.offline = true; }
+      else if (d.offline && keep.full) keep.offline = true;
       keep.lastSeen = Math.max(keep.lastSeen || 0, d.lastSeen || 0);
-      if (d.starred) starChanged({ id: d.id, starred: false }); // both were starred: the kept one stays
       S.articles.delete(d.id); dels.push(d.id); puts.add(keep);
     }
   }
-  XD.map = null;
+  invalidateDups();
   for (const ids of dupIndex().values()) {
     const as = ids.map(id => S.articles.get(id)).filter(Boolean);
     if (new Set(as.map(a => a.feedId)).size > 1 && as.some(a => a.read)) for (const a of as) if (!a.read) { a.read = true; puts.add(a); }
@@ -4428,7 +4434,7 @@ function mergeItems(feed, items) {
       ex.lastSeen = now; // its date stays: a republished story doesn't move up the list (decision 0002)
       if (it.title && it.title !== ex.title) ex.title = it.title;
       if (it.video && !ex.video) ex.video = it.video;
-      if (it.audio && it.audio !== ex.audio) ex.audio = it.audio;
+      if (it.audio && it.audio !== ex.audio) { ex.audio = it.audio; invalidateDups(); }
       if (it.mediaVideo && !ex.mediaVideo) ex.mediaVideo = true;
       if (it.dur && !ex.dur) ex.dur = it.dur;
       if (it.html && it.html !== ex.raw) { const s = sanitize(it.html, it.link || feed.url); ex.raw = it.html; ex.html = s.html; ex.text = s.text.slice(0, 400); ex.words = s.words; }
@@ -4446,7 +4452,7 @@ function mergeItems(feed, items) {
     if (a.audio) applyMark(a);
     if (dupsOf(a).some(o => o.read)) a.read = true; // already read in another feed
     S.articles.set(id, a); claimed.add(id); markDirty(a); added++;
-    if (XD.map) { const dk = dupKey(a); if (dk) (XD.map.get(dk) || XD.map.set(dk, []).get(dk)).push(id); XD.size = S.articles.size; }
+    if (XD.map) { if (XD.size === S.articles.size - 1) { const dk = dupKey(a); if (dk) (XD.map.get(dk) || XD.map.set(dk, []).get(dk)).push(id); XD.size = S.articles.size; } else invalidateDups(); }
     if (idx && x.k) idx.k.set(x.k, a);
   }
   if (added) invalidatePairs();
@@ -4465,7 +4471,7 @@ async function refreshFeed(feed) {
   if (via !== 'app') feed.via = via; // 'app' means nothing on other devices, and subscriptions sync
   feed.error = ''; feed.lastFetched = Date.now();
   if (!feed.title && result.title) feed.title = result.title;
-  if (!feed.siteUrl && result.link) feed.siteUrl = result.link;
+  if (!feed.siteUrl && result.link) { feed.siteUrl = result.link; invalidateDups(); }
   return mergeItems(feed, result.items);
 }
 
@@ -4519,6 +4525,7 @@ function prune() {
     if (!S.feedMap.has(a.feedId) || (a.lastSeen < cutoff && a.date < cutoff)) dels.push(a.id);
   }
   dels.forEach(id => S.articles.delete(id));
+  if (dels.length) invalidateDups();
   DB.write([], dels);
 }
 
@@ -4657,7 +4664,7 @@ function removeFeed(id) {
   S.feeds = S.feeds.filter(x => x.id !== id); saveFeeds();
   const dels = [];
   for (const a of S.articles.values()) if (a.feedId === id && !a.starred) dels.push(a.id);
-  dels.forEach(d => S.articles.delete(d)); DB.write([], dels);
+  dels.forEach(d => S.articles.delete(d)); if (dels.length) invalidateDups(); DB.write([], dels);
   if (S.view.type === 'feed' && S.view.id === id) setView({ type: 'all' });
   if (S.view.type === 'shows' && !counts().hasShows) setView({ type: 'all' });
   if (S.selectedId && !S.articles.has(S.selectedId)) S.selectedId = null;
@@ -4679,6 +4686,7 @@ function removeFeedWithUndo(id) {
     else restored.pair = '';
     S.feeds.splice(Math.min(Math.max(idx, 0), S.feeds.length), 0, restored);
     for (const a of snapArts) if (!S.articles.has(a.id)) S.articles.set(a.id, a);
+    if (snapArts.length) invalidateDups();
     DB.write(snapArts, []);
     saveFeeds();
     if (prevView.type === 'feed' && prevView.id === restored.id) S.view = prevView;
@@ -5042,12 +5050,12 @@ function counts() {
     })() : null;
     const shadow = crossShadow(a); // the same story unread in another feed: counted there
     if (!partnerVid && !shadow) total++;
-    if (a.date >= dayAgo && !shadow && !(partnerVid && partnerVid.date >= dayAgo)) today++;
+    if (a.date >= dayAgo && !(shadow && crossShadow(a, o => o.date >= dayAgo)) && !(partnerVid && partnerVid.date >= dayAgo)) today++;
     if (a.video || a.mediaVideo) video++; if (isAud) audio++;
     if ((a.video || isAud) && !partnerVid) showUnread++;
     byFeed.set(a.feedId, (byFeed.get(a.feedId) || 0) + 1);
     if (feed.folder) {
-      const sameFolderDup = partnerVid && S.feedMap.get(partnerVid.feedId)?.folder === feed.folder;
+      const sameFolderDup = (partnerVid && S.feedMap.get(partnerVid.feedId)?.folder === feed.folder) || (shadow && crossShadow(a, o => S.feedMap.get(o.feedId)?.folder === feed.folder));
       if (!sameFolderDup) byFolder.set(feed.folder, (byFolder.get(feed.folder) || 0) + 1);
     }
   }
@@ -7303,7 +7311,7 @@ function bind() {
     })) return;
     ytClearActive(false);
     const dels = [...S.articles.values()].filter(a => !a.starred).map(a => a.id);
-    dels.forEach(id => S.articles.delete(id)); DB.write([], dels);
+    dels.forEach(id => S.articles.delete(id)); if (dels.length) invalidateDups(); DB.write([], dels);
     S.feeds.forEach(f => delete f.lastFetched); saveFeeds(); S.selectedId = null; render(); toast('Cleared');
   };
   $('#s-reset').onclick = async () => {
@@ -7317,7 +7325,7 @@ function bind() {
     })) return;
     if (NATIVE) await NATIVE.call('audio.unload').catch(() => {});
     if (nativeHas('doctor')) await window.native.call('doctor.reset').catch(() => {});
-    ['feedme.feeds', 'feedme.settings', 'feedme.gone', 'feedme.stars', 'feedme.acct', 'feedme.local', 'feedme.icons', 'feedme.picked'].forEach(k => localStorage.removeItem(k)); DB.clear(); location.reload();
+    ['feedme.feeds', 'feedme.settings', 'feedme.gone', 'feedme.stars', 'feedme.acct', 'feedme.local', 'feedme.icons', 'feedme.picked', 'feedme.dedup'].forEach(k => localStorage.removeItem(k)); DB.clear(); location.reload();
   };
 
   $$('dialog [data-close]').forEach(b => b.onclick = () => b.closest('dialog').close());
@@ -7684,7 +7692,7 @@ function applySync(v) {
     const x = s.a, xlink = safeUrl(x.link || ''), clean = sanitize(x.html || (x.text ? `<p>${esc(x.text)}</p>` : ''), xlink);
     const art = { id, feedId: x.feedId, title: x.title || '(untitled)', link: xlink, author: x.author || '', date: x.date || Date.now(), raw: '', html: clean.html, text: (x.text || clean.text).slice(0, 400), words: clean.words,
       image: safeUrl(x.image || '', xlink, { localImg: true }), read: true, starred: true, added: Date.now(), lastSeen: Date.now(), video: ytValid(x.video), audio: safeUrl(x.audio || '', xlink), dur: x.dur || 0 };
-    S.articles.set(id, art); markDirty(art);
+    S.articles.set(id, art); invalidateDups(); markDirty(art);
   }
   lsSet('feedme.stars', v.stars);
   return added;
@@ -7700,7 +7708,7 @@ function customized() {
 function forgetLocal() {
   AC.applying = true; S.feeds = []; saveFeeds(); AC.applying = false;
   PAIR.cache.clear(); PAIR.cands.clear(); PAIR.run++;
-  S.articles.clear(); DB.clear(); S.selectedId = null; S.view = { type: 'all' };
+  S.articles.clear(); invalidateDups(); DB.clear(); S.selectedId = null; S.view = { type: 'all' };
   ['feedme.gone', 'feedme.stars', 'feedme.place', 'feedme.podmarks'].forEach(k => localStorage.removeItem(k));
   podMarks = null;
 }
