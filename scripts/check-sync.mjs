@@ -350,9 +350,14 @@ try {
       (async () => {
         await mock.config({ hang: 'u1' }); // HA takes the owner's commands and never answers
         await own.ev(() => { T.add('https://example.com/hung.xml', 'Hung'); clearTimeout(syncTimer); syncTimer = null; sync(); });
-        const err = await waitFor(() => own.ev(() => !AC.busy && AC.err), 15000, 250);
-        expectFail('G1', 'a hung HA ends in an error in Settings within 15 s (#44 timeouts)', !!err, `"${err || 'still syncing'}"`);
+        const t = Date.now(), done = () => own.ev(() => !AC.busy && AC.err && /Couldn't sync/.test(T.account()) && AC.err);
+        const err = await waitFor(done, 15000, 250);
+        expectFail('G1', 'a hung HA ends in an error in Settings within 15 s (S3)', !!err, `"${err || 'still syncing'}"`);
+        const late = err || await waitFor(done, 7000, 250); // #44: each request gets WS_REPLY (20 s)
+        check('a hung HA ends in an error in Settings within 22 s (#44 reply timeout)', !!late, `"${late || 'still syncing'}" after ${((Date.now() - t) / 1000).toFixed(1)} s`);
         await mock.config({ hang: '' });
+        const r = await own.sync();
+        check('once HA answers again, the next sync delivers the change', !r.err && (await mock.doc('u1')).feeds.some(f => f.title === 'Hung'), r.err);
       })(),
     ]);
   });
