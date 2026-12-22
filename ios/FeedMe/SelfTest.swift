@@ -1,4 +1,5 @@
 #if DEBUG
+import AVFoundation
 import UIKit
 import WebKit
 
@@ -298,8 +299,139 @@ enum SelfTest {
             """
             let curated = (try? await web.callAsyncJavaScript(curateJS, contentWorld: .page)) as? String ?? "null"
             NSLog("SELFTEST curate %@", curated)
+            await handoffCheck(web, base: base)
             NSLog("SELFTEST done")
         }
+    }
+
+    /// Pocket Handoff and the audio session, scripted (#45). There is no YouTube here (no internet), so the paired
+    /// video is told to PocketHandoff directly (`selfTestPair`), and the app's lifecycle steps are WebViewController's
+    /// own handlers, called in the order iOS calls them. Each logs `SELFTEST handoff-<step> ok` or `… FAILED <why>`.
+    private static func handoffCheck(_ web: WKWebView, base: String) async {
+        guard let vc = web.navigationDelegate as? WebViewController else { return NSLog("SELFTEST handoff-setup FAILED no controller") }
+        let a = AudioEngine.shared, h = PocketHandoff.shared
+        let sleep = { (s: Double) in try? await Task.sleep(for: .milliseconds(Int(s * 1000))) }
+        func report(_ step: String, _ fails: [String]) {
+            NSLog("SELFTEST handoff-%@ %@", step, fails.isEmpty ? "ok" : "FAILED " + fails.joined(separator: "; "))
+        }
+        func pageGen() async -> Int { (try? await web.evaluateJavaScript("P.el._gen", contentWorld: .page)) as? Int ?? -99 }
+        func pair(_ t: Double) { h.selfTestPair(audioId: "st-pod", audioUrl: base + "episode.m4a", ytTime: t, playing: true) }
+        // the page's mini player: an episode loaded and paused at 5 s (the "previous" a handoff must give back)
+        let setup = """
+        S.articles.set('st-prev', { id: 'st-prev', title: 'Previous episode', audio: \(json(base + "episode2.m4a")), feedId: null, pos: 5 });
+        playEpisode('st-prev', { at: 5 }); true;
+        """
+        _ = try? await web.evaluateJavaScript(setup, contentWorld: .page)
+        await sleep(3)
+        a.pause()
+        a.seek(to: 5)
+        await sleep(1)
+        let gen0 = await pageGen()
+        report("setup", a.currentKey == "st-prev" && a.isPaused ? [] : ["key=\(a.currentKey ?? "-") paused=\(a.isPaused)"])
+
+        // 1. Control Center with a paired video playing: resign, then active again. The warm-up is cancelled and the
+        // player gets back its episode: same key, number, place and Now Playing (#45, the Control Center bug)
+        pair(20); a.setWebVideoActive(true)
+        vc.appWillResignActive()
+        await sleep(1.5)
+        var f: [String] = []
+        if !h.isPrepared { f.append("phase=\(h.phase.name)") }
+        if a.currentKey != "st-pod" || !a.warming { f.append("warm key=\(a.currentKey ?? "-") warming=\(a.warming)") }
+        if a.volume > 0.01 { f.append("audible while prepared v=\(a.volume)") }
+        if a.remoteCommandsEnabled { f.append("remote commands on while prepared") }
+        if SharedStore.read(PlayerSnapshot.self, SharedStore.playerKey)?.episode.id != "st-prev" { f.append("widget changed while prepared") }
+        vc.appDidBecomeActive()
+        await sleep(1.5)
+        let st = a.state()
+        if h.phase != .idle { f.append("after: phase=\(h.phase.name)") }
+        if a.currentKey != "st-prev" { f.append("after: key=\(a.currentKey ?? "-")") }
+        if st["gen"] as? Int != gen0 { f.append("after: gen=\(st["gen"] ?? "-") page=\(gen0)") }
+        if abs(a.currentPosition - 5) > 1.5 { f.append("after: t=\(a.currentPosition)") }
+        if !a.isPaused { f.append("after: playing") }
+        if SharedStore.read(PlayerSnapshot.self, SharedStore.playerKey)?.episode.id != "st-prev" { f.append("after: widget") }
+        report("control-center", f)
+
+        // 2. the paired handoff, three lock/unlock cycles, as on the device: lock (resign, a 30 ms blip back to active on
+        // the second, then background), the episode plays where the video was; Lock Screen pause and play; unlock to the
+        // video: the episode fades out, the video gets the audio, the player gets back its episode
+        for cycle in 1...3 {
+            let yt = Double(10 + cycle * 10)
+            pair(yt); a.setWebVideoActive(true)
+            vc.appWillResignActive()
+            if cycle == 2 { await sleep(0.03); vc.appDidBecomeActive() } // the Side-Button resign-then-active blip
+            await sleep(0.03)
+            vc.appBackground()
+            await sleep(3)
+            f = []
+            if !h.isActive { f.append("phase=\(h.phase.name)") }
+            if a.currentKey != "st-pod" || a.isPaused || a.intent != .playing { f.append("key=\(a.currentKey ?? "-") paused=\(a.isPaused) intent=\(a.intent)") }
+            if a.volume < 0.99 { f.append("not faded in v=\(a.volume)") }
+            if !(yt - 1.5...yt + 4.5).contains(a.currentPosition) { f.append("t=\(Int(a.currentPosition)) for video at \(Int(yt))") }
+            if h.hasBgTask { f.append("background task still held after audio rendered") }
+            if a.nowPlayingTitle != "Self-test pair" || !a.remoteCommandsEnabled { f.append("now playing=\(a.nowPlayingTitle ?? "nil") remote=\(a.remoteCommandsEnabled)") }
+            if cycle == 2 {
+                a.pause(userInitiated: true) // the Lock Screen's pause (the remote command's target)
+                await sleep(1)
+                if !a.isPaused || a.intent != .paused { f.append("lock-screen pause") }
+                a.play()
+                await sleep(2)
+                if a.isPaused || a.intent != .playing { f.append("lock-screen play") }
+            }
+            vc.appDidBecomeActive()
+            await sleep(2)
+            if h.phase != .idle { f.append("after: phase=\(h.phase.name)") }
+            if !a.isYieldedToWeb || !a.isPaused || a.intent != .paused { f.append("after: yielded=\(a.isYieldedToWeb) paused=\(a.isPaused)") }
+            if a.currentKey != "st-prev" || a.state()["gen"] as? Int != gen0 { f.append("after: key=\(a.currentKey ?? "-") gen=\(a.state()["gen"] ?? "-")") }
+            report("cycle\(cycle)", f)
+        }
+
+        // 3. the audio session: a call (began, then ended with shouldResume), WebKit taking it for a video (began,
+        // never ended), AirPods out, and a media-services reset
+        a.setWebVideoActive(false)
+        a.play()
+        await sleep(2)
+        let post = { (type: AVAudioSession.InterruptionType, resume: Bool) in
+            var info: [AnyHashable: Any] = [AVAudioSessionInterruptionTypeKey: type.rawValue]
+            if type == .ended { info[AVAudioSessionInterruptionOptionKey] = resume ? AVAudioSession.InterruptionOptions.shouldResume.rawValue : UInt(0) }
+            NotificationCenter.default.post(name: AVAudioSession.interruptionNotification, object: AVAudioSession.sharedInstance(), userInfo: info)
+        }
+        f = []
+        post(.began, false); await sleep(0.3)
+        if a.session != .interrupted { f.append("call began: session=\(a.session)") }
+        a.avPlayer.pause() // as iOS does
+        await sleep(1.5)
+        if a.intent != .playing { f.append("a call's pause changed the intent") }
+        post(.ended, true); await sleep(2)
+        if a.session != .app || a.isPaused { f.append("call ended: session=\(a.session) paused=\(a.isPaused)") }
+        report("interruption", f)
+        f = []
+        a.pause()
+        a.setWebVideoActive(true)
+        post(.began, false); await sleep(0.3)
+        if a.session != .webKit { f.append("session=\(a.session)") }
+        report("webkit-took-session", f)
+        a.setWebVideoActive(false)
+        a.play(); await sleep(2)
+        f = []
+        NotificationCenter.default.post(name: AVAudioSession.routeChangeNotification, object: AVAudioSession.sharedInstance(),
+                                        userInfo: [AVAudioSessionRouteChangeReasonKey: AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue])
+        await sleep(1)
+        if !a.isPaused || a.intent != .paused { f.append("still playing after AirPods out") }
+        report("airpods-out", f)
+        a.play(); await sleep(2)
+        f = []
+        let before = a.avPlayer, t0 = a.currentPosition
+        NotificationCenter.default.post(name: AVAudioSession.mediaServicesWereResetNotification, object: AVAudioSession.sharedInstance())
+        await sleep(4)
+        if a.avPlayer === before { f.append("same AVPlayer") }
+        if a.isPaused || a.currentKey != "st-prev" || a.currentPosition < t0 { f.append("paused=\(a.isPaused) key=\(a.currentKey ?? "-") t=\(Int(a.currentPosition)) from \(Int(t0))") }
+        report("media-reset", f)
+
+        // 4. no WebKit Picture in Picture of web video (the black window); AVKit's own, for video feeds, is separate
+        report("no-web-pip", web.configuration.allowsPictureInPictureMediaPlayback ? ["WebKit PiP allowed"] : [])
+        a.unload()
+        h.reset()
+        _ = try? await web.evaluateJavaScript("S.articles.delete('st-prev'); true", contentWorld: .page)
     }
 
     /// The bundled page (`-FeedMeBundleTest <phase>`, see selftest-sim.sh): where it runs, what it found (the
