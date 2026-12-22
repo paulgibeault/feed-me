@@ -13,6 +13,7 @@ final class AccessibilityAuditTests: XCTestCase {
     private var app: XCUIApplication!
     private var env: [String: String] { ProcessInfo.processInfo.environment }
     private var found: [String] = []
+    private var screenHeight: CGFloat = 0 // app.frame.height, read once (tap())
 
     override func setUp() {
         continueAfterFailure = true // one run reports every screen
@@ -217,7 +218,14 @@ final class AccessibilityAuditTests: XCTestCase {
         XCTAssertTrue(e.waitForExistence(timeout: 15), "waiting for \(e)", file: file, line: line)
         // at large text sizes a button can be further down a sheet: scroll to it
         // (WebKit calls an element hittable even when its middle is off the screen, where a tap lands on nothing)
-        let onScreen = { e.isHittable && e.frame.midY < self.app.frame.maxY - 4 && e.frame.midY > 4 }
+        // (each read of an element is a query of the whole tree, and too many make XCTest's own logging crash the
+        // app: one read of the frame per check, the screen's height only once)
+        if screenHeight == 0 { screenHeight = app.frame.height }
+        let screenBottom = screenHeight - 4
+        let onScreen = { () -> Bool in
+            guard e.isHittable else { return false }
+            let y = e.frame.midY; return y > 4 && y < screenBottom
+        }
         for _ in 0..<12 where !onScreen() { app.swipeUp(velocity: .slow) }
         if !onScreen() { e.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() } else { e.tap() }
     }
