@@ -62,7 +62,12 @@ HTML
 for a in a1 a2 a3; do echo "<!doctype html><html><head><title>$a</title></head><body><article><h1>$a</h1>$para$para$para$para</article></body></html>" > "$FIX/$a.html"; done
 
 python3 ios/scripts/range_serve.py "$FIX" "$MEDIA_PORT" & P=$!
-trap 'kill $P 2>/dev/null || true' EXIT
+# keep the Mac awake while the tests run: a Mac that slept mid-test froze the simulator for 16 s, and the tap in
+# flight became a drag (a failure blamed on a label change, #83). caffeinate can't hold off a closed lid on battery,
+# so a sleep is also reported at the end.
+caffeinate -dimsu -w $$ & C=$!
+STARTED=$(date '+%Y-%m-%d %H:%M:%S')
+trap 'kill $P $C 2>/dev/null || true' EXIT
 
 xcrun simctl boot "$UDID" 2>/dev/null || true
 xcrun simctl bootstatus "$UDID" -b >/dev/null
@@ -93,5 +98,8 @@ for size in $SIZES; do
   grep -E "error:|\*\* TEST" "$WORK/test-$size.log" | tail -8 || true
 done
 xcrun simctl ui "$UDID" content_size large
+# a sleep during the run (the lid closed on battery) freezes the simulator mid-gesture: its results say little
+slept=$(pmset -g log 2>/dev/null | awk -v s="$STARTED" 'substr($0, 1, 19) >= s && $4 == "Sleep"' | cut -c1-110 || true)
+[ -z "$slept" ] || printf 'UITEST WARNING: the Mac slept during this run, so a failure may be the sleep and not the app:\n%s\n' "$slept"
 echo "screenshots: $SHOTS; logs: $WORK/test-*.log"
 exit $status
