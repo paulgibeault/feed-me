@@ -13,6 +13,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { homedir } from 'node:os';
+import { gunzipSync } from 'node:zlib';
 import { dirname, join, resolve, extname } from 'node:path';
 
 const require = createRequire(import.meta.url);
@@ -34,6 +35,15 @@ const mock = {
   async reset(body = {}) { await fetch(HA + '/mock/reset', { method: 'POST', body: JSON.stringify(body) }); },
   async config(q) { return (await fetch(HA + '/mock/config?' + new URLSearchParams(q))).json(); },
   async state() { return (await fetch(HA + '/mock/state')).json(); },
+  // a user's star records, from #58's bucket keys (feed_me.s.*, gzipped)
+  async stars(user) {
+    const keys = await (await fetch(`${HA}/mock/keys?user=${user}`)).json(), out = {};
+    for (const k of Object.keys(keys).filter(k => k.startsWith('feed_me.s.'))) {
+      const v = (await (await fetch(`${HA}/mock/keys?user=${user}&key=${encodeURIComponent(k)}`)).json()).value;
+      if (v) Object.assign(out, JSON.parse(gunzipSync(Buffer.from(v.z, 'base64'))));
+    }
+    return out;
+  },
 };
 const feed = (id, title) => ({ id, url: `https://example.com/${id}.xml`, title, folder: '', siteUrl: '', at: 1000, fat: 1000, pat: 0, prat: 0 });
 const profile = feeds => ({ v: 1, at: 1000, feeds, gone: {}, stars: {} });
@@ -236,11 +246,11 @@ try {
     check('…and it reads like an article: its text, and a Read on button', await ben.ev(async id => { selectArticle(id); await new Promise(r => setTimeout(r, 200)); return /Body of a1/.test($('#rbody .content').textContent) && /Read on/.test($('#rbody .row2').textContent); }, got?.id));
     check('the owner doesn\'t see it in their Home', !(await own.home()).items.some(a => a.title === 'Owner\'s pick'));
     check('nor does Sam', !(await sam.home()).items.some(a => a.title === 'Owner\'s pick'));
-    // Ben stars it: the usual star path, so it follows him to his other devices
-    await ben.ev(id => { const a = S.articles.get(id); a.starred = true; markDirty(a); starChanged(a); return sync(); }, got.id);
-    await ben.ev(async () => { while (AC.busy) await AC.busy; });
-    const st = (await mock.state()).users.u2.stars[got.id];
-    check('Ben can star it: it\'s in his starred list in HA, with its text', st?.on === 1 && /Body of a1/.test(st.a?.html || ''), JSON.stringify(st)?.slice(0, 120));
+    // Ben stars it with the reader's star button: the usual star path (#58's buckets), so it follows him to his other devices
+    await ben.ev(async id => { selectArticle(id); await new Promise(r => setTimeout(r, 100)); $('#btn-star').click(); clearTimeout(syncTimer); syncTimer = null; do { await sync(); } while (AC.busy); }, got.id);
+    const st = (await mock.stars('u2'))[got.id];
+    check('Ben can star it: it\'s in his starred list in HA, with its text', st?.on === 1 && /Body of a1/.test(st.a?.html || st.a?.text || ''), JSON.stringify(st)?.slice(0, 160));
+    check('…kept on his phone as any star is ({ on, at })', await ben.ev(id => Object.keys(lsGet('feedme.stars', {})[id] || {}).join() === 'on,at', got.id));
     // and back
     await ben.ev(() => T.art('b2', 'b1', { title: 'Ben\'s reply' }));
     check('Ben (not an admin) can send', await sendViaUi(ben, 'b2', 'u1'));
