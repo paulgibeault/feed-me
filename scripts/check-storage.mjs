@@ -14,6 +14,9 @@
 //    the skipped-downloads list is capped at 1,000 in memory and in storage alike
 //  - refresh at scale (#48): unchanged articles aren't written again (until lastSeen is a day old), prune allows for
 //    that day, renders during a refresh are spaced out, and Manage, Shows and pairing agree on a feed's kind
+//  - SANITIZE_V (#46): hostile HTML an older sanitize() let through into stored and starred articles is cleaned in
+//    the background after a bump (from raw where kept; saved pictures kept), an article opened first is cleaned
+//    before it's shown, star snapshots from Home Assistant are cleaned as read, and none of it runs
 //
 //   NODE_PATH=<a node_modules with playwright> node scripts/check-storage.mjs
 //
@@ -355,6 +358,87 @@ try {
       JSON.stringify(r.kinds) === JSON.stringify([['site', false, false, false], ['podcast', false, true, true], ['site', false, false, false]]), JSON.stringify(r.kinds));
     check('refresh: renders spaced out (12 feeds in ~180 ms: at most 1 during, 1 after)', r.navs >= 1 && r.navs <= 2, `${r.navs} renderNav calls`);
     check('no page errors (refresh at scale)', errors.length === 0, errors.join(' | '));
+    await ctx.close();
+  }
+
+  // 10. SANITIZE_V (#46): what an older, weaker sanitize() let through and was stored is cleaned on the next start
+  //     after a bump, in the background: from raw where it's kept, else the stored html, and the stored full text
+  //     (keeping its saved pictures). An article opened before the pass reaches it is cleaned first. Nothing in any
+  //     of it runs. Star snapshots from Home Assistant's buckets are cleaned as they're read (applyStars).
+  {
+    const hook = () => {
+      window.__hits = [];
+      window.__pwned = n => window.__hits.push(n);
+      window.alert = window.confirm = window.prompt = () => window.__hits.push('dialog');
+    };
+    const { ctx, page, errors } = await open(hook);
+    await page.waitForFunction(() => typeof S !== 'undefined' && S.ready);
+    // the store as an old build left it: its sanitize() let all of this through
+    await page.evaluate(async () => {
+      const bad = n => `<p>Story ${n}</p><img src="x" onerror="__pwned(${n})"><a href="javascript:__pwned(${n})">link</a>`
+        + `<iframe srcdoc="<script>parent.__pwned(${n})</script>"></iframe><details open ontoggle="__pwned(${n})">d</details>`
+        + `<svg onload="__pwned(${n})"></svg><form><button formaction="javascript:__pwned(${n})">b</button></form>`;
+      const now = Date.now(), base = { feedId: 'svf', date: now, added: now, lastSeen: now, read: false, starred: false, text: 'x', words: 3 };
+      const arts = [
+        { ...base, id: 'sv:raw', title: 'Raw kept', link: 'https://site.example/1', raw: bad(1), html: bad(1) },
+        { ...base, id: 'sv:star', title: 'Starred, no raw', link: 'https://site.example/2', raw: '', html: bad(2), starred: true, read: true,
+          full: bad(3) + '<p><img src="feedme-img://p/0123abcd.jpg" data-src="https://site.example/pic.jpg" alt="kept"></p>'
+            + `<p><img src="feedme-img://p/x.jpg&quot; onerror=&quot;__pwned(9)" data-src="javascript:__pwned(9)"></p>`, fullWords: 5, offline: true },
+        { ...base, id: 'sv:open', title: 'Opened before the pass', link: 'https://site.example/3', raw: '', html: bad(4) },
+        { ...base, id: 'sv:clean', title: 'Clean', link: 'https://site.example/4', raw: '<p>Fine</p>', html: '<p>Fine</p>' },
+      ];
+      S.feeds = [{ id: 'svf', url: 'https://site.example/feed.xml', title: 'SV', folder: '', error: '', lastFetched: Date.now() }]; saveFeeds();
+      DB.write(arts, []);
+      await new Promise(r => setTimeout(r, 300));
+      localStorage.setItem('feedme.sanitizeV', JSON.stringify(SANITIZE_V - 1)); // stored by the build before the bump
+    });
+    await page.reload();
+    await page.waitForFunction(() => typeof S !== 'undefined' && S.ready);
+    // opened at once, before the background pass gets to it
+    const early = await page.evaluate(() => {
+      const pending = RESAN.todo?.has('sv:open') ?? false;
+      selectArticle('sv:open');
+      return { pending, after: RESAN.todo?.has('sv:open') ?? false, body: $('#rbody .content')?.innerHTML ?? 'no content', marker: lsGet('feedme.sanitizeV', 0) === SANITIZE_V };
+    });
+    await page.waitForFunction(() => lsGet('feedme.sanitizeV', 0) === SANITIZE_V && !RESAN.todo, null, { timeout: 20000 });
+    const r = await page.evaluate(async () => {
+      for (let i = 0; i < 50 && S.dirty.size; i++) await new Promise(r => setTimeout(r, 100)); // written to IndexedDB
+      const stored = Object.fromEntries((await DB.all()).filter(a => a.id.startsWith('sv:')).map(a => [a.id, a]));
+      const pick = a => a && { html: a.html, full: a.full || '', text: a.text, words: a.words };
+      // a star snapshot read from Home Assistant (an older device's, as weakly cleaned)
+      applyStars({ 'sv:remote': { on: true, at: Date.now(), a: { feedId: 'svf', title: 'Remote', link: 'https://site.example/5',
+        html: '<p>Remote</p><img src=x onerror="__pwned(5)">', full: '<p>Remote full</p><a href="javascript:__pwned(6)">x</a><img src="feedme-img://p/0123abcd.jpg" onerror="__pwned(6)">' } } });
+      // and every one shown in the reader, full text too
+      for (const id of ['sv:raw', 'sv:star', 'sv:open', 'sv:remote']) {
+        const a = S.articles.get(id); if (a.full) a.showFull = true;
+        selectArticle(id); await new Promise(r => setTimeout(r, 300));
+        $$('#rbody details').forEach(d => { d.open = !d.open; });
+        $$('#rbody a').forEach(x => x.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })));
+      }
+      await new Promise(r => setTimeout(r, 1000));
+      return { mem: Object.fromEntries(['sv:raw', 'sv:star', 'sv:open', 'sv:clean', 'sv:remote'].map(id => [id, pick(S.articles.get(id))])),
+        stored: Object.fromEntries(Object.entries(stored).map(([k, a]) => [k, pick(a)])), cleaned: RESAN.cleaned, hits: window.__hits.slice() };
+    });
+    const BAD = /\son[a-z]+\s*=|javascript:|srcdoc|<svg|<form|<button|<script/i;
+    const dirty = o => Object.entries(o).filter(([, a]) => a && BAD.test(a.html + a.full)).map(([k]) => k);
+    check('SANITIZE_V: an article opened before the pass is cleaned first', early.pending && !early.after && !early.marker && !BAD.test(early.body),
+      JSON.stringify({ pending: early.pending, after: early.after, marker: early.marker, body: early.body.slice(0, 300) }));
+    check('SANITIZE_V: stored html and full text cleaned after the bump (in memory)', dirty(r.mem).length === 0, dirty(r.mem).join(', '));
+    check('SANITIZE_V: …and in IndexedDB', Object.keys(r.stored).length === 4 && dirty(r.stored).length === 0, `${Object.keys(r.stored).length} stored; dirty: ${dirty(r.stored).join(', ')}`);
+    check('SANITIZE_V: html cleaned again from raw where kept', r.mem['sv:raw'].html.startsWith('<p>Story 1</p>') && r.mem['sv:raw'].html.includes('<details'), r.mem['sv:raw'].html);
+    const star = r.mem['sv:star'];
+    check('SANITIZE_V: the saved picture of an offline article is kept (feedme-img, web address in data-src)',
+      star.full.includes('<img src="feedme-img://p/0123abcd.jpg" data-src="https://site.example/pic.jpg"') && !/feedme-img:\/\/p\/x\.jpg/.test(star.full), star.full);
+    check('SANITIZE_V: an article already clean is left alone; the others counted', r.mem['sv:clean'].html === '<p>Fine</p>' && r.cleaned === 3, `cleaned ${r.cleaned}`);
+    check("star snapshots from Home Assistant are cleaned as they're read (applyStars)",
+      r.mem['sv:remote'] && !BAD.test(r.mem['sv:remote'].html + r.mem['sv:remote'].full) && !r.mem['sv:remote'].full.includes('feedme-img:'), JSON.stringify(r.mem['sv:remote']));
+    check('SANITIZE_V: nothing ran (stored, cleaned, shown in the reader)', r.hits.length === 0, 'ran: ' + r.hits.join(', '));
+    // the next start: the version is current, no pass
+    await page.reload();
+    await page.waitForFunction(() => typeof S !== 'undefined' && S.ready);
+    const again = await page.evaluate(async () => { await new Promise(r => setTimeout(r, 2500)); return { todo: RESAN.todo, cleaned: RESAN.cleaned }; });
+    check('SANITIZE_V: no pass once the version is current', again.todo === null && again.cleaned === 0, JSON.stringify(again));
+    check('no page errors (SANITIZE_V)', errors.length === 0, errors.join(' | '));
     await ctx.close();
   }
 

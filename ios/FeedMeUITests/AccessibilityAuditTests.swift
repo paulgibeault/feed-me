@@ -4,7 +4,8 @@ import XCTest
 /// episode, player, settings, the Feeds manager and renaming a folder) with local fixture feeds, so nothing depends on
 /// the internet, and runs Xcode's accessibility audit (`performAccessibilityAudit`, iOS 17) on each. Driven by
 /// `scripts/uitest-sim.sh`, which serves the fixtures and passes their address as `FEEDME_FIXTURES`
-/// (TEST_RUNNER_FEEDME_FIXTURES), the text size as `FEEDME_CONTENT_SIZE` and a folder for screenshots as `FEEDME_SHOTS`.
+/// (TEST_RUNNER_FEEDME_FIXTURES), the text size as `FEEDME_CONTENT_SIZE` and a folder for screenshots as `FEEDME_SHOTS`;
+/// `FEEDME_OFFLINE=1` is handed on to the app, which then reaches nothing but loopback (FeedMe/OfflineGuard.swift).
 ///
 /// Every issue the audit finds is logged (`UITEST audit …`). Issues are failures unless `ignored(_:)` explains why
 /// they don't apply.
@@ -22,6 +23,8 @@ final class AccessibilityAuditTests: XCTestCase {
         if let fixtures = env["FEEDME_FIXTURES"], !fixtures.isEmpty {
             app.launchArguments += ["-ytWrapper", "\(fixtures)/yt.html"]
         }
+        // no internet: the app reaches only loopback addresses (FeedMe/OfflineGuard.swift), FEEDME_OFFLINE=1 from the script
+        if let offline = env["FEEDME_OFFLINE"] { app.launchEnvironment["FEEDME_OFFLINE"] = offline }
         app.launch()
     }
 
@@ -127,6 +130,14 @@ final class AccessibilityAuditTests: XCTestCase {
         for _ in 0..<4 where !ytOpen.isHittable || ytOpen.frame.maxY > barTop - 8 {
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
                 .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)))
+        }
+        // and no line of the article's header left half under the status bar (the audit reads that as text drawn
+        // outside the accessibility API); where the scroll stops depends on the header's height (its icon, offline)
+        let date = web.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Dec 14'")).firstMatch
+        let top: CGFloat = 62 // the status bar (Dynamic Island iPhones)
+        for _ in 0..<4 where date.exists && date.frame.maxY > 0 && date.frame.minY < top + 4 && ytOpen.frame.minY > top + 200 {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.28)))
         }
         try audit("video")
         let ytNext = web.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Next video:'")).firstMatch

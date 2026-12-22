@@ -231,7 +231,11 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        #if DEBUG
+        OfflineGuard.block(webView) { [weak self] in self?.load() } // the self-tests' no-internet mode (OfflineGuard.swift)
+        #else
         load()
+        #endif
     }
 
     override func viewDidAppear(_ animated: Bool) {

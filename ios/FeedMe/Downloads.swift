@@ -166,7 +166,7 @@ final class Downloads: NSObject {
         cancelled.remove(key)
         let u = original.upgradedToHTTPS // no plain http to the internet (HTTPS.swift)
         if u != original { upgraded.insert(key) } else { upgraded.remove(key) }
-        var req = URLRequest(url: u)
+        var req = URLRequest(url: OfflineGuard.url(u)) // (the self-tests' no-internet mode, Debug)
         req.allowsCellularAccess = !wifiOnly
         req.allowsExpensiveNetworkAccess = !wifiOnly
         let task = session.downloadTask(with: req)

@@ -8,6 +8,7 @@ struct FeedMeApp: App {
     init() {
         Shortcuts.listen() // links shared with "Add to Feed Me" while the app is open
         #if DEBUG
+        OfflineGuard.start() // the self-tests' no-internet mode, when asked for (OfflineGuard.swift)
         NativeSelfTest.atLaunch() // self-test: an intent as the app starts (NativeSelfTest.swift)
         #endif
     }

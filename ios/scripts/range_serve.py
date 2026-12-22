@@ -1,15 +1,33 @@
 #!/usr/bin/env python3
-"""Static file server with HTTP Range support (AVPlayer needs it to seek). Usage: range_serve.py DIR PORT [BIND]
-(BIND defaults to 127.0.0.1; pass 0.0.0.0 to reach it from an iPhone on the LAN)"""
-import http.server, os, re, sys
+"""Static file server with HTTP Range support (AVPlayer needs it to seek).
+Usage: range_serve.py DIR PORT [BIND] [--tls=PEM]
+(BIND defaults to 127.0.0.1; pass 0.0.0.0 to reach it from an iPhone on the LAN)
+  --tls=PEM   also speak https on the same port (PEM: certificate and key): a connection that opens with a TLS
+              handshake gets TLS, any other plain http. The self-test serves https://feedme.localhost:PORT this way, so
+              the app's http-to-https upgrade can be checked with no internet (selftest-sim.sh).
+  /redirect?to=URL   answers 302 to URL; /nolen/<file> serves a file with no Content-Length"""
+import http.server, os, re, socket, ssl, sys, urllib.parse
 
-ROOT, PORT = sys.argv[1], int(sys.argv[2])
-BIND = sys.argv[3] if len(sys.argv) > 3 else '127.0.0.1'
+args = [a for a in sys.argv[1:] if not a.startswith('--')]
+ROOT, PORT = args[0], int(args[1])
+BIND = args[2] if len(args) > 2 else '127.0.0.1'
+TLS = None
+for a in sys.argv[1:]:
+    if a.startswith('--tls='):
+        TLS = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        TLS.load_cert_chain(a[6:])
 
 class H(http.server.SimpleHTTPRequestHandler):
     def __init__(self, *a, **k): super().__init__(*a, directory=ROOT, **k)
     def log_message(self, *a): pass
     def send_head(self):
+        if self.path.startswith('/redirect?'):
+            to = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get('to', [''])[0]
+            self.send_response(302)
+            self.send_header('Location', to)
+            self.send_header('Content-Length', '0')
+            self.end_headers()
+            return None
         if self.path.startswith('/nolen/'):  # the file with no Content-Length: its size is known only as it arrives
             path = self.translate_path(self.path[6:])
             if not os.path.isfile(path): return super().send_head()
@@ -42,4 +60,25 @@ class H(http.server.SimpleHTTPRequestHandler):
             if not b: break
             dst.write(b); n -= len(b)
 
-http.server.ThreadingHTTPServer((BIND, PORT), H).serve_forever()
+class Server(http.server.ThreadingHTTPServer):
+    def handle_error(self, request, client_address):
+        if not isinstance(sys.exc_info()[1], (ConnectionError, ssl.SSLError, TimeoutError)):  # a client that went away: quiet
+            super().handle_error(request, client_address)
+
+    def finish_request(self, request, client_address):
+        if TLS:  # TLS or plain http, by the first byte (a TLS handshake record starts with 0x16)
+            request.settimeout(10)
+            try:
+                if request.recv(1, socket.MSG_PEEK) == b'\x16':
+                    request = TLS.wrap_socket(request, server_side=True)
+            except (OSError, ssl.SSLError):
+                return
+            request.settimeout(None)
+        try:
+            self.RequestHandlerClass(request, client_address, self)
+        finally:
+            if isinstance(request, ssl.SSLSocket):
+                request.close()
+
+
+Server((BIND, PORT), H).serve_forever()
