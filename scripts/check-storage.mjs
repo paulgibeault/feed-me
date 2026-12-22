@@ -1,10 +1,17 @@
 #!/usr/bin/env node
-// Checks that storage failures don't wedge the page (issue #41), in WebKit (390x844 mobile viewport):
+// Checks that storage failures, hung calls and busy refreshes don't wedge the page (issues #41, #44), in WebKit
+// (390x844 mobile viewport):
 //  - a QuotaExceededError from localStorage (saveFeeds) or any other throw inside a refresh still ends it: the next
 //    refresh runs and the spinner stops
 //  - a failed startup shows the error screen with a Reload button, not a blank page
 //  - an aborted IndexedDB write keeps its articles dirty, and the next flush (on its own, after a backoff) writes them
+//  - a lost IndexedDB connection is reopened before the retry
 //  - IndexedDB failing to open says so once
+//  - a bridge call the app never answers times out (a hung icon.save frees its slot); so does a silent Home
+//    Assistant (connecting, and a request): sync's AC.busy clears
+//  - feeds asked for during a refresh (Try again, Refresh this feed) run when it ends; Try again doesn't stay disabled
+//  - a bad date in a synced star doesn't break the list; NativeAudio.play() only unpauses once the app has played;
+//    the skipped-downloads list is capped at 1,000 in memory and in storage alike
 //
 //   NODE_PATH=<a node_modules with playwright> node scripts/check-storage.mjs
 //
@@ -106,6 +113,17 @@ try {
     check('IDB abort: DB.write resolves false, ids stay dirty', r.ok1 === false && r.dirty.join() === 'f:a,f:b' && r.fails === 1 && r.stored1Read === false, JSON.stringify({ ok: r.ok1, dirty: r.dirty, fails: r.fails }));
     check('IDB abort: the retry flush (after its backoff) writes them', r.aRead === true && r.bStar === true && r.after.length === 0 && r.failsAfter === 0, JSON.stringify({ aRead: r.aRead, bStar: r.bStar, dirty: r.after, fails: r.failsAfter }));
     check('IDB abort: a failed delete is retried on the next flush', r.ok3 === false && r.pendingDel && r.gone);
+    // a lost connection (WebKit closes it after time in the background): the retry reopens the database first
+    const l = await page.evaluate(async () => {
+      const a = S.articles.get('f:a'), old = DB.db;
+      old.close(); // transaction() now throws InvalidStateError, as on a dropped connection
+      a.read = false; markDirty(a);
+      const ok1 = await flush(), lost = DB.lost, dirty = S.dirty.has('f:a');
+      await new Promise(r => setTimeout(r, 1600)); // the backoff retry, on its own
+      return { ok1, lost, dirty, reopened: !!DB.db && DB.db !== old, stored: (await DB.all()).find(x => x.id === 'f:a')?.read, after: S.dirty.size, lostAfter: DB.lost };
+    });
+    check('IDB lost connection: the write fails and keeps its ids, marked lost', l.ok1 === false && l.lost && l.dirty, JSON.stringify(l));
+    check('IDB lost connection: the retry reopens the database and writes them', l.reopened && l.stored === false && l.after === 0 && !l.lostAfter);
     check('no page errors (IDB)', errors.length === 0, errors.join(' | '));
     await ctx.close();
   }
@@ -142,6 +160,144 @@ try {
     await page.waitForTimeout(300);
     const r = await page.evaluate(() => ({ toast: $('#toast').textContent, btn: $('#toast button')?.textContent, fatal: !!$('#fatal') }));
     check('unhandled rejection: a toast with Reload, the page stays', /stray failure/.test(r.toast) && r.btn === 'Reload' && !r.fatal, r.toast);
+    await ctx.close();
+  }
+
+  // 6. timeouts: a stub bridge whose icon.save never answers, and Home Assistant sockets that never answer
+  {
+    const { ctx, page, errors } = await open(() => {
+      window.__bridge = { calls: [], play: 'ok' };
+      const answer = (m, a) => {
+        window.__bridge.calls.push(m);
+        if (m === 'icon.save' || m === 'never') return new Promise(() => {});
+        if (m === 'fetch') return Promise.resolve({ status: 200, url: a.url, text: '<html><head><title>x</title></head></html>' });
+        if (m === 'audio.play') return window.__bridge.play === 'ok' ? Promise.resolve(true) : Promise.reject(new Error('no route'));
+        return Promise.resolve(true);
+      };
+      window.native = { caps: ['audio'], call: answer, on() {} };
+    });
+    await page.waitForFunction(() => typeof S !== 'undefined' && S.ready);
+    const r = await page.evaluate(async () => {
+      const wait = ms => new Promise(r => setTimeout(r, ms));
+      const never = await native.call('never', {}, { timeout: 150 }).then(() => 'answered', e => e.name);
+      let open = 'pending'; native.call('never', {}, { timeout: 0 }).then(() => (open = 'answered'), () => (open = 'rejected'));
+      // the icon pump with timeouts shortened (the real ones are 15 s for the page fetch and 20 s for icon.save)
+      const real = native.call;
+      native.call = (n, a, o = {}) => real(n, a, { timeout: o.timeout === 0 ? 0 : 200 });
+      iconWant.set('hung.example', { siteUrl: 'https://hung.example' }); iconPump();
+      const busy1 = iconBusy;
+      await wait(800);
+      const busy2 = iconBusy, saves = window.__bridge.calls.filter(m => m === 'icon.save').length;
+      native.call = real;
+
+      // Home Assistant: a socket that never opens, then one that signs in and never answers a request
+      WS_CONNECT = 200; WS_REPLY = 200;
+      haToken = async () => 'tok';
+      let mode = 'silent';
+      window.WebSocket = class {
+        constructor() { if (mode === 'signin') setTimeout(() => this.onmessage?.({ data: JSON.stringify({ type: 'auth_required' }) }), 10); }
+        send(x) { const m = JSON.parse(x); if (m.type === 'auth') setTimeout(() => this.onmessage?.({ data: JSON.stringify({ type: 'auth_ok' }) }), 10); }
+        close() { if (!this.closed) { this.closed = true; setTimeout(() => this.onclose?.(), 1000); } } // a slow close
+      };
+      const tc = Date.now();
+      const connect = await haCall({ type: 'auth/current_user' }).then(() => 'answered', e => e.message);
+      const connectMs = Date.now() - tc;
+      mode = 'signin';
+      const tr = Date.now();
+      const reply = await haCall({ type: 'auth/current_user' }).then(() => 'answered', e => e.message);
+      const replyMs = Date.now() - tr, freed = wsP === null;
+      // sync() as a whole: AC.busy clears, and a sync asked for meanwhile joins the same run
+      AC.auth = { x: 1 }; AC.welcome = null; AC.user = null;
+      const s1 = sync(), busy = AC.busy, s2 = sync(), same = AC.busy === busy, busyDuring = !!AC.busy;
+      await s1; await s2;
+      const busyAfter = AC.busy, err = AC.err;
+      AC.auth = null; AC.again = false;
+      return { never, open, busy1, busy2, saves, connect, connectMs, reply, replyMs, freed, same, busyDuring, busyAfter, err };
+    });
+    check('native.call: a call the app never answers rejects after its timeout', r.never === 'TimeoutError', r.never);
+    check('native.call: timeout 0 waits (sign-in sheet)', r.open === 'pending');
+    check('a hung icon.save frees its iconBusy slot', r.busy1 === 1 && r.busy2 === 0 && r.saves >= 1, `busy ${r.busy1} → ${r.busy2}, ${r.saves} icon.save call(s)`);
+    check('HA: a socket that never connects times out', /didn't answer \(connecting\)/.test(r.connect) && r.connectMs < 1000, `${r.connect} after ${r.connectMs} ms`);
+    check('HA: a request never answered times out; the socket is dropped at once', /didn't answer/.test(r.reply) && r.replyMs < 1000 && r.freed, `${r.reply} after ${r.replyMs} ms`);
+    check('HA: sync() ends and AC.busy clears', r.same && r.busyDuring && r.busyAfter === null && /didn't answer/.test(r.err), r.err);
+    check('no page errors (timeouts)', errors.length === 0, errors.join(' | '));
+
+    // NativeAudio.play(): paused until the app has played
+    const a = await page.evaluate(async () => {
+      const el = P.el; el._src = 'https://example.com/ep.mp3'; el.paused = true;
+      window.__bridge.play = 'fail';
+      const e1 = await el.play().then(() => 'played', e => e.message);
+      const after1 = el.paused;
+      window.__bridge.play = 'ok';
+      const p = el.play(); const during = el.paused; await p;
+      return { native: el.constructor.name, e1, after1, during, after2: el.paused };
+    });
+    check('NativeAudio.play(): stays paused when the app fails to play', a.native === 'NativeAudio' && a.e1 === 'no route' && a.after1 === true, JSON.stringify(a));
+    check('NativeAudio.play(): unpaused once the app has played', a.during === true && a.after2 === false);
+
+    // dlSkip: capped at 1,000 in memory and in storage
+    const d = await page.evaluate(() => {
+      for (let i = 0; i < 1005; i++) dlSkipAdd('ep' + i);
+      const stored = JSON.parse(localStorage.getItem('feedme.dlskip'));
+      return { mem: dlSkip.size, stored: stored.length, first: stored[0], last: stored.at(-1), same: stored.join() === [...dlSkip].join() };
+    });
+    check('dlSkip: the latest 1,000, in memory and stored alike', d.mem === 1000 && d.stored === 1000 && d.first === 'ep5' && d.last === 'ep1004' && d.same, JSON.stringify(d));
+    await ctx.close();
+  }
+
+  // 7. the refresh queue, and bad dates
+  {
+    const { ctx, page, errors } = await open();
+    await page.waitForFunction(() => typeof S !== 'undefined' && S.ready);
+    const r = await page.evaluate(async () => {
+      const wait = ms => new Promise(r => setTimeout(r, ms));
+      const mk = id => ({ id, url: `https://example.com/${id}.xml`, title: id, folder: '', error: '', lastFetched: Date.now() - 3600e3 });
+      S.feeds = ['a', 'b', 'c', 'd'].map(mk); buildFeedMap();
+      const log = [];
+      refreshFeed = async f => {
+        log.push(f.id);
+        await wait(f.id === 'a' ? 400 : 50);
+        if (f.id === 'd' && log.filter(x => x === 'd').length === 1) throw new Error('HTTP 500');
+        f.error = ''; f.lastFetched = Date.now(); return 0;
+      };
+      const run1 = refreshAll([S.feedMap.get('a'), S.feedMap.get('b'), S.feedMap.get('d')], { quiet: true });
+      await wait(150); // b and d done (d failed), a still going
+      // Refresh this feed (c, not in this run), again for b (fetched already), for a (in flight), Try again for d
+      let cDone = false;
+      const qc = refreshAll([S.feedMap.get('c')], { quiet: true }).then(() => { cDone = log.includes('c'); });
+      refreshAll([S.feedMap.get('b')], { quiet: true }); refreshAll([S.feedMap.get('a')], { quiet: true });
+      S.view = { type: 'feed', id: 'd' }; S.settings.filter = 'all'; renderList();
+      const btn = $('#list [data-act="retry"]');
+      btn?.click();
+      const disabledDuring = btn?.disabled;
+      await run1; await qc;
+      await wait(100);
+      const btn2 = $('#list [data-act="retry"]');
+      const count = id => log.filter(x => x === id).length;
+      return { log, cDone, hadBtn: !!btn, disabledDuring, btnNow: btn2 ? btn2.disabled : btn?.disabled, a: count('a'), b: count('b'), c: count('c'), d: count('d'), dErr: S.feedMap.get('d').error };
+    });
+    check('refresh queue: a feed asked for during a refresh runs after it, and its promise waits for that', r.c === 1 && r.cDone, r.log.join(' '));
+    check('refresh queue: one fetched before the ask runs again; one in flight at the ask does not', r.b === 2 && r.a === 1, r.log.join(' '));
+    check('refresh queue: Try again during a refresh retries the feed', r.hadBtn && r.d === 2 && r.dErr === '', `${r.d} fetches of d, error '${r.dErr}'`);
+    check('Try again: disabled while waiting, not after', r.disabledDuring === true && r.btnNow === false);
+
+    const t = await page.evaluate(() => {
+      S.feeds = [{ id: 'f', url: 'https://example.com/f.xml', title: 'F', folder: '', error: '' }]; buildFeedMap();
+      S.articles.clear(); invalidateDups();
+      S.articles.set('f:bad', { id: 'f:bad', feedId: 'f', title: 'Bad date', link: 'https://example.com/bad', date: 'not a date', read: false, added: Date.now(), lastSeen: Date.now(), html: '', text: '', raw: '' });
+      S.view = { type: 'all' }; S.settings.filter = 'all';
+      let err = ''; try { renderList(); } catch (e) { err = e.message; }
+      const rows = $$('#list .item').length;
+      applySync({ feeds: [{ id: 'f', url: 'https://example.com/f.xml', title: 'F' }], gone: {}, stars: {
+        'f:s1': { on: 1, a: { feedId: 'f', title: 'Synced', link: 'https://example.com/s1', date: 'garbage' } },
+        'f:s2': { on: 1, a: { feedId: 'f', title: 'Synced 2', link: 'https://example.com/s2', date: 1700000000000 } },
+      } });
+      try { renderList(); } catch (e) { err ||= e.message; }
+      return { err, rows, d1: S.articles.get('f:s1')?.date, d2: S.articles.get('f:s2')?.date, rows2: $$('#list .item').length };
+    });
+    check('a bad article date does not break the list', !t.err && t.rows === 1 && t.rows2 === 3, t.err || `${t.rows} then ${t.rows2} rows`);
+    check('applySync: a synced star with a bad date gets a real one', typeof t.d1 === 'number' && t.d1 > 1.7e12 && t.d2 === 1700000000000, `${t.d1} / ${t.d2}`);
+    check('no page errors (queue, dates)', errors.length === 0, errors.join(' | '));
     await ctx.close();
   }
 
