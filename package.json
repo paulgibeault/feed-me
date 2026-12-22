@@ -8,6 +8,7 @@
     "check:extract": "node scripts/check-extract.mjs",
     "check:sanitize": "node scripts/check-sanitize.mjs",
     "check:parse": "node scripts/check-parse.mjs",
+    "check:sync": "node scripts/check-sync.mjs",
     "check": "npm run check:sanitize && npm run check:parse && npm run check:dedup && npm run check:extract"
   },
   "devDependencies": {

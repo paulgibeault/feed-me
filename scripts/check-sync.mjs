@@ -4,7 +4,7 @@
 // one of the mock's users), against ios/scripts/mock_ha.py: the owner u1 (admin), Ben u2 (admin) and Sam u3 (not an
 // admin), each with their own user data, plus size limits and drop / hang / fail switches.
 //
-//   NODE_PATH=<a node_modules with playwright> node scripts/check-sync.mjs
+//   npm run check:sync   (or NODE_PATH=<a node_modules with playwright> node scripts/check-sync.mjs)
 //   HA_PORT=8243 (the mock's port)   STRICT=1 (an expectFail that passes fails the run)
 //
 // Each finding from the audit that isn't fixed yet is an expectFail('G<n>', ...) for the intended behaviour: it
@@ -12,7 +12,7 @@
 // Exits non-zero if a check fails.
 import { createRequire } from 'node:module';
 import { readFileSync, existsSync } from 'node:fs';
-import { spawn } from 'node:child_process';
+import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { dirname, join, resolve, extname } from 'node:path';
 
@@ -23,6 +23,9 @@ const t0 = Date.now();
 const PORT = +process.env.HA_PORT || 8243;
 const HA = `http://127.0.0.1:${PORT}`;
 const APP = 'http://feedme.test'; // the page, served by the route below (no second server, no second port)
+// An older build, for the format scenario: index.html as it was before the sync format grew (#58), from git.
+const OLD_BUILD = 'ab8c8c2';
+let oldHtml = null; try { oldHtml = execFileSync('git', ['-C', root, 'show', `${OLD_BUILD}:index.html`], { maxBuffer: 64 << 20 }); } catch {}
 const mockProc = spawn('python3', [join(root, 'ios/scripts/mock_ha.py'), String(PORT)], { stdio: ['ignore', 'ignore', 'inherit'] });
 
 const rows = []; let failed = 0, xpassed = 0;
@@ -104,6 +107,7 @@ async function device(name, def) {
   await ctx.route('**/*', route => {
     const u = new URL(route.request().url());
     if (u.origin === APP) {
+      if (u.pathname === '/index-old.html' && oldHtml) return route.fulfill({ status: 200, contentType: 'text/html', body: oldHtml });
       const f = join(root, decodeURIComponent(u.pathname));
       if (!f.startsWith(root) || !existsSync(f) || u.pathname === '/') return route.fulfill({ status: 404, body: '' });
       const type = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png' }[extname(f)] || 'application/octet-stream';
@@ -114,11 +118,11 @@ async function device(name, def) {
   });
   await ctx.addInitScript(stub, { ha: HA, user: 'u1', ...def });
   const page = await ctx.newPage();
-  const errors = []; page.on('pageerror', e => errors.push(e.message));
+  const errors = [], logs = []; page.on('pageerror', e => errors.push(e.message)); page.on('console', m => logs.push(m.text()));
   const d = {
-    name, ctx, page, errors,
+    name, ctx, page, errors, logs,
     ev: (fn, arg) => page.evaluate(fn, arg),
-    async open() { await page.goto(APP + '/index.html'); await this.idle(); return this; },
+    async open() { await page.goto(APP + (def.old ? '/index-old.html' : '/index.html')); await this.idle(); return this; },
     async reload() { await page.reload(); await this.idle(); return this; },
     idle: (ms = 8000) => page.waitForFunction(() => typeof S !== 'undefined' && S.ready && !AC.busy && (!AC.auth || AC.last || AC.err || AC.welcome), null, { timeout: ms }),
     sync: () => page.evaluate(() => T.sync()),
@@ -156,6 +160,9 @@ try {
     check('B gets the new folder', fb.find(f => f.id === 'f2')?.folder === 'News');
     check('B drops the removed feed; HA keeps a tombstone', !fb.some(f => f.id === 'f4') && !!doc.gone.f4);
     check('A and B end up identical', JSON.stringify(fb) === JSON.stringify(await A.feeds()));
+    const writes = async () => (await mock.state()).log.filter(l => /^ws frontend\/set_user_data/.test(l)).length, w0 = await writes();
+    await A.sync(); await B.sync(); await A.sync();
+    check('once converged, a sync with nothing new doesn\'t write', w0 > 0 && await writes() === w0, `${(await writes()) - w0} writes`);
   });
 
   await scenario('concurrent conflicting edits', async () => {
@@ -171,7 +178,9 @@ try {
     await A.sync(); await B.sync(); await A.sync();
     const f2 = (await A.feeds()).find(f => f.id === 'f2');
     check('different fields: the folder from B survives', f2.folder === 'Moved on B');
-    expectFail('G10', 'different fields: the rename from A survives B\'s later re-folder', f2.title === 'Two renamed on A', `title is "${f2.title}" (title has no per-field time)`);
+    check('G10: different fields: the rename from A survives B\'s later re-folder', f2.title === 'Two renamed on A', `title is "${f2.title}"`);
+    const d2 = (await mock.doc('u1')).feeds.find(f => f.id === 'f2');
+    check('G10: HA has both, each with its own time', d2.title === 'Two renamed on A' && d2.folder === 'Moved on B' && d2.ft?.title < d2.fat, JSON.stringify(d2));
   });
 
   await scenario('tombstones', async () => {
@@ -283,14 +292,47 @@ try {
     const r1 = await A.ev(() => { T.edit('f1', { title: 'One renamed' }); return T.sync(); }); // this device's f1 is now the newer
     const d1 = await mock.doc('u1');
     check('the write went through', !r1.err && titleOf(d1.feeds, 'f1') === 'One renamed', r1.err);
-    expectFail('G3', 'an unknown top-level key survives an older build\'s write', d1.x_future?.readSince === 123);
-    expectFail('G3', 'an unknown field of a feed this build changed survives its write', d1.feeds.find(f => f.id === 'f1')?.fut === 'keep me');
+    check('G3: an unknown top-level key survives an older build\'s write', d1.x_future?.readSince === 123);
+    check('G3: an unknown field of a feed this build changed survives its write', d1.feeds.find(f => f.id === 'f1')?.fut === 'keep me');
+    check('a v1 profile stays v1 (nothing here needs a bump)', d1.v === 1);
+    check('Settings says nothing about updating for a v1 profile', !/Update Feed Me/.test(await A.ev(() => T.account())));
     await mock.reset({ users: { u1: profile([feed('f1', 'One')], { v: 2, x_future: { readSince: 123 } }) } });
     await A.reload();
     const r2 = await A.ev(() => { T.edit('f1', { title: 'One renamed again' }); return T.sync(); });
     const d2 = await mock.doc('u1');
     check('the v2 profile was read', !r2.err, r2.err);
-    expectFail('G3', 'a v2 profile is not overwritten wholesale by a v1 build', d2.v === 2 && d2.x_future?.readSince === 123, `v=${d2.v}`);
+    check('G3: a v2 profile is not overwritten wholesale by a v1 build', d2.v === 2 && d2.x_future?.readSince === 123, `v=${d2.v}`);
+    check('the known fields still merge into it', titleOf(d2.feeds, 'f1') === 'One renamed again');
+    check('Settings says "Update Feed Me to sync"', /Update Feed Me to sync/.test(await A.ev(() => T.account())));
+    check('a debug line gives the profile\'s size', A.logs.some(l => /^Feed Me sync: profile [\d.]+ KB, 2 feeds, 0 stars, v2 \(from a newer Feed Me/.test(l)), A.logs.filter(l => /Feed Me sync/.test(l)).pop());
+    // remote fields of the wrong type: nothing breaks, and each lands as its type
+    await mock.reset({ users: { u1: { v: 1, at: 1000, gone: { f9: 'soon', f8: 5000 }, stars: { s1: { on: 1, at: 'x', a: { title: 7, feedId: 'f1', link: {}, date: 'garbage', dur: 'long' } }, s2: 'nope' },
+      feeds: [feed('f1', 42, { folder: ['x'], siteUrl: null, at: 'yesterday', pair: 7, priority: 'yes', ft: { title: 'x' } }), { id: 5, url: 'https://example.com/n.xml' }, 'junk', null] } } });
+    const W = await device('W', {}); // a fresh device, so nothing local outranks the profile
+    const t = await W.ev(() => { const f = S.feedMap.get('f1'), a = S.articles.get('s1'); return { n: S.feeds.length, title: f?.title, folder: f?.folder, siteUrl: f?.siteUrl, pair: f?.pair, prio: f?.priority, at: f?.at, ftt: f?.ft?.title, gone: lsGet('feedme.gone', {}), star: a && { title: a.title, link: a.link, date: a.date, dur: a.dur } }; });
+    check('remote fields of the wrong type are checked', t.n === 1 && t.title === '' && t.folder === '' && t.siteUrl === '' && !t.pair && !t.prio && t.at === 0 && t.ftt === 0 && !('f9' in t.gone) && t.star?.title === '(untitled)' && t.star.link === '' && t.star.date > 0 && t.star.dur === 0, JSON.stringify(t));
+  });
+
+  await scenario('an older build (before #58) and this one share a profile', async () => {
+    if (!oldHtml) { check(`git show ${OLD_BUILD}:index.html (the older build)`, false); return; }
+    await mock.reset({ users: { u1: profile([feed('f1', 'One'), feed('f2', 'Two')]) } }); // as v1 builds write it: no ft
+    const N = await device('new', {});
+    await N.sync();
+    const d0 = await mock.doc('u1');
+    check('this build migrates a v1 profile: each feed gets ft, dated from its at, v stays 1', d0.v === 1 && d0.feeds.every(f => f.ft?.title === 1000 && f.ft?.url === 1000) && ids(d0.feeds) === 'f1,f2', JSON.stringify(d0.feeds[0]));
+    const O = await device('old', { old: true });
+    check('the older build reads the migrated profile', ids(await O.feeds()) === 'f1,f2' && !O.errors.length, O.errors.join(' | '));
+    await O.ev(() => T.edit('f1', { title: 'One renamed on old' })); await O.sync();
+    const d1 = await mock.doc('u1');
+    check('the older build\'s write: its rename is in HA', titleOf(d1.feeds, 'f1') === 'One renamed on old');
+    check('the older build\'s write keeps ft on the feeds it didn\'t change', d1.feeds.find(f => f.id === 'f2')?.ft?.title === 1000);
+    await new Promise(r => setTimeout(r, 20));
+    await N.ev(() => T.edit('f1', { folder: 'Later on new' })); await N.sync();
+    const d2 = await mock.doc('u1'), f1 = d2.feeds.find(f => f.id === 'f1');
+    check('this build then re-folders it: the older build\'s rename survives (its at dates the title)', f1.title === 'One renamed on old' && f1.folder === 'Later on new', JSON.stringify(f1));
+    await O.sync();
+    const fo = (await O.feeds()).find(f => f.id === 'f1');
+    check('and the older build picks both up', fo.title === 'One renamed on old' && fo.folder === 'Later on new');
   });
 
   await scenario('a profile over HA\'s 4 MiB message cap', async () => {
