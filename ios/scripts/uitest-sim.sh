@@ -20,8 +20,10 @@ SIZES=${SIZES:-large accessibility-extra-extra-extra-large}
 BASE="http://127.0.0.1:$MEDIA_PORT"
 
 # fixtures: a feed of articles (one with a very long title), a podcast with two short spoken episodes, pictures
-[ -f "$FIX/episode.m4a" ] || say -r 170 --file-format=m4af --data-format=aac -o "$FIX/episode.m4a" \
-  "$(for i in $(seq 1 30); do printf 'This is part %s of the Feed Me accessibility test episode. ' "$i"; done)"
+# spoken at volume 0 ([[volm 0]]): the same timing as speech, but silent, so a test run makes no sound.
+# .silent marks a silent copy (an older run may have left an audible one)
+[ -f "$FIX"/.silent ] || { rm -f "$FIX"/episode.m4a "$FIX"/episode2.m4a; say -r 170 --file-format=m4af --data-format=aac -o "$FIX/episode.m4a" \
+  "[[volm 0]]$(for i in $(seq 1 30); do printf 'This is part %s of the Feed Me accessibility test episode. ' "$i"; done)" && touch "$FIX"/.silent; }
 cp ios/FeedMe/Assets.xcassets/AppIcon.appiconset/icon-1024.png "$FIX/pic.png"
 # fixed times, so the layout doesn't change with the clock: yesterday at 9:00 (the videos at 8:00 and 7:00), local
 # time, as the app shows them ("Dec 21 at 9:00 AM"). Not a fixed day: the app drops items older than 30 days (keepDays).
