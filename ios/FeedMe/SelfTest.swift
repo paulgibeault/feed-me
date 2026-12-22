@@ -183,6 +183,8 @@ enum SelfTest {
               saved: { offline: !!art.offline, words: art.fullWords, pictures: (art.full || '').split('src="feedme-img://').length - 1, shown: fullShown(art), busy, tried: !!art.fullTried } };
             selectArticle('st-art'); await new Promise(r => setTimeout(r, 800));
             const shown = document.querySelector('#rbody img[src^="feedme-img:"]');
+            // the reader's pictures are lazy and decode async: give it a few seconds to finish loading
+            for (let i = 0; i < 40 && shown && !shown.complete; i++) await new Promise(r => setTimeout(r, 250));
             out.pictureDisplays = shown ? shown.complete && shown.naturalWidth : 'no img';
             S.articles.get('st-new').done = true;
             await curate(); await new Promise(r => setTimeout(r, 1000));
