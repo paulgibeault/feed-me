@@ -828,6 +828,12 @@ dialog.fmenu.at{position:fixed;margin:0;right:auto;bottom:auto}
 #toast.show{opacity:1;transform:translate(-50%,0);visibility:visible}
 #toast.show button{pointer-events:auto}
 #toast button{color:var(--accent-inv);font-weight:700}
+/* startup failed (showFatal): in place of a blank page */
+#fatal{position:fixed;inset:0;z-index:1000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:calc(24px + var(--st, 0px)) 28px calc(24px + var(--sb, 0px));background:var(--bg);color:var(--text);text-align:center}
+#fatal .big{font-size:calc(40px + var(--fa, 0px))}
+#fatal p{color:var(--muted);max-width:34em;margin:0}
+#fatal code{font-size:13px;color:var(--faint);max-width:34em;overflow-wrap:anywhere}
+#fatal .btn{margin-top:10px}
 
 /* responsive */
 @media (max-width:1180px){
@@ -1489,11 +1495,54 @@ const WEB_PAGE = /^https?:$/.test(location.protocol);
 // the current iPhone app (the bundled page, or a development copy loaded into it): see the "app" class at the top
 const IN_APP = !!window.native?.caps?.includes('auth');
 const nativeHas = cap => !!window.native?.caps?.includes(cap);
+// Every call to the app goes through native.call. One the app never answers rejects after its timeout (30 s unless
+// given), so nothing on the page waits on it for ever (a hung icon.save holding one of the three icon slots, say).
+// timeout 0: no limit, for calls that wait on the person (signing in) or that the app answers by reloading the page.
+const NATIVE_TIMEOUT = 30e3;
+const native = {
+  call(name, args = {}, { timeout = NATIVE_TIMEOUT } = {}) {
+    let p;
+    try { p = window.native.call(name, args); } catch (e) { return Promise.reject(e); }
+    if (!timeout) return p;
+    p.catch(() => {}); // an answer after the timeout goes nowhere
+    let timer;
+    const late = new Promise((_, no) => { timer = setTimeout(() => no(Object.assign(new Error('Timed out'), { name: 'TimeoutError', method: name })), timeout); });
+    return Promise.race([p, late]).finally(() => clearTimeout(timer));
+  },
+};
 const isNarrow = () => matchMedia('(max-width:1180px)').matches;
 const isPhone = () => matchMedia('(max-width:760px)').matches;
 // scrolling glides, unless Reduce Motion is on
 const smooth = () => matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
 const typing = () => { const e = document.activeElement; return e && (e.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(e.tagName)); };
+
+/* ---------- errors ---------- */
+// If startup fails, a screen that says so, with a Reload button (not a blank page)
+function showFatal(e) {
+  console.error('Feed Me could not start', e);
+  try { doctorNote('fatal', String(e?.stack || e)); } catch {}
+  if ($('#fatal')) return;
+  const d = document.createElement('div');
+  d.id = 'fatal'; d.setAttribute('role', 'alert');
+  d.innerHTML = `<div class="big">⚠️</div><b>Feed Me couldn't start</b>`
+    + `<p>Something went wrong while loading. Your feeds and articles are still saved on this device.</p>`
+    + `<code>${esc(e?.message || e || 'Unknown error')}</code><button class="btn primary" type="button">Reload</button>`;
+  d.querySelector('button').addEventListener('click', () => location.reload());
+  document.body.append(d);
+}
+// A promise that failed with nobody to catch it: say so, with a Reload button (at most once every 30 s). The page
+// still works, so a toast, not the full screen. Media play() interruptions are routine.
+let rejectedAt = 0;
+addEventListener('unhandledrejection', ev => {
+  const e = ev.reason;
+  if (e?.name === 'AbortError' || e?.name === 'NotAllowedError') return;
+  console.error('Unhandled rejection', e);
+  try { doctorNote('rejection', String(e?.stack || e)); } catch {}
+  let ready = false; try { ready = S.ready; } catch {}
+  if (!ready || Date.now() - rejectedAt < 30e3) return; // during startup, init()'s own catch shows the error screen
+  rejectedAt = Date.now();
+  toast(`Something went wrong: ${e?.message || e}`, 'Reload', () => location.reload());
+});
 
 const ICONS = {
   menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
@@ -1591,7 +1640,7 @@ async function findIcon(h, feed, fresh) {
   const found = [];
   let answered = false;
   try {
-    const r = await window.native.call('fetch', { url: site + '/', timeout: 10 });
+    const r = await native.call('fetch', { url: site + '/', timeout: 10 }, { timeout: 15e3 });
     answered = true;
     if (r.status < 400) {
       const head = r.text.match(/<head[\s>][\s\S]*?<\/head>/i)?.[0] || r.text.slice(0, 100000);
@@ -1605,9 +1654,13 @@ async function findIcon(h, feed, fresh) {
   } catch {}
   if (!answered) return { u: '', answered };
   found.push(site + '/favicon.ico');
-  for (const url of [...new Set(found)].slice(0, 4)) { try { return { u: await window.native.call('icon.save', { url, fresh }), answered }; } catch {} }
+  for (const url of [...new Set(found)].slice(0, 4)) { try { return { u: await native.call('icon.save', { url, fresh }, { timeout: 20e3 }), answered }; } catch {} }
   return { u: '', answered };
 }
+// a date for datetime="": '' for one that isn't a date (toISOString throws on those, which broke the whole list)
+const isoDate = t => { const d = new Date(t); return isNaN(d) ? '' : d.toISOString(); };
+// a date from elsewhere (a synced star): a time in ms, or 0
+const validTime = t => { const n = typeof t === 'number' ? t : typeof t === 'string' ? (/^\d+$/.test(t) ? +t : Date.parse(t)) : NaN; return Number.isFinite(n) && n > 0 && n < 8.64e15 ? n : 0; };
 function ago(t) {
   const s = (Date.now() - t) / 1000;
   if (s < 60) return 'now';
@@ -1641,7 +1694,7 @@ const fullDate = t => new Date(t).toLocaleString(undefined, { weekday: 'short', 
 let toastTimer, announceTimer;
 // a message for VoiceOver (an empty region first, so the same message twice is spoken twice)
 function announce(msg) {
-  if (nativeHas('announce')) return void window.native.call('announce', { text: msg }).catch(() => {}); // the app: iOS speaks it
+  if (nativeHas('announce')) return void native.call('announce', { text: msg }).catch(() => {}); // the app: iOS speaks it
   const r = $('#announce'); if (!r) return;
   r.textContent = ''; clearTimeout(announceTimer); announceTimer = setTimeout(() => { r.textContent = msg; }, 60);
 }
@@ -1667,16 +1720,31 @@ function toast(msg, action, fn) {
 }
 
 /* ---------- storage ---------- */
+// localStorage writes can throw (the quota is full, or storage is off): none may stop what called them (a refresh
+// that never ends, a blank page at launch). Says so once.
+let lsWarned = false;
+function lsPut(k, s) {
+  try { localStorage.setItem(k, s); return true; }
+  catch (e) {
+    console.warn('localStorage', k, e);
+    if (!lsWarned) { lsWarned = true; setTimeout(() => toast("Couldn't save your settings: this device's storage may be full")); }
+    return false;
+  }
+}
+const lsSet = (k, v) => lsPut(k, JSON.stringify(v));
+// Articles live in IndexedDB. Without it (it failed to open) the app runs from memory and says so once.
 const DB = {
-  db: null, mem: new Map(),
+  // lost: WebKit closed the connection (it can, after the app has been in the background); the next flush reopens it
+  db: null, mem: new Map(), failed: false, fails: 0, dels: new Set(), lost: false, reopening: null,
   open() {
     return new Promise(res => {
+      const no = () => { this.failed = true; res(); };
       try {
         const r = indexedDB.open('feedme', 1);
         r.onupgradeneeded = () => r.result.createObjectStore('articles', { keyPath: 'id' });
-        r.onsuccess = () => { this.db = r.result; res(); };
-        r.onerror = () => res();
-      } catch { res(); }
+        r.onsuccess = () => { this.db = r.result; this.failed = false; this.db.onclose = () => { this.lost = true; }; res(); };
+        r.onerror = no; r.onblocked = no;
+      } catch { no(); }
     });
   },
   all() {
@@ -1686,11 +1754,43 @@ const DB = {
       q.onsuccess = () => res(q.result || []); q.onerror = () => res([]);
     });
   },
+  // Resolves true once the transaction commits. If it fails or aborts, its articles go back into S.dirty (and its
+  // deletions into DB.dels) for the next flush, which waits longer after each failure in a row.
   write(puts, dels) {
-    if (!this.db || (!puts.length && !dels.length)) return;
-    const tx = this.db.transaction('articles', 'readwrite'), st = tx.objectStore('articles');
-    puts.forEach(a => st.put(a)); dels.forEach(id => st.delete(id));
+    if (!this.db || (!puts.length && !dels.length)) return Promise.resolve(!!this.db);
+    return new Promise(res => {
+      const failed = e => {
+        if (failed.done) return; failed.done = true;
+        console.warn('IndexedDB write failed', e);
+        if (/InvalidStateError|UnknownError/.test(e?.name) || /connection|closing|closed/i.test(e?.message)) this.lost = true;
+        puts.forEach(a => { if (S.articles.has(a.id)) S.dirty.add(a.id); });
+        dels.forEach(id => { if (!S.articles.has(id)) this.dels.add(id); });
+        this.fails++; flushLater();
+        res(false);
+      };
+      let tx;
+      try {
+        tx = this.db.transaction('articles', 'readwrite');
+        const st = tx.objectStore('articles');
+        puts.forEach(a => st.put(a)); dels.forEach(id => st.delete(id));
+      } catch (e) { try { tx?.abort(); } catch {} return failed(e); }
+      tx.oncomplete = () => { this.fails = 0; res(true); };
+      tx.onerror = () => failed(tx.error); tx.onabort = () => failed(tx.error);
+    });
   },
+  // a new connection in place of a lost one: true if it opened
+  reopen() {
+    return this.reopening ||= (async () => {
+      this.lost = false;
+      try { this.db?.close(); } catch {}
+      this.db = null;
+      await this.open();
+      if (!this.db) this.lost = true;
+      this.reopening = null;
+      return !!this.db;
+    })();
+  },
+  backoff() { return Math.min(60e3, 1000 * 2 ** Math.min(this.fails - 1, 6)); },
   clear() { if (this.db) this.db.transaction('articles', 'readwrite').objectStore('articles').clear(); },
 };
 
@@ -1705,22 +1805,29 @@ function loadSettings() {
   catch { S.settings = { ...DEFAULTS }; }
   S.view = S.settings.view || { type: 'all' };
 }
-function saveSettings() { S.settings.view = S.view; localStorage.setItem('feedme.settings', JSON.stringify(S.settings)); }
+function saveSettings() { S.settings.view = S.view; lsSet('feedme.settings', S.settings); }
 function saveFeeds() {
   trackFeeds();
   // a list with feeds in it is a choice made (init: the first-launch topics); a feed added from Add instead of the
   // topics ends the pick too
   // (not while the topics are on screen: a feed added meanwhile, from Siri or the share sheet, joins what they pick)
-  if (S.feeds.length) { localStorage.setItem('feedme.picked', '1'); if (AC.welcome?.topics && !$('#dlg-welcome').open) AC.welcome = null; }
-  localStorage.setItem('feedme.feeds', JSON.stringify(S.feeds));
+  if (S.feeds.length) { lsPut('feedme.picked', '1'); if (AC.welcome?.topics && !$('#dlg-welcome').open) AC.welcome = null; }
+  lsSet('feedme.feeds', S.feeds);
   buildFeedMap(); invalidatePairs();
 }
 function buildFeedMap() { S.feedMap = new Map((S.feeds || []).map(f => [f.id, f])); }
 let flushTimer;
-function markDirty(a) { S.dirty.add(a.id); clearTimeout(flushTimer); flushTimer = setTimeout(flush, 400); }
+// after a failed write the next try waits 1 s, 2 s, 4 s… up to a minute
+function flushLater() { clearTimeout(flushTimer); flushTimer = setTimeout(flush, DB.fails ? DB.backoff() : 400); }
+function markDirty(a) { S.dirty.add(a.id); flushLater(); }
 function flush() {
+  clearTimeout(flushTimer);
+  // reopen first; the changes stay in S.dirty until then (and through a reopen that fails: tried again later)
+  if (DB.lost) return DB.reopen().then(ok => ok ? flush() : (DB.fails++, flushLater(), false));
   const puts = [...S.dirty].map(id => S.articles.get(id)).filter(Boolean);
-  S.dirty.clear(); DB.write(puts, []);
+  const dels = [...DB.dels].filter(id => !S.articles.has(id));
+  S.dirty.clear(); DB.dels.clear();
+  return DB.write(puts, dels);
 }
 addEventListener('pagehide', () => { flush(); savePlace(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden) { flush(); savePlace(); } });
@@ -1730,8 +1837,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) { flu
 const APP_FETCH = !!window.native?.caps?.includes('fetch');
 async function appFetch(url) {
   // the app's timeout only counts idle time: a server that trickles bytes mustn't hold up the other routes
-  const r = await Promise.race([window.native.call('fetch', { url, timeout: 20 }),
-    new Promise((_, no) => setTimeout(() => no(Object.assign(new Error('Timed out'), { name: 'TimeoutError' })), 25000))]);
+  const r = await native.call('fetch', { url, timeout: 20 }, { timeout: 25e3 });
   return { ok: r.status >= 200 && r.status < 300, status: r.status, headers: new Headers(), text: async () => r.text };
 }
 // The app allows no plain http to the internet (App Transport Security; ios/README.md): in the app, http addresses
@@ -1781,7 +1887,7 @@ function dlInit() {
     updateEpisodeUI(); updateVideoUI();
   });
   const keys = [...S.articles.values()].filter(a => a.audio).map(a => a.id);
-  window.native.call('download.list', { keys }).then(list => {
+  native.call('download.list', { keys }).then(list => {
     for (const x of list) DL.set(x.key, x);
     dlReady = true; updateEpisodeUI(); setTimeout(curate, 3000);
   }).catch(() => { dlReady = true; });
@@ -1789,17 +1895,19 @@ function dlInit() {
 }
 // episodes the listener removed by hand, or that clean-up removed: auto-download leaves them alone
 const dlSkip = new Set((() => { try { return JSON.parse(localStorage.getItem('feedme.dlskip') || '[]'); } catch { return []; } })());
-const dlSkipAdd = id => { dlSkip.add(id); localStorage.setItem('feedme.dlskip', JSON.stringify([...dlSkip].slice(-1000))); };
+// the episodes not to download on their own: the latest 1,000, in memory and stored alike
+const dlSkipSave = () => { for (const id of dlSkip) { if (dlSkip.size <= 1000) break; dlSkip.delete(id); } lsSet('feedme.dlskip', [...dlSkip]); };
+const dlSkipAdd = id => { dlSkip.delete(id); dlSkip.add(id); dlSkipSave(); };
 function dlStart(a, wifiOnly) {
   DL.set(a.id, { key: a.id, state: 'progress', p: 0 });
-  window.native.call('download.start', { key: a.id, url: epUrl(a.audio), wifiOnly }).catch(() => {});
+  native.call('download.start', { key: a.id, url: epUrl(a.audio), wifiOnly }).catch(() => {});
 }
-function dlRemove(id) { DL.delete(id); window.native.call('download.remove', { key: id }).catch(() => {}); }
+function dlRemove(id) { DL.delete(id); native.call('download.remove', { key: id }).catch(() => {}); }
 function dlToggle(id) {
   const a = S.articles.get(id); if (!a?.audio) return;
   const x = DL.get(id);
   if (x) { dlRemove(id); dlSkipAdd(id); if (x.state === 'done') toast('Download removed'); }
-  else { dlSkip.delete(id); localStorage.setItem('feedme.dlskip', JSON.stringify([...dlSkip])); dlStart(a, false); } // asked for: now
+  else { dlSkip.delete(id); dlSkipSave(); dlStart(a, false); } // asked for: now
   updateEpisodeUI();
 }
 
@@ -1812,8 +1920,8 @@ async function curate() {
   curating = true;
   try {
     const s = S.settings, now = Date.now(), limit = s.dlMaxGB * 2 ** 30;
-    NET = await window.native.call('net').catch(() => ({}));
-    const { done, running } = await window.native.call('download.all');
+    NET = await native.call('net').catch(() => ({}));
+    const { done, running } = await native.call('download.all');
     const cur = S.articles.get(P.id)?.audio ? P.id : '';
     // 1. clean up: played, gone, or unplayed past the limit in days (unless started); then the oldest, if over space
     const kept = [];
@@ -1851,7 +1959,7 @@ async function curate() {
     $('#s-dl-usage').textContent = (n ? `Downloads: ${(kept.filter(d => DL.has(d.key)).reduce((t, d) => t + d.bytes, 0) / 2 ** 30).toFixed(1)} GB in ${n} episode${n === 1 ? '' : 's'}. ` : '')
       + 'Played episodes are removed. Articles whose feed sends only a teaser get their full text and pictures saved, for reading without a connection.';
     updateEpisodeUI();
-    window.native.call('image.prune', { days: s.keepDays }).catch(() => {});
+    native.call('image.prune', { days: s.keepDays }).catch(() => {});
   } catch (e) { console.error('curate', e); }
   finally {
     curating = false;
@@ -1888,7 +1996,7 @@ async function keepPictures(html) {
     const src = img.getAttribute('src') || '';
     if (!/^https?:/i.test(src)) continue;
     try {
-      img.setAttribute('src', await window.native.call('image.save', { url: src }));
+      img.setAttribute('src', await native.call('image.save', { url: src }));
       img.setAttribute('data-src', toHttps(src)); // if the saved copy is ever missing, the reader falls back to the web
       img.removeAttribute('srcset');
       if (img.parentElement?.tagName === 'PICTURE') img.parentElement.querySelectorAll('source').forEach(x => x.remove());
@@ -2963,7 +3071,7 @@ function toggleSessionHandoff(vid) {
   updateVideoUI();
 }
 function doctorNote(tag, detail) {
-  if (nativeHas('doctor')) window.native.call('doctor.note', { tag, detail }).catch(() => {});
+  if (nativeHas('doctor')) native.call('doctor.note', { tag, detail }).catch(() => {});
 }
 function doctorSync(force = false) {
   if (!nativeHas('doctor')) return;
@@ -2979,7 +3087,7 @@ function doctorSync(force = false) {
   const ytDurVal = vid ? ytDur(vid, f) : 0;
   const podFeed = pod ? S.feedMap.get(pod.feedId) : null;
   const readerOnPaired = !!(vid && pod && (!isPhone() || document.body.classList.contains('reading')));
-  window.native.call('doctor.sync', {
+  native.call('doctor.sync', {
     ytArticleId: vid?.id || '',
     ytVideoId: vid?.video || '',
     ytPlaying,
@@ -3190,7 +3298,7 @@ function openEpLinkDialog(articleId) {
 let lastDoctorSnap = null;
 async function refreshDoctorDialog() {
   if (!nativeHas('doctor')) return;
-  const snap = await window.native.call('doctor.log').catch(() => null);
+  const snap = await native.call('doctor.log').catch(() => null);
   if (!snap) return;
   lastDoctorSnap = snap;
   const c = snap.checkpoint || {};
@@ -3244,7 +3352,7 @@ function ytYield(on) {
   on = !!on;
   if (YTW.yielded === on) return;
   YTW.yielded = on;
-  if (NATIVE) NATIVE.call('audio.yield', { active: on }).catch(() => {});
+  if (NATIVE) native.call('audio.yield', { active: on }).catch(() => {});
 }
 function ytPost(el, cmd, extra = {}) {
   const w = el?.contentWindow; if (!w) return;
@@ -3418,7 +3526,7 @@ function ytOpenApp(a = S.articles.get(S.selectedId), { queue = false } = {}) {
     url = ytWatchUrl(vid.video, t);
   }
   if (nativeHas('openApp')) {
-    window.native.call('openApp', { url }).catch(() => window.open(url, '_blank', 'noopener'));
+    native.call('openApp', { url }, { timeout: 0 }).catch(() => window.open(url, '_blank', 'noopener'));
   } else {
     window.open(url, '_blank', 'noopener');
   }
@@ -3674,27 +3782,27 @@ class NativeAudio extends EventTarget {
     // was frozen in the background.
     const url = epUrl(u);
     const video = !!S.articles.get(P.id)?.mediaVideo;
-    NATIVE.call('audio.load', { url, dl: P.id || '', gen: ++this._gen, at: P.pending || 0, rate: this._rate, restore: !!P.restoring, video }).catch(() => {});
+    native.call('audio.load', { url, dl: P.id || '', gen: ++this._gen, at: P.pending || 0, rate: this._rate, restore: !!P.restoring, video }).catch(() => {});
   }
   get currentTime() { return this._t; }
-  set currentTime(t) { if (this._swallow || !this._src) return; this._t = t; NATIVE.call('audio.seek', { t }).catch(() => {}); }
+  set currentTime(t) { if (this._swallow || !this._src) return; this._t = t; native.call('audio.seek', { t }).catch(() => {}); }
   get playbackRate() { return this._rate; }
-  set playbackRate(r) { this._rate = r; NATIVE.call('audio.rate', { r }).catch(() => {}); }
+  set playbackRate(r) { this._rate = r; native.call('audio.rate', { r }).catch(() => {}); }
   get defaultPlaybackRate() { return this._rate; }
   set defaultPlaybackRate(r) { this.playbackRate = r; }
   play() {
     if (!this._src) return Promise.reject(new DOMException('No episode', 'NotSupportedError'));
-    this.paused = false;
-    return NATIVE.call('audio.play').then(() => {});
+    const gen = this._gen;
+    return native.call('audio.play').then(() => { if (gen === this._gen) this.paused = false; }); // only once the app has started it
   }
-  pause() { NATIVE.call('audio.pause').catch(() => {}); }
+  pause() { native.call('audio.pause').catch(() => {}); }
   load() {}
   removeAttribute(k) {
     if (k !== 'src') return;
     this._src = ''; this._t = 0; this.duration = NaN; this.paused = true; this.readyState = 0;
-    NATIVE.call('audio.unload').catch(() => {});
+    native.call('audio.unload').catch(() => {});
   }
-  setMeta(m) { NATIVE.call('audio.meta', m).catch(() => {}); }
+  setMeta(m) { native.call('audio.meta', m).catch(() => {}); }
   _state(s) {
     if (!this._src || s.gen !== this._gen) return; // left over from the episode before
     if (isFinite(s.t)) this._t = s.t;
@@ -3749,7 +3857,7 @@ function playerInit() {
       S.settings.playing = pod.id; saveSettings();
       if (P.el instanceof NativeAudio) {
         P.el._src = pod.audio; P.el._t = audioT || pod.pos || 0; P.el.paused = !isPlaying; P.el.readyState = 1;
-        NATIVE.call('audio.load', { url: epUrl(pod.audio), dl: pod.id, gen: ++P.el._gen, at: P.el._t, rate: P.el._rate, restore: true, video: false }).catch(() => {});
+        native.call('audio.load', { url: epUrl(pod.audio), dl: pod.id, gen: ++P.el._gen, at: P.el._t, rate: P.el._rate, restore: true, video: false }).catch(() => {});
       }
       updateMini(); updateEpisodeUI();
     };
@@ -3927,7 +4035,7 @@ function watchVideo(id) {
   }
   if (!a.audio || !a.mediaVideo) return;
   playEpisode(id, { autoplay: true });
-  if (nativeHas('video')) NATIVE.call('audio.video', { play: true }).catch(() => {});
+  if (nativeHas('video')) native.call('audio.video', { play: true }).catch(() => {});
 }
 function nextEpisode(id = P.id) {
   const i = S.list.indexOf(id);
@@ -4165,7 +4273,7 @@ function cycleSleep() {
   NP.sleepMins = m; NP.sleepAt = m ? Date.now() + m * 60e3 : 0;
   clearInterval(NP.sleepTimer); if (m) NP.sleepTimer = setInterval(() => { if (Date.now() >= NP.sleepAt) sleepNow(); else npSync(); }, 15e3);
   // in the app the page is frozen while locked, so the app keeps the timer too
-  if (NATIVE) NATIVE.call('audio.sleep', { secs: m * 60 }).catch(() => {});
+  if (NATIVE) native.call('audio.sleep', { secs: m * 60 }).catch(() => {});
   npSync();
 }
 // in the app the app's timer has already paused (and the listener may have resumed since): only clear the page's
@@ -4365,7 +4473,7 @@ function dedupeStored() {
     if (new Set(as.map(a => a.feedId)).size > 1 && as.some(a => a.read)) for (const a of as) if (!a.read) { a.read = true; puts.add(a); }
   }
   DB.write([...puts], dels);
-  localStorage.setItem('feedme.dedup', DEDUP_V);
+  lsPut('feedme.dedup', DEDUP_V);
 }
 
 /* ---------- feeds & articles ---------- */
@@ -4455,35 +4563,54 @@ async function refreshFeed(feed) {
   return mergeItems(feed, result.items);
 }
 
+// Feeds asked for while a refresh is running ("Try again", "Refresh this feed", an import, a new subscription's
+// follow-up) wait here, by id, with when they were asked for. When the refresh ends they run, all together, except
+// those it fetched after they were asked for. The promise refreshAll returned for them settles when that run ends.
+let refreshNext = null; // { ids: Map(id → asked at), quiet, done: Promise, settle }
+function refreshLater(feeds, quiet) {
+  if (!refreshNext) { let settle; const done = new Promise(r => (settle = r)); refreshNext = { ids: new Map(), quiet: true, done, settle }; }
+  const now = Date.now();
+  for (const f of feeds) if (!refreshNext.ids.has(f.id)) refreshNext.ids.set(f.id, now);
+  refreshNext.quiet &&= quiet;
+  return refreshNext.done;
+}
+function refreshQueued() {
+  const next = refreshNext; refreshNext = null;
+  if (!next) return;
+  const todo = S.feeds.filter(f => next.ids.has(f.id) && !(f.lastFetched >= next.ids.get(f.id)));
+  setTimeout(() => next.settle(todo.length ? refreshAll(todo, { quiet: next.quiet }).catch(() => {}) : undefined));
+}
 async function refreshAll(feeds = S.feeds, { quiet = false } = {}) {
   if (!feeds.length) return;
-  if (S.refreshing) { S.refreshAgain = true; return; } // e.g. an import during the launch refresh: picked up when it ends
+  if (S.refreshing) return refreshLater(feeds, quiet);
   if (navigator.onLine === false) { if (!quiet) toast("You're offline — showing saved articles"); return; }
   S.refreshing = true;
-  $('#btn-refresh').classList.add('spin');
-  const bar = $('#progress i'); bar.style.opacity = 1; bar.style.width = '4%';
+  const bar = $('#progress i');
   let done = 0, added = 0, failed = 0;
-  const queue = [...feeds];
-  const worker = async () => {
-    while (queue.length) {
-      const f = queue.shift();
-      try { added += await refreshFeed(f); } catch (e) { f.error = e.message; failed++; }
-      done++; bar.style.width = (4 + 96 * done / feeds.length) + '%';
-      if (done % 3 === 0) scheduleRender();
-    }
-  };
-  await Promise.all(Array.from({ length: 5 }, worker));
-  prune(); saveFeeds(); flush();
-  S.refreshing = false; S.lastRefresh = Date.now();
-  $('#btn-refresh').classList.remove('spin');
-  setTimeout(() => { bar.style.opacity = 0; setTimeout(() => (bar.style.width = 0), 400); }, 300);
+  // whatever goes wrong in here (a storage error, say), the refresh ends: S.refreshing stuck on would turn every
+  // later refresh away and leave the spinner going until the app is relaunched
+  try {
+    $('#btn-refresh').classList.add('spin');
+    bar.style.opacity = 1; bar.style.width = '4%';
+    const queue = [...feeds];
+    const worker = async () => {
+      while (queue.length) {
+        const f = queue.shift();
+        try { added += await refreshFeed(f); } catch (e) { f.error = e.message; failed++; }
+        done++; bar.style.width = (4 + 96 * done / feeds.length) + '%';
+        if (done % 3 === 0) scheduleRender();
+      }
+    };
+    await Promise.all(Array.from({ length: 5 }, worker));
+    prune(); saveFeeds(); flush();
+  } finally {
+    S.refreshing = false; S.lastRefresh = Date.now();
+    $('#btn-refresh').classList.remove('spin');
+    setTimeout(() => { bar.style.opacity = 0; setTimeout(() => (bar.style.width = 0), 400); }, 300);
+    refreshQueued();
+  }
   renderNav(); renderList({ bg: true });
   if (!S.selectedId) renderReader(); else { updateReaderBar(); if (added > 0) { updateVideoUI(); doctorSync(true); } }
-  if (S.refreshAgain) {
-    S.refreshAgain = false;
-    const todo = S.feeds.filter(f => !f.lastFetched);
-    if (todo.length) setTimeout(() => refreshAll(todo, { quiet: true }));
-  }
   curate();
   if (!quiet) toast((added ? `${added} new article${added === 1 ? '' : 's'}` : 'All caught up') + (failed ? ` · ${failed} feed${failed === 1 ? '' : 's'} failed` : ''));
   offerOld();
@@ -4723,7 +4850,7 @@ function importOPML(text) {
   walk(doc.querySelector('body'), '');
   saveFeeds();
   if (marks) {
-    try { localStorage.setItem(MARKS_KEY, JSON.stringify(podMarks)); } catch {}
+    lsSet(MARKS_KEY, podMarks);
     for (const a of S.articles.values()) if (applyMark(a)) { markDirty(a); }
   }
   importOPML.last = { overcast, marks };
@@ -4968,12 +5095,10 @@ let placeTimer;
 function savePlace() {
   if (!S.ready) return;
   const ul = $('#list');
-  try {
-    localStorage.setItem('feedme.place', JSON.stringify({
-      view: viewKey(), filter: S.settings.filter, top: ul.scrollTop, anchors: ul.scrollTop > 0 ? listAnchors() : [],
-      sticky: [...S.sticky].slice(-300), limit: S.listLimit, t: Date.now(),
-    }));
-  } catch {}
+  lsSet('feedme.place', {
+    view: viewKey(), filter: S.settings.filter, top: ul.scrollTop, anchors: ul.scrollTop > 0 ? listAnchors() : [],
+    sticky: [...S.sticky].slice(-300), limit: S.listLimit, t: Date.now(),
+  });
 }
 const savePlaceSoon = () => { clearTimeout(placeTimer); placeTimer = setTimeout(savePlace, 250); };
 function loadPlace() {
@@ -5091,7 +5216,7 @@ function itemHtml(a, v = 'row') {
     : a.video ? `<span class="kind" title="Video">${ic('play', 'fill')}</span>`
     : a.audio ? `<span class="kind" title="Podcast episode">${ic('headphones')}${metaLeft}</span>` : '';
   const pinned = isPinned(a);
-  const meta = `<div class="meta">${showSrc ? favicon(f) : ''}<span class="src">${esc(showSrc ? f?.title || '' : a.author || f?.title || '')}</span>${pinned ? `<span class="prio" title="Priority">${ic('pin', 'fill')}</span>` : ''}${kind}${a.starred ? `<span class="star">${ic('star', 'fill')}</span>` : ''}<time datetime="${new Date(a.date).toISOString()}">${ago(a.date)}</time></div>`;
+  const meta = `<div class="meta">${showSrc ? favicon(f) : ''}<span class="src">${esc(showSrc ? f?.title || '' : a.author || f?.title || '')}</span>${pinned ? `<span class="prio" title="Priority">${ic('pin', 'fill')}</span>` : ''}${kind}${a.starred ? `<span class="star">${ic('star', 'fill')}</span>` : ''}<time datetime="${isoDate(a.date)}">${ago(a.date)}</time></div>`;
   const title = `<h3>${esc(a.title)}</h3>`;
   const snip = a.text ? `<p>${esc(a.text.slice(0, 260))}</p>` : '';
   const img = c => a.image ? `<img class="${c}" src="${esc(a.image)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">` : '';
@@ -5517,7 +5642,7 @@ function pgPrep() {
 // once, the first time an article opens on a phone: the next page peeks in, and a word about the swipe
 function pgHint() {
   if (localStorage.getItem('feedme.pagerHint') || !$('#rp-next')._id || !document.body.classList.contains('reading')) return;
-  localStorage.setItem('feedme.pagerHint', '1');
+  lsPut('feedme.pagerHint', '1');
   toast('Swipe sideways for the next article');
   if (calm()) return;
   const w = $('#rpager').clientWidth, peek = (el, at) => el.animate([{ transform: `translate3d(${at}px,0,0)` },
@@ -5707,7 +5832,7 @@ function toggleStar(a = S.articles.get(S.selectedId)) {
   toast(a.starred ? 'Starred' : 'Removed from starred');
 }
 // a tap of the iPhone's haptic engine, in the app only: light / medium / success / selection
-const haptic = style => { if (nativeHas('haptics')) window.native.call('haptic', { style }).catch(() => {}); };
+const haptic = style => { if (nativeHas('haptics')) native.call('haptic', { style }).catch(() => {}); };
 function markRead(items, { kept = 0 } = {}) {
   items = items.filter(a => !a.read);
   const note = kept ? ` · ${kept} new kept` : '';
@@ -5796,7 +5921,7 @@ function openOriginal(a = S.articles.get(S.selectedId)) { if (pairRole(a).vid) y
 async function share(a = S.articles.get(S.selectedId)) {
   if (!a?.link) return;
   // in the app: the system share sheet, shown by the app (the same one as everywhere else on the iPhone)
-  if (nativeHas('share') && /^https?:/i.test(a.link)) return window.native.call('share', { url: a.link, title: a.title || '' }).catch(() => {});
+  if (nativeHas('share') && /^https?:/i.test(a.link)) return native.call('share', { url: a.link, title: a.title || '' }).catch(() => {});
   try { await navigator.clipboard.writeText(a.link); toast('Link copied'); } catch { toast(a.link); }
 }
 
@@ -5903,7 +6028,7 @@ function applyTheme() {
   document.body.classList.toggle('menu-br', s.menuPos === 'br');
   $('meta[name=theme-color]').content = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
   // the app: the status bar follows the theme chosen here (Auto follows the iPhone, as the page does)
-  if (nativeHas('theme')) window.native.call('theme', { style: s.theme === 'auto' ? 'auto' : t === 'dark' ? 'dark' : 'light' }).catch(() => {});
+  if (nativeHas('theme')) native.call('theme', { style: s.theme === 'auto' ? 'auto' : t === 'dark' ? 'dark' : 'light' }).catch(() => {});
 }
 darkMQ.addEventListener?.('change', applyTheme);
 
@@ -6852,8 +6977,8 @@ function bind() {
     if (act === 'local') return welcomeStarter();
     if (act === 'retry') {
       const f = S.feedMap.get(S.view.id); if (!f) return;
-      e.target.closest('button').disabled = true;
-      refreshAll([f]);
+      const b = e.target.closest('button'); b.disabled = true;
+      refreshAll([f]).finally(() => { b.disabled = false; }); // offline, or the list didn't redraw: tappable again
       return;
     }
     if (act === 'refreshall') { refreshAll(S.feeds); return; }
@@ -7263,7 +7388,7 @@ function bind() {
   $('#doc-refresh').onclick = () => refreshDoctorDialog();
   $('#doc-clear').onclick = async () => {
     if (!nativeHas('doctor')) return;
-    await window.native.call('doctor.clear').catch(() => {});
+    await native.call('doctor.clear').catch(() => {});
     refreshDoctorDialog();
   };
   $('#doc-copy').onclick = async () => {
@@ -7350,8 +7475,8 @@ function bind() {
       confirmLabel: 'Reset everything',
       danger: true,
     })) return;
-    if (NATIVE) await NATIVE.call('audio.unload').catch(() => {});
-    if (nativeHas('doctor')) await window.native.call('doctor.reset').catch(() => {});
+    if (NATIVE) await native.call('audio.unload').catch(() => {});
+    if (nativeHas('doctor')) await native.call('doctor.reset').catch(() => {});
     ['feedme.feeds', 'feedme.settings', 'feedme.gone', 'feedme.stars', 'feedme.acct', 'feedme.local', 'feedme.icons', 'feedme.picked', 'feedme.dedup'].forEach(k => localStorage.removeItem(k)); DB.clear(); location.reload();
   };
 
@@ -7522,13 +7647,12 @@ const haBase = () => window.native?.ha || location.origin;
 const haHosted = () => !!window.native?.ha;
 const homeOn = () => false; // kept for AuthSelfTest.swift
 const lsGet = (k, d) => { try { return JSON.parse(localStorage.getItem(k) || 'null') ?? d; } catch { return d; } };
-const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
 const authErr = msg => Object.assign(new Error(msg), { auth: true });
 // In the iOS app (caps 'auth') the app holds the session: it signs in with a system sheet, keeps the refresh token in
 // the Keychain and hands this page a current access token for the sync WebSocket (strictly subscriptions and stars).
 // "Don't sync on this phone" is feedme.local ("Use on this device only").
 const NAUTH = window.native?.caps?.includes('auth') ? window.native : null;
-const nCall = (m, a) => NAUTH.call(m, a).catch(e => { const t = String(e?.message || e); throw t.startsWith('AUTH: ') ? authErr(t.slice(6)) : new Error(t); });
+const nCall = (m, a) => native.call(m, a, { timeout: m === 'auth.signIn' || m === 'ha.set' ? 0 : NATIVE_TIMEOUT }).catch(e => { const t = String(e?.message || e); throw t.startsWith('AUTH: ') ? authErr(t.slice(6)) : new Error(t); });
 const noSync = () => !!NAUTH && !!localStorage.getItem('feedme.local');
 
 function haSave(d) { AC.auth = d; buildFeedMap(); }
@@ -7578,27 +7702,40 @@ async function haNativeSignIn() {
   } catch (e) { toast(e.message); renderAccount(); }
 }
 // A short-lived WebSocket to HA (user data is only reachable there); it closes itself after a quiet spell.
-let wsP = null, wsIdle;
+let wsP = null, wsIdle, wsGen = 0; // wsGen: which socket wsP is (a dropped one mustn't clear a newer one's)
+// A Home Assistant that stops answering mustn't hold sync up for ever (AC.busy would never clear): connecting and
+// signing in get WS_CONNECT ms, each request WS_REPLY ms; then the socket is closed and the call fails.
+let WS_CONNECT = 15e3, WS_REPLY = 20e3; // let: scripts/check-storage.mjs shortens them
 function wsOpen(force) {
   if (wsP) return wsP;
   wsP = haToken(force).then(token => new Promise((res, rej) => {
-    const ws = new WebSocket(haBase().replace(/^http/, 'ws') + '/api/websocket'), pend = new Map(); let id = 1;
+    const ws = new WebSocket(haBase().replace(/^http/, 'ws') + '/api/websocket'), pend = new Map(), me = ++wsGen; let id = 1;
+    // a socket that stops answering is dropped at once: the next call opens a new one, not wait for this one to close
+    const drop = () => { if (me === wsGen) { wsGen++; wsP = null; } ws.close(); };
+    const slow = what => Object.assign(new Error(`Home Assistant didn't answer (${what})`), { name: 'TimeoutError' });
     const conn = {
-      send: msg => new Promise((ok, no) => { const i = id++; pend.set(i, { ok, no }); ws.send(JSON.stringify({ ...msg, id: i })); }),
+      send: msg => new Promise((ok, no) => {
+        const i = id++;
+        const timer = setTimeout(() => { if (pend.delete(i)) { no(slow(msg.type)); drop(); } }, WS_REPLY);
+        pend.set(i, { ok: r => { clearTimeout(timer); ok(r); }, no: e => { clearTimeout(timer); no(e); } });
+        try { ws.send(JSON.stringify({ ...msg, id: i })); } catch (e) { pend.get(i)?.no(e); pend.delete(i); }
+      }),
       close: () => ws.close(),
     };
+    const connTimer = setTimeout(() => { rej(slow('connecting')); drop(); }, WS_CONNECT);
     ws.onmessage = e => {
       let m; try { m = JSON.parse(e.data); } catch { return; }
       if (m.type === 'auth_required') ws.send(JSON.stringify({ type: 'auth', access_token: token }));
-      else if (m.type === 'auth_ok') res(conn);
+      else if (m.type === 'auth_ok') { clearTimeout(connTimer); res(conn); }
       else if (m.type === 'auth_invalid') { rej(authErr('Your Home Assistant sign-in expired')); ws.close(); }
       else if (m.type === 'result') { const p = pend.get(m.id); pend.delete(m.id); p && (m.success ? p.ok(m.result) : p.no(new Error(m.error?.message || 'Home Assistant said no'))); }
     };
     ws.onerror = () => rej(new Error("Can't reach Home Assistant"));
-    ws.onclose = () => { wsP = null; rej(new Error("Can't reach Home Assistant")); pend.forEach(p => p.no(new Error('Lost the connection to Home Assistant'))); pend.clear(); };
+    ws.onclose = () => { clearTimeout(connTimer); if (me === wsGen) wsP = null; rej(new Error("Can't reach Home Assistant")); pend.forEach(p => p.no(new Error('Lost the connection to Home Assistant'))); pend.clear(); };
   }));
-  wsP.catch(() => { wsP = null; });
-  return wsP;
+  const p = wsP;
+  p.catch(() => { if (wsP === p) wsP = null; });
+  return p;
 }
 async function haCall(msg) {
   for (let i = 0; ; i++) {
@@ -7717,7 +7854,7 @@ function applySync(v) {
     if (a) { if (!!a.starred !== !!s.on) { a.starred = !!s.on; markDirty(a); } continue; }
     if (!s.on || !s.a) continue;
     const x = s.a, xlink = safeUrl(x.link || ''), clean = sanitize(x.html || (x.text ? `<p>${esc(x.text)}</p>` : ''), xlink);
-    const art = { id, feedId: x.feedId, title: x.title || '(untitled)', link: xlink, author: x.author || '', date: x.date || Date.now(), raw: '', html: clean.html, text: (x.text || clean.text).slice(0, 400), words: clean.words,
+    const art = { id, feedId: x.feedId, title: x.title || '(untitled)', link: xlink, author: x.author || '', date: validTime(x.date) || Date.now(), raw: '', html: clean.html, text: (x.text || clean.text).slice(0, 400), words: clean.words,
       image: safeUrl(x.image || '', xlink, { localImg: true }), read: true, starred: true, added: Date.now(), lastSeen: Date.now(), video: ytValid(x.video), audio: safeUrl(x.audio || '', xlink), dur: x.dur || 0 };
     S.articles.set(id, art); invalidateDups(); markDirty(art);
   }
@@ -7848,9 +7985,9 @@ function welcomeDone() {
   const pick = (AC.welcome || []).filter(f => urls.has(f.url)), topics = !!AC.welcome?.topics;
   AC.welcome = null; $('#dlg-welcome').close();
   for (const f of pick) if (!S.feeds.some(x => x.url === f.url)) S.feeds.push({ id: hash(f.url), url: f.url, title: f.title || host(f.url), folder: f.folder || '', siteUrl: f.siteUrl || '', error: '' });
-  localStorage.setItem('feedme.picked', '1');
+  lsPut('feedme.picked', '1');
   if (AC.user) lsSet('feedme.acct', { userId: AC.user.id, name: AC.user.name });
-  else if (haHosted()) localStorage.setItem('feedme.local', '1'); // Home Assistant's "Use on this device only"
+  else if (haHosted()) lsPut('feedme.local', '1'); // Home Assistant's "Use on this device only"
   saveFeeds(); render();
   if (AC.auth) sync();
   const fresh = S.feeds.filter(f => !f.lastFetched);
@@ -7895,13 +8032,13 @@ async function accountAction(act) {
     return nCall('ha.set', { url: null }).catch(e => toast(e.message));
   }
   if (act === 'nosync') {
-    if ($('#s-ha-nosync').checked) localStorage.setItem('feedme.local', '1');
+    if ($('#s-ha-nosync').checked) lsPut('feedme.local', '1');
     else { localStorage.removeItem('feedme.local'); sync(); }
     return renderAccount();
   }
   if (act === 'signout') {
     if (!await askConfirm({ title: 'Sign out of Feed Me?', body: 'Your feeds stay on this device, and stay in your Home Assistant profile.', confirmLabel: 'Sign out', danger: true })) return;
-    haSave(null); AC.user = null; AC.last = 0; localStorage.setItem('feedme.signedout', '1');
+    haSave(null); AC.user = null; AC.last = 0; lsPut('feedme.signedout', '1');
     if (NAUTH) nCall('auth.signOut').catch(() => {});
     return renderAccount();
   }
@@ -7983,7 +8120,7 @@ function sendSnapshot() {
   const j = JSON.stringify(snap);
   if (j === snapLast) return;
   snapLast = j;
-  window.native.call('widget.snapshot', snap).catch(() => { snapLast = ''; });
+  native.call('widget.snapshot', snap).catch(() => { snapLast = ''; });
 }
 // Shared artwork & ordering helpers for the Shows view and the Listening widget:
 // `art` is the feed's own picture, else the one most of its episodes carry (the show's artwork; for a channel,
@@ -8037,7 +8174,7 @@ const widgetShows = byFeed => showList(byFeed, { limit: 12 });
 function intentsInit() {
   if (!APP_INTENTS) return;
   window.native.on('intent', appIntent);
-  window.native.call('intents.ready').then(list => list.forEach(appIntent)).catch(() => {});
+  native.call('intents.ready').then(list => list.forEach(appIntent)).catch(() => {});
   // timers stop in the background: what the widgets show goes out as the app leaves the screen
   document.addEventListener('visibilitychange', () => { if (document.hidden && snapTimer) { clearTimeout(snapTimer); sendSnapshot(); } });
   widgetSnapshot();
@@ -8052,13 +8189,13 @@ async function init() {
   for (const a of await DB.all()) { delete a.showFull; if (isShort(a)) shorts.push(a.id); else S.articles.set(a.id, a); }
   if (shorts.length) DB.write([], shorts); // stored before Shorts were filtered out
   try { S.feeds = JSON.parse(localStorage.getItem('feedme.feeds') || 'null'); } catch { S.feeds = null; }
-  if (window.native?.caps?.includes('auth') && localStorage.getItem('feedme.feeds') === null) localStorage.setItem('feedme.offerOld', '1'); // a new install
+  if (window.native?.caps?.includes('auth') && localStorage.getItem('feedme.feeds') === null) lsPut('feedme.offerOld', '1'); // a new install
   // On Home Assistant a new device waits for the person's account (or their pick from the starter list); anywhere
   // else the first-launch topics show until this device has picked (or chosen to start empty) once: feedme.picked,
   // not just an empty list, since one gets saved without a choice (connecting Home Assistant, then disconnecting).
   // A device that already has feeds has chosen.
   if (!Array.isArray(S.feeds)) S.feeds = [];
-  if (S.feeds.length) localStorage.setItem('feedme.picked', '1');
+  if (S.feeds.length) lsPut('feedme.picked', '1');
   const firstPick = !haHosted() && !localStorage.getItem('feedme.picked');
   saveFeeds();
   dedupeStored();
@@ -8066,6 +8203,7 @@ async function init() {
   if (S.view.type === 'folder' && !S.feeds.some(f => f.folder === S.view.name)) S.view = { type: 'all' };
   if (S.view.type === 'shows' && !counts().hasShows) S.view = { type: 'all' };
   bind(); playerInit();
+  if (DB.failed) toast("Articles can't be saved on this device right now: they'll be fetched again next time");
   const place = loadPlace();
   render();
   if (place) { if (!restoreAnchor(place.anchors || [])) $('#list').scrollTop = place.top || 0; }
@@ -8082,7 +8220,8 @@ async function init() {
     else if (AC.auth && Date.now() - AC.last > 60e3) sync();
   });
 }
-init().then(intentsInit);
+// a failed startup shows an error screen with a Reload button, not a blank page
+init().then(intentsInit, showFatal);
 </script>
 </body>
 </html>
