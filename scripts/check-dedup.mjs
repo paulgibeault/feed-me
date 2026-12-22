@@ -22,7 +22,7 @@ const [A, B] = [snaps[0], snaps[snaps.length - 1]];
 // a copy of the first capture with every counter moved on (what a later refresh can look like)
 const bump = x => x.replace(/(<guid[^>]*>[^<#]*#)(\d+)(<\/guid>)/g, (_, a, n, b) => a + (+n + 1) + b);
 
-const PORT = 8000 + Math.floor(Math.random() * 900);
+const PORT = 8281 + Math.floor(Math.random() * 9);
 const server = spawn('python3', [join(root, 'ios/scripts/range_serve.py'), root, String(PORT)], { stdio: 'ignore' });
 let failed = 0;
 const check = (name, ok, extra = '') => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${extra ? ' — ' + extra : ''}`); if (!ok) failed++; };
@@ -138,11 +138,19 @@ try {
     const c = mergeItems(wp, [noGuid(7, 'a'), noGuid(8, 'a')]) + mergeItems(wp, [noGuid(7, 'b'), noGuid(8, 'c')]);
     const entry = n => ({ guid: `https://example.com/changes#${n}`, link: 'https://example.com/changes', title: 'Release ' + n, date: Date.now() - n * 864e5, html: '' });
     const d = mergeItems(log, [entry(1), entry(2), entry(3)]) + mergeItems(log, [entry(1), entry(2), entry(3)]);
-    return { a, b, c, d, wp: [...S.articles.values()].filter(x => x.feedId === 'wp').length, strip: stripTracking('https://x.org/a?id=5&utm_source=rss&at_medium=RSS#top'), keep: stripTracking('https://x.org/a?b=1%202&c=3') };
+    S.view = { type: 'all' }; S.settings.filter = 'all'; S.query = '';
+    const logAll = visibleArticles().filter(x => x.feedId === 'log').length;
+    const logUnread = counts().total - [...S.articles.values()].filter(x => x.feedId === 'wp' && !x.read).length;
+    const r1 = [...S.articles.values()].find(x => x.feedId === 'log' && x.title === 'Release 1');
+    r1.read = true; syncPairedState(r1, { read: true });
+    const r2Read = [...S.articles.values()].find(x => x.feedId === 'log' && x.title === 'Release 2').read;
+    mergeItems(log, [entry(4)]);
+    const r4Read = [...S.articles.values()].find(x => x.feedId === 'log' && x.title === 'Release 4').read;
+    return { a, b, c, d, logAll, logUnread, r2Read, r4Read, wp: [...S.articles.values()].filter(x => x.feedId === 'wp').length, strip: stripTracking('https://x.org/a?id=5&utm_source=rss&at_medium=RSS#top'), keep: stripTracking('https://x.org/a?b=1%202&c=3') };
   });
   check('?p=123 / ?p=124 stay two articles; tracking changes add nothing', r4.a === 2 && r4.b === 1, `+${r4.a}, then +${r4.b} (only ?p=125)`);
   check('link-keyed items (?id=) ignore tracking parameters', r4.c === 2 && r4.wp === 5, `+${r4.c}, ${r4.wp} in the feed`);
-  check('one page with #1 #2 #3 entries in one fetch stays three', r4.d === 3, `+${r4.d}`);
+  check('one page with #1 #2 #3 entries in one fetch stays three independent rows', r4.d === 3 && r4.logAll === 3 && r4.logUnread === 3 && r4.r2Read === false && r4.r4Read === false, `+${r4.d}, all=${r4.logAll}, unread=${r4.logUnread}, r2Read=${r4.r2Read}, r4Read=${r4.r4Read}`);
   check('stripTracking keeps identity parameters and encoding', r4.strip === 'https://x.org/a?id=5#top' && r4.keep === 'https://x.org/a?b=1%202&c=3', `${r4.strip} | ${r4.keep}`);
 
   // 5. the one-time cleanup at load: seeded duplicates collapse, state carries over, cross-feed copies share read
@@ -163,6 +171,8 @@ try {
       rec('top:p1', 'top', { link: 'https://www.bbc.co.uk/news/articles/cpos', title: 'Pos', added: t0, pos: 0 }),
       rec('top:p2', 'top', { link: 'https://www.bbc.co.uk/news/articles/cpos#3', title: 'Pos', added: t0 + 7, pos: 120 }),
       rec('top:solo', 'top', { link: 'https://www.bbc.co.uk/news/articles/csolo', title: 'Solo' }),
+      rec('log:c1', 'top', { link: 'https://example.com/changes', title: 'Release 1', date: t0, read: true }),
+      rec('log:c2', 'top', { link: 'https://example.com/changes', title: 'Release 2', date: t0 + 3 * 864e5, read: false }),
     ];
     await new Promise(res => { const tx = DB.db.transaction('articles', 'readwrite'), st = tx.objectStore('articles'); st.clear(); recs.forEach(r => st.put(r)); tx.oncomplete = res; });
   }, T);
@@ -171,9 +181,10 @@ try {
   await page.waitForTimeout(300);
   const r5 = await page.evaluate(async () => {
     const stored = await DB.all(), g = id => S.articles.get(id);
-    return { ids: [...S.articles.keys()].sort(), storedIds: stored.map(a => a.id).sort(), keep: g('top:old'), uk: g('uk:a'), s: g('top:s2'), s1: !!g('top:s1'), p: g('top:p1'), flag: localStorage.getItem('feedme.dedup') };
+    return { ids: [...S.articles.keys()].sort(), storedIds: stored.map(a => a.id).sort(), keep: g('top:old'), uk: g('uk:a'), s: g('top:s2'), s1: !!g('top:s1'), p: g('top:p1'), c2: g('log:c2'), flag: localStorage.getItem('feedme.dedup') };
   });
-  check('cleanup: same-feed copies collapse to the oldest', r5.ids.join() === 'top:old,top:p1,top:s2,top:solo,uk:a' && r5.storedIds.join() === r5.ids.join(), r5.ids.join(' '));
+  check('cleanup: same-feed copies collapse to the oldest', r5.ids.join() === 'log:c1,log:c2,top:old,top:p1,top:s2,top:solo,uk:a' && r5.storedIds.join() === r5.ids.join(), r5.ids.join(' '));
+  check('cleanup: separate entries on one page (different title and day) stay independent', !!r5.c2 && r5.c2.read === false);
   check('cleanup: read and full text carry over', r5.keep.read === true && r5.keep.full === '<p>full</p>' && r5.keep.fullWords === 900 && r5.keep.offline === true);
   check('cleanup: the starred copy is the one kept (bbc.com = bbc.co.uk, tracking ignored)', r5.s?.starred === true && !r5.s1);
   check('cleanup: listening position carries over', r5.p?.pos === 120);

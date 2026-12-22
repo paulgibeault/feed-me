@@ -4086,9 +4086,10 @@ function linkCanon(link, feed) {
 // the key copies of one story share, in any feed: its address (and enclosure, for episodes)
 const dupMemo = new WeakMap(); // article → [link, audio, key]: lists ask for every row on each render
 function dupKey(a) {
-  const m = dupMemo.get(a); if (m && m[0] === a.link && m[1] === a.audio) return m[2];
-  const l = linkCanon(a.link, S.feedMap.get(a.feedId)), k = l && (a.audio ? l + '|' + canonUrl(a.audio) : l);
-  dupMemo.set(a, [a.link, a.audio, k]); return k;
+  const f = S.feedMap.get(a.feedId), su = f?.siteUrl || '';
+  const m = dupMemo.get(a); if (m && m[0] === a.link && m[1] === a.audio && m[2] === su) return m[3];
+  const l = linkCanon(a.link, f), k = l && (a.audio ? l + '|' + canonUrl(a.audio) : l);
+  dupMemo.set(a, [a.link, a.audio, su, k]); return k;
 }
 const XD = { map: null, size: -1 };
 function dupIndex() {
@@ -4098,14 +4099,14 @@ function dupIndex() {
   XD.map = m; XD.size = S.articles.size; return m;
 }
 // the other copies of an article (in other feeds)
-const dupsOf = a => { const k = dupKey(a); return k ? (dupIndex().get(k) || []).map(id => S.articles.get(id)).filter(o => o && o !== a) : []; };
+const dupsOf = a => { const k = dupKey(a); return k ? (dupIndex().get(k) || []).map(id => S.articles.get(id)).filter(o => o && o !== a && o.feedId !== a.feedId) : []; };
 // for the list builder (combined views): one row per story; the open one, else a starred one, else the first to arrive
 function dropCrossDups(arr) {
   const ks = arr.map(dupKey), best = new Map();
   const rank = a => (a.id === S.selectedId ? 0 : 2) + (a.starred ? 0 : 1);
   const before = (a, b) => (rank(a) - rank(b) || (a.added || 0) - (b.added || 0) || (a.id < b.id ? -1 : 1)) < 0;
   arr.forEach((a, i) => { const k = ks[i]; if (k && (!best.has(k) || before(a, best.get(k)))) best.set(k, a); });
-  for (let i = arr.length - 1; i >= 0; i--) if (ks[i] && best.get(ks[i]) !== arr[i]) arr.splice(i, 1);
+  for (let i = arr.length - 1; i >= 0; i--) { const b = ks[i] && best.get(ks[i]); if (b && b.feedId !== arr[i].feedId) arr.splice(i, 1); }
   return arr;
 }
 // for the unread counts: an unread copy in another subscribed feed arrived first (so All and Today count the story once)
@@ -4145,7 +4146,7 @@ function dedupeStored() {
   XD.map = null;
   for (const ids of dupIndex().values()) {
     const as = ids.map(id => S.articles.get(id)).filter(Boolean);
-    if (as.length > 1 && as.some(a => a.read)) for (const a of as) if (!a.read) { a.read = true; puts.add(a); }
+    if (new Set(as.map(a => a.feedId)).size > 1 && as.some(a => a.read)) for (const a of as) if (!a.read) { a.read = true; puts.add(a); }
   }
   DB.write([...puts], dels);
   localStorage.setItem('feedme.dedup', DEDUP_V);
