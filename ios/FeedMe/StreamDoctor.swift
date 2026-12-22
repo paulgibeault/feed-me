@@ -191,7 +191,8 @@ final class StreamDoctor: NSObject {
             guard let s = args[k] as? String, !s.isEmpty else { return nil }
             return s
         }
-        func num(_ k: String) -> Double? { (args[k] as? NSNumber)?.doubleValue }
+        // finite and within reason: these times end up in Int(_:), which traps on NaN, ∞ and numbers too large for an Int
+        func num(_ k: String) -> Double? { ((args[k] as? NSNumber)?.doubleValue).flatMap { $0.isFinite && abs($0) < 1e9 ? $0 : nil } }
 
         let wasYtPlaying = checkpoint.ytPlaying
         checkpoint.ytArticleId = str("ytArticleId")

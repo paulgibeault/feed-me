@@ -314,12 +314,14 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         }
         let args = body["args"] as? [String: Any] ?? [:]
         let audio = AudioEngine.shared
-        func num(_ k: String) -> Double { (args[k] as? NSNumber)?.doubleValue ?? 0 }
+        // NaN and ∞ from the page → 0: Int(_:) traps on them (and on numbers too large for an Int, hence int())
+        func num(_ k: String) -> Double { let d = (args[k] as? NSNumber)?.doubleValue ?? 0; return d.isFinite ? d : 0 }
+        func int(_ k: String) -> Int { let d = num(k); return abs(d) < 1e15 ? Int(d) : 0 }
         switch method {
         case "audio.load":
             guard let s = args["url"] as? String, let u = URL(string: s), u.isWebURL else { return replyHandler(nil, "Bad URL") }
             // `dl` is the episode's download key (its article id), so a saved file is found even if the URL changed
-            replyHandler(audio.load(url: u, key: args["dl"] as? String ?? s, gen: Int(num("gen")), at: num("at"), rate: Float(num("rate") > 0 ? num("rate") : 1),
+            replyHandler(audio.load(url: u, key: args["dl"] as? String ?? s, gen: int("gen"), at: num("at"), rate: Float(num("rate") > 0 ? num("rate") : 1),
                                     restore: args["restore"] as? Bool ?? false, video: args["video"] as? Bool ?? false), nil)
         case "audio.sleep": audio.sleep(after: num("secs")); replyHandler(true, nil)
         case "audio.play": audio.play(); replyHandler(true, nil)
@@ -621,8 +623,17 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         webMediaSuspended = false
         webMediaToken += 1
         IntentInbox.shared.pageGone() // hold intents until the new page is ready
+        // a page that keeps crashing the web content process would reload forever: after a few in a row, the error view
+        let now = Date()
+        contentCrashes = contentCrashes.filter { now.timeIntervalSince($0) < Self.crashWindow } + [now]
+        guard contentCrashes.count < Self.crashLimit else {
+            StreamDoctor.shared.record("web", "content-process-crash-loop count=\(contentCrashes.count)")
+            return showError("Feed Me's page keeps closing unexpectedly.")
+        }
         load()
     }
+    private var contentCrashes: [Date] = []
+    private static let crashLimit = 3, crashWindow: TimeInterval = 60 // 3 crashes within a minute
 
     // MARK: no page at all
 

@@ -1,4 +1,5 @@
 import AVFoundation
+import ImageIO
 import MediaPlayer
 import UIKit
 
@@ -140,9 +141,10 @@ final class AudioEngine: NSObject {
             return ["kept": true]
         }
         stopSilenceBridge()
+        save(force: true) // the place in the episode being switched away from
         let saved = restore ? Self.saved()[key] : nil
         own = saved != nil
-        startAt = saved ?? at
+        startAt = Self.safeTime(saved ?? at) // from the page: NaN, ∞ or 1e300 would trap in Int(startAt)
         url = u
         upgraded = u != original
         currentKey = key
@@ -537,8 +539,8 @@ final class AudioEngine: NSObject {
     func seek(to t: Double) {
         guard player.currentItem != nil else { return }
         atEnd = false
-        if !ready { startAt = max(0, t); return }
-        player.seek(to: CMTime(seconds: max(0, t), preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
+        if !ready { startAt = Self.safeTime(t); return }
+        player.seek(to: CMTime(seconds: Self.safeTime(t), preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
             Task { @MainActor in
                 self?.save(force: true)
                 self?.updateNowPlaying()
@@ -564,10 +566,11 @@ final class AudioEngine: NSObject {
         Task {
             var req = URLRequest(url: artURL, timeoutInterval: 15)
             req.httpShouldHandleCookies = false
-            guard let (data, resp) = try? await NativeFetch.mediaSession.data(for: req, delegate: UpgradeRedirects.shared),
-                  (200..<300).contains((resp as? HTTPURLResponse)?.statusCode ?? 0),
-                  data.count <= 10_000_000,
-                  let image = UIImage(data: data) else { return }
+            guard let (data, _) = try? await NativeFetch.mediaSession.limitedData(for: req, max: 10_000_000, delegate: UpgradeRedirects.shared, check: { r in
+                      guard (200..<300).contains((r as? HTTPURLResponse)?.statusCode ?? 0) else { throw NativeFetch.FetchError("No artwork") }
+                  }),
+                  // the Lock Screen and Control Center show it a few hundred points across: a ~600 px copy, not the whole picture
+                  let image = await Task.detached(priority: .utility, operation: { Self.artworkImage(data, maxPixels: 600) }).value else { return }
             // a small copy for the Listening widget, which can't load pictures itself
             let side = max(image.size.width, image.size.height), scale = min(1, 300 / max(side, 1))
             let thumb = await image.byPreparingThumbnail(ofSize: CGSize(width: image.size.width * scale, height: image.size.height * scale))
@@ -645,7 +648,7 @@ final class AudioEngine: NSObject {
         sleepWork?.cancel(); sleepWork = nil
         cancelFade(restoreVolume: true)
         player.pause()
-        if let currentKey { var s = Self.saved(); s[currentKey] = nil; UserDefaults.standard.set(s, forKey: Self.savedKey) }
+        if let currentKey { var s = Self.savedEntries(); s[currentKey] = nil; UserDefaults.standard.set(s, forKey: Self.savedKey) }
         let nc = NotificationCenter.default
         if let endObserver { nc.removeObserver(endObserver); self.endObserver = nil }
         if let stallObserver { nc.removeObserver(stallObserver); self.stallObserver = nil }
@@ -767,7 +770,7 @@ final class AudioEngine: NSObject {
         // <audio> order: pause, then ended (the page saves the position on pause, then marks the episode played)
         atEnd = true
         if !lastPaused { lastPaused = true; emit("pause") }
-        if let currentKey { var s = Self.saved(); s[currentKey] = nil; UserDefaults.standard.set(s, forKey: Self.savedKey) }
+        if let currentKey { var s = Self.savedEntries(); s[currentKey] = nil; UserDefaults.standard.set(s, forKey: Self.savedKey) }
         StreamDoctor.shared.nativeEnded()
         updateNowPlaying()
         publish()
@@ -909,8 +912,37 @@ final class AudioEngine: NSObject {
 
     // MARK: positions
 
-    private static func saved() -> [String: Double] {
-        UserDefaults.standard.dictionary(forKey: savedKey) as? [String: Double] ?? [:]
+    /// Saved places, newest kept: key → [position, when saved (seconds since 1970)]. An older version kept key → position;
+    /// those still load (as saved long ago, so they're the first to go).
+    static func saved() -> [String: Double] { savedEntries().mapValues { $0[0] } }
+
+    private static func savedEntries() -> [String: [Double]] {
+        let raw = UserDefaults.standard.dictionary(forKey: savedKey) ?? [:]
+        return raw.compactMapValues { v in
+            if let a = v as? [Double], let t = a.first, t.isFinite { return [t, a.count > 1 ? a[1] : 0] }
+            if let t = (v as? NSNumber)?.doubleValue, t.isFinite { return [t, 0] } // the older format
+            return nil
+        }
+    }
+
+    /// At most `keep` places: the oldest saved go first.
+    static func trimmed(_ s: [String: [Double]], keep: Int = 40) -> [String: [Double]] {
+        guard s.count > keep else { return s }
+        return Dictionary(uniqueKeysWithValues: s.sorted { ($0.value.last ?? 0) > ($1.value.last ?? 0) }.prefix(keep).map { ($0.key, $0.value) })
+    }
+
+    /// A time from the page, made safe for CMTime and Int(_:) (which traps on NaN, ∞ and numbers too large for an Int).
+    nonisolated static func safeTime(_ t: Double) -> Double { t.isFinite ? min(max(0, t), 1e9) : 0 }
+
+    /// A picture decoded straight to at most `maxPixels` on its long side (a full decode of a large one takes a lot of memory).
+    nonisolated static func artworkImage(_ data: Data, maxPixels: Int) -> UIImage? {
+        guard let src = CGImageSourceCreateWithData(data as CFData, nil), CGImageSourceGetCount(src) > 0,
+              let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, [
+                  kCGImageSourceCreateThumbnailFromImageAlways: true,
+                  kCGImageSourceCreateThumbnailWithTransform: true,
+                  kCGImageSourceThumbnailMaxPixelSize: maxPixels,
+              ] as CFDictionary) else { return nil }
+        return UIImage(cgImage: cg)
     }
 
     private func save(force: Bool = false) {
@@ -918,9 +950,9 @@ final class AudioEngine: NSObject {
         let t = player.currentTime().seconds
         guard t.isFinite else { return }
         lastSave = Date()
-        var s = Self.saved()
-        s[currentKey] = t
-        if s.count > 50 { s = Dictionary(uniqueKeysWithValues: s.suffix(40)) } // a dictionary has no order; just keep it small
+        var s = Self.savedEntries()
+        s[currentKey] = [t, lastSave.timeIntervalSince1970]
+        if s.count > 50 { s = Self.trimmed(s) }
         UserDefaults.standard.set(s, forKey: Self.savedKey)
         publish(reload: false) // the place only: no widget reload every few seconds
     }

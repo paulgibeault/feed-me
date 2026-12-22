@@ -43,6 +43,8 @@ final class Downloads: NSObject {
         set { UserDefaults.standard.set(Array(newValue), forKey: Self.pendingKey) }
     }
     private var tasksLoaded: Task<Void, Never>?
+    private var loaded = false // tasksLoaded is done
+    private var afterLoad: [() -> Void] = [] // start and remove asked for before then, in order
 
     private let dir: URL = {
         let d = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Episodes", isDirectory: true)
@@ -63,6 +65,10 @@ final class Downloads: NSObject {
             for t in await session.allTasks where t.state == .running || t.state == .suspended {
                 if let k = t.taskDescription { progress[k] = t.progress.fractionCompleted }
             }
+            loaded = true
+            let waiting = afterLoad
+            afterLoad = []
+            waiting.forEach { $0() }
         }
     }
 
@@ -139,8 +145,18 @@ final class Downloads: NSObject {
 
     // MARK: commands from the page
 
+    /// Runs `f` once the downloads still running from before launch are known (at once after that): `start` could
+    /// otherwise begin a second download of one already running, and `remove` miss one, which then writes its file back.
+    private func whenLoaded(_ f: @escaping () -> Void) {
+        if loaded { f() } else { afterLoad.append(f) }
+    }
+
     /// `wifiOnly` waits for Wi-Fi rather than using mobile data.
     func start(key: String, url: String, wifiOnly: Bool = false) {
+        whenLoaded { [self] in startNow(key: key, url: url, wifiOnly: wifiOnly) }
+    }
+
+    private func startNow(key: String, url: String, wifiOnly: Bool) {
         if pendingDelete.contains(key), AudioEngine.shared.currentKey == key, let f = files(for: key).first {
             pendingDelete.remove(key) // removed and re-added while playing: the file is still there
             if index[key] == nil { index[key] = [Date().timeIntervalSince1970 * 1000, Double((try? f.resourceValues(forKeys: [.fileSizeKey]).fileSize).flatMap { $0 } ?? 0)] }
@@ -161,6 +177,10 @@ final class Downloads: NSObject {
     }
 
     func remove(_ key: String) {
+        whenLoaded { [self] in removeNow(key) }
+    }
+
+    private func removeNow(_ key: String) {
         if progress[key] != nil {
             cancelled.insert(key)
             progress[key] = nil

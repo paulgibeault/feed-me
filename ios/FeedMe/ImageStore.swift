@@ -4,7 +4,7 @@ import UIKit
 import WebKit
 
 /// Pictures from articles saved for offline reading. The app fetches each one, shrinks it to a JPEG at most 1000
-/// pixels wide and keeps it in Application Support/Pictures (not Caches: iOS may empty that); the article only holds a short `feedme-img://p/<hash>.jpg` address,
+/// pixels wide (and 4000 tall) and keeps it in Application Support/Pictures (not Caches: iOS may empty that); the article only holds a short `feedme-img://p/<hash>.jpg` address,
 /// which this scheme handler serves. Nothing large goes through the bridge or into the page's article store.
 final class ImageStore: NSObject, WKURLSchemeHandler, @unchecked Sendable {
     static let shared = ImageStore()
@@ -33,35 +33,46 @@ final class ImageStore: NSObject, WKURLSchemeHandler, @unchecked Sendable {
         }
         var req = URLRequest(url: url, timeoutInterval: 20)
         req.httpShouldHandleCookies = false
-        let data: Data, response: URLResponse
-        do { (data, response) = try await NativeFetch.mediaSession.data(for: req, delegate: UpgradeRedirects.shared) }
-        catch { throw HTTPSOnly.explain(error, upgraded: url != original) }
-        guard (200..<300).contains((response as? HTTPURLResponse)?.statusCode ?? 0), response.mimeType?.hasPrefix("image/") == true else { throw NativeFetch.FetchError("Not a picture") }
-        guard data.count < 15_000_000 else { throw NativeFetch.FetchError("Picture too large") }
-        let jpeg = try await Task.detached(priority: .utility) { () throws -> Data in
-            // decode straight to at most 1000 px: a full decode of a huge photo can take hundreds of MB
-            guard let src = CGImageSourceCreateWithData(data as CFData, nil),
-                  let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
-                  let pw = props[kCGImagePropertyPixelWidth] as? Double, let ph = props[kCGImagePropertyPixelHeight] as? Double,
-                  pw >= 120, pw > 0, ph > 0,
-                  let thumb = CGImageSourceCreateThumbnailAtIndex(src, 0, [
-                      kCGImageSourceCreateThumbnailFromImageAlways: true,
-                      kCGImageSourceCreateThumbnailWithTransform: true,
-                      kCGImageSourceThumbnailMaxPixelSize: Int(max(1000, 1000 * ph / pw).rounded()),
-                  ] as CFDictionary)
-            else { throw NativeFetch.FetchError("Too small or unreadable") }
-            let img = UIImage(cgImage: thumb)
-            let w = min(1000, img.size.width), size = CGSize(width: w, height: (img.size.height * w / img.size.width).rounded())
-            let fmt = UIGraphicsImageRendererFormat(); fmt.scale = 1; fmt.opaque = true
-            let out = UIGraphicsImageRenderer(size: size, format: fmt).image { ctx in
-                UIColor.white.setFill(); ctx.fill(CGRect(origin: .zero, size: size))
-                img.draw(in: CGRect(origin: .zero, size: size))
+        let data: Data
+        do {
+            (data, _) = try await NativeFetch.mediaSession.limitedData(for: req, max: Self.maxPictureBytes, delegate: UpgradeRedirects.shared) { r in
+                guard (200..<300).contains((r as? HTTPURLResponse)?.statusCode ?? 0), r.mimeType?.hasPrefix("image/") == true else { throw NativeFetch.FetchError("Not a picture") }
             }
-            guard let d = out.jpegData(compressionQuality: 0.72) else { throw NativeFetch.FetchError("Couldn't convert") }
-            return d
-        }.value
+        }
+        catch is ResponseTooLarge { throw NativeFetch.FetchError("Picture too large") }
+        catch { throw HTTPSOnly.explain(error, upgraded: url != original) }
+        let jpeg = try await Task.detached(priority: .utility) { try Self.shrink(data) }.value
         try jpeg.write(to: file, options: .atomic)
         return "\(Self.scheme)://p/\(n)"
+    }
+
+    nonisolated static let maxPictureBytes = 15_000_000
+    /// The long edge of a kept picture: a very tall one (a 1000×40000 infographic) is kept narrower rather than decoded
+    /// at full height (about 160 MB).
+    nonisolated static let maxPictureEdge = 4000
+
+    /// A picture → a JPEG at most 1000 px wide and `maxPictureEdge` tall, on white. Decodes straight to that size: a full
+    /// decode of a huge photo can take hundreds of MB.
+    nonisolated static func shrink(_ data: Data) throws -> Data {
+        guard let src = CGImageSourceCreateWithData(data as CFData, nil),
+              let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
+              let pw = props[kCGImagePropertyPixelWidth] as? Double, let ph = props[kCGImagePropertyPixelHeight] as? Double,
+              pw >= 120, pw > 0, ph > 0,
+              let thumb = CGImageSourceCreateThumbnailAtIndex(src, 0, [
+                  kCGImageSourceCreateThumbnailFromImageAlways: true,
+                  kCGImageSourceCreateThumbnailWithTransform: true,
+                  kCGImageSourceThumbnailMaxPixelSize: Int(min(Double(maxPictureEdge), max(1000, 1000 * ph / pw)).rounded()),
+              ] as CFDictionary)
+        else { throw NativeFetch.FetchError("Too small or unreadable") }
+        let img = UIImage(cgImage: thumb)
+        let w = min(1000, img.size.width), size = CGSize(width: w, height: (img.size.height * w / img.size.width).rounded())
+        let fmt = UIGraphicsImageRendererFormat(); fmt.scale = 1; fmt.opaque = true
+        let out = UIGraphicsImageRenderer(size: size, format: fmt).image { ctx in
+            UIColor.white.setFill(); ctx.fill(CGRect(origin: .zero, size: size))
+            img.draw(in: CGRect(origin: .zero, size: size))
+        }
+        guard let d = out.jpegData(compressionQuality: 0.72) else { throw NativeFetch.FetchError("Couldn't convert") }
+        return d
     }
 
     /// A site's icon (apple-touch-icon, favicon.ico, …) → its feedme-img address: a PNG at most 128 px, transparency
@@ -74,11 +85,14 @@ final class ImageStore: NSObject, WKURLSchemeHandler, @unchecked Sendable {
         if !fresh && FileManager.default.fileExists(atPath: file.path) { return "\(Self.scheme)://p/\(n)" }
         var req = URLRequest(url: url, timeoutInterval: 15)
         req.httpShouldHandleCookies = false
-        let data: Data, response: URLResponse
-        do { (data, response) = try await NativeFetch.mediaSession.data(for: req, delegate: UpgradeRedirects.shared) }
+        let data: Data
+        do {
+            (data, _) = try await NativeFetch.mediaSession.limitedData(for: req, max: 2_000_000, delegate: UpgradeRedirects.shared) { r in
+                guard (200..<300).contains((r as? HTTPURLResponse)?.statusCode ?? 0), r.mimeType?.hasPrefix("text/") != true else { throw NativeFetch.FetchError("Not a picture") }
+            }
+        }
+        catch is ResponseTooLarge { throw NativeFetch.FetchError("Icon too large") }
         catch { throw HTTPSOnly.explain(error, upgraded: url != original) }
-        guard (200..<300).contains((response as? HTTPURLResponse)?.statusCode ?? 0), response.mimeType?.hasPrefix("text/") != true else { throw NativeFetch.FetchError("Not a picture") }
-        guard data.count < 2_000_000 else { throw NativeFetch.FetchError("Icon too large") }
         let png = try await Task.detached(priority: .utility) { () throws -> Data in
             // an .ico holds several sizes: take the largest
             guard let src = CGImageSourceCreateWithData(data as CFData, nil), CGImageSourceGetCount(src) > 0 else { throw NativeFetch.FetchError("Unreadable icon") }
