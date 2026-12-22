@@ -56,7 +56,8 @@ final class StreamDoctor: NSObject {
         }
         super.init()
         lastNetKind = NetState.shared.interfaceKind
-        NetState.shared.onChange = { [weak self] state, kind in
+        NotificationCenter.default.addObserver(forName: NetState.changed, object: nil, queue: .main) { [weak self] n in
+            let state = n.userInfo?[NetState.stateKey] as? [String: Bool] ?? [:], kind = n.userInfo?[NetState.kindKey] as? String ?? "offline"
             Task { @MainActor in self?.onNetworkChanged(online: state["online"] ?? false, kind: kind) }
         }
         record("boot", "net=\(lastNetKind) route=\(AudioEngine.routeSummary())")

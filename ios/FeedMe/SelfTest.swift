@@ -305,7 +305,7 @@ enum SelfTest {
     }
 
     /// Pocket Handoff and the audio session, scripted (#45). There is no YouTube here (no internet), so the paired
-    /// video is told to PocketHandoff directly (`selfTestPair`), and the app's lifecycle steps are WebViewController's
+    /// video is told to PocketHandoff directly (`selfTestPair`), and the app's lifecycle steps are AppLifecycle's
     /// own handlers, called in the order iOS calls them. Each logs `SELFTEST handoff-<step> ok` or `… FAILED <why>`.
     private static func handoffCheck(_ web: WKWebView, base: String) async {
         guard let vc = web.navigationDelegate as? WebViewController else { return NSLog("SELFTEST handoff-setup FAILED no controller") }
@@ -332,7 +332,7 @@ enum SelfTest {
         // 1. Control Center with a paired video playing: resign, then active again. The warm-up is cancelled and the
         // player gets back its episode: same key, number, place and Now Playing (#45, the Control Center bug)
         pair(20); a.setWebVideoActive(true)
-        vc.appWillResignActive()
+        vc.lifecycle.appWillResignActive()
         await sleep(1.5)
         var f: [String] = []
         if !h.isPrepared { f.append("phase=\(h.phase.name)") }
@@ -340,7 +340,7 @@ enum SelfTest {
         if a.volume > 0.01 { f.append("audible while prepared v=\(a.volume)") }
         if a.remoteCommandsEnabled { f.append("remote commands on while prepared") }
         if SharedStore.read(PlayerSnapshot.self, SharedStore.playerKey)?.episode.id != "st-prev" { f.append("widget changed while prepared") }
-        vc.appDidBecomeActive()
+        vc.lifecycle.appDidBecomeActive()
         await sleep(1.5)
         let st = a.state()
         if h.phase != .idle { f.append("after: phase=\(h.phase.name)") }
@@ -357,10 +357,10 @@ enum SelfTest {
         for cycle in 1...3 {
             let yt = Double(10 + cycle * 10)
             pair(yt); a.setWebVideoActive(true)
-            vc.appWillResignActive()
-            if cycle == 2 { await sleep(0.03); vc.appDidBecomeActive() } // the Side-Button resign-then-active blip
+            vc.lifecycle.appWillResignActive()
+            if cycle == 2 { await sleep(0.03); vc.lifecycle.appDidBecomeActive() } // the Side-Button resign-then-active blip
             await sleep(0.03)
-            vc.appBackground()
+            vc.lifecycle.appBackground()
             await sleep(3)
             f = []
             if !h.isActive { f.append("phase=\(h.phase.name)") }
@@ -377,7 +377,7 @@ enum SelfTest {
                 await sleep(2)
                 if a.isPaused || a.intent != .playing { f.append("lock-screen play") }
             }
-            vc.appDidBecomeActive()
+            vc.lifecycle.appDidBecomeActive()
             await sleep(2)
             if h.phase != .idle { f.append("after: phase=\(h.phase.name)") }
             if !a.isYieldedToWeb || !a.isPaused || a.intent != .paused { f.append("after: yielded=\(a.isYieldedToWeb) paused=\(a.isPaused)") }
