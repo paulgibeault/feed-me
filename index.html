@@ -1982,6 +1982,7 @@ function setEpOffset(vidId, feedId, secs) {
   updateVideoUI();
 }
 function syncPairedState(a, { pos, done, read } = {}) {
+  syncDupRead(a, read);
   if (!a || PAIR.syncing) return;
   const partner = pairedArticle(a); if (!partner) return;
   PAIR.syncing = true;
@@ -4068,19 +4069,153 @@ function tvQueueFrom(id) {
   return ids;
 }
 
+/* ---------- duplicate articles ---------- */
+// BBC's guids end in a counter that moves when a story is republished (…/news/articles/cq1jjlkn8254o#0, later #1,
+// #2), and its links carry ?at_medium=RSS&at_campaign=rss: keyed on the raw guid, each republish came in as a new
+// article. Keys now drop known tracking parameters and a numeric fragment. The rest of the query stays: on many sites
+// it is the article (?p=123, ?id=…). The same story in two subscribed feeds (BBC Top stories and UK) shows once.
+const TRACK_PARAM = /^(utm_\w+|at_\w+|ns_\w+|wt\.\w+|ocid|cmpid|icid|xtor|mc_cid|mc_eid|fbclid|gclid|dclid|msclkid|igshid|smid|smtyp|_hsenc|_hsmi|mkt_tok|guccounter|ref_src)$/i;
+// the address without tracking parameters; otherwise the string as it was (ids are hashes of it)
+function stripTracking(u) {
+  const h = u.indexOf('#'), base = h < 0 ? u : u.slice(0, h), q = base.indexOf('?');
+  if (q < 0) return u;
+  const name = p => { const k = p.split('=')[0]; try { return decodeURIComponent(k.replace(/\+/g, ' ')); } catch { return k; } };
+  const parts = base.slice(q + 1).split('&'), kept = parts.filter(p => !TRACK_PARAM.test(name(p)));
+  if (kept.length === parts.length) return u;
+  return base.slice(0, q) + (kept.length ? '?' + kept.join('&') : '') + (h < 0 ? '' : u.slice(h));
+}
+// for comparing addresses: no scheme, www., tracking, trailing slash or numeric fragment; bbc.com is bbc.co.uk
+function canonUrl(u) {
+  if (!/^https?:\/\//i.test(u || '')) return u || '';
+  let x; try { x = new URL(stripTracking(u.trim())); } catch { return u; }
+  const h = x.hostname.toLowerCase().replace(/^(www|m)\./, '').replace(/(^|\.)bbc\.com$/, '$1bbc.co.uk');
+  return h + x.pathname.replace(/\/+$/, '') + x.search + (/^#\d*$/.test(x.hash) ? '' : x.hash);
+}
+// what an item's id hashes: its guid (or link, or title + date) without tracking parameters or a numeric fragment
+function itemKey(it) {
+  const raw = it.guid || it.link || it.title + it.date;
+  if (!/^https?:\/\//i.test(raw)) return raw;
+  return stripTracking(raw).replace(/#\d+$/, '');
+}
+// an article's address for matching copies: '' when it can't tell articles apart (none, or the site's front page)
+function linkCanon(link, feed) {
+  const c = /^https?:\/\//i.test(link || '') ? canonUrl(link) : '';
+  if (!c || !/[/?]/.test(c)) return '';
+  return feed?.siteUrl && c === canonUrl(feed.siteUrl) ? '' : c;
+}
+// the key copies of one story share, in any feed: its address (and enclosure, for episodes)
+const dupMemo = new WeakMap(); // article → [link, audio, key]: lists ask for every row on each render
+function dupKey(a) {
+  const f = S.feedMap.get(a.feedId), su = f?.siteUrl || '';
+  const m = dupMemo.get(a); if (m && m[0] === a.link && m[1] === a.audio && m[2] === su) return m[3];
+  const l = linkCanon(a.link, f), k = l && (a.audio ? l + '|' + canonUrl(a.audio) : l);
+  dupMemo.set(a, [a.link, a.audio, su, k]); return k;
+}
+const XD = { map: null, size: -1 };
+function dupIndex() {
+  if (XD.map && XD.size === S.articles.size) return XD.map;
+  const m = new Map();
+  for (const a of S.articles.values()) { const k = dupKey(a); if (k) (m.get(k) || m.set(k, []).get(k)).push(a.id); }
+  XD.map = m; XD.size = S.articles.size; return m;
+}
+// the other copies of an article (in other feeds)
+const dupsOf = a => { const k = dupKey(a); return k ? (dupIndex().get(k) || []).map(id => S.articles.get(id)).filter(o => o && o !== a && o.feedId !== a.feedId) : []; };
+// for the list builder (combined views): one row per story; the open one, else a starred one, else the first to arrive
+function dropCrossDups(arr) {
+  const ks = arr.map(dupKey), best = new Map();
+  const rank = a => (a.id === S.selectedId ? 0 : 2) + (a.starred ? 0 : 1);
+  const before = (a, b) => (rank(a) - rank(b) || (a.added || 0) - (b.added || 0) || (a.id < b.id ? -1 : 1)) < 0;
+  arr.forEach((a, i) => { const k = ks[i]; if (k && (!best.has(k) || before(a, best.get(k)))) best.set(k, a); });
+  for (let i = arr.length - 1; i >= 0; i--) { const b = ks[i] && best.get(ks[i]); if (b && b.feedId !== arr[i].feedId) arr.splice(i, 1); }
+  return arr;
+}
+// for the unread counts: an unread copy in another subscribed feed arrived first (so All and Today count the story once)
+const crossShadow = a => dupsOf(a).some(o => !o.read && S.feedMap.has(o.feedId) && ((o.added || 0) - (a.added || 0) || (o.id < a.id ? -1 : 1)) < 0);
+// reading (or unreading) one copy does the same to the others (from syncPairedState, which every read change calls)
+function syncDupRead(a, read) {
+  if (!a || read === undefined) return;
+  for (const o of dupsOf(a)) if (!!o.read !== !!read) { o.read = !!read; markDirty(o); updateItem(o); }
+}
+// Once: collapse the duplicates already stored (same feed, same address). The starred copy is kept (its id is the one
+// Home Assistant knows), else the oldest; it gets read, position, finished and full text from the others. Copies of a
+// story in different feeds are kept (each feed has its own), but share their read state.
+const DEDUP_V = '1';
+function dedupeStored() {
+  if (localStorage.getItem('feedme.dedup') === DEDUP_V) return;
+  const groups = new Map(), puts = new Set(), dels = [];
+  for (const a of S.articles.values()) {
+    const k = dupKey(a); if (!k) continue;
+    const g = a.feedId + ' ' + k; (groups.get(g) || groups.set(g, []).get(g)).push(a);
+  }
+  for (const g of groups.values()) {
+    if (g.length < 2) continue;
+    g.sort((a, b) => (b.starred ? 1 : 0) - (a.starred ? 1 : 0) || (a.added || 0) - (b.added || 0) || (a.date || 0) - (b.date || 0));
+    const keep = g[0];
+    for (const d of g.slice(1)) {
+      // several entries on one page (a changelog) have different titles and days: those stay
+      if (d.title !== keep.title && Math.abs((d.date || 0) - (keep.date || 0)) > 36 * 36e5) continue;
+      if (d.read) keep.read = true;
+      if (d.done && !keep.done) { keep.done = true; keep.pos = 0; }
+      else if (!keep.done && (d.pos || 0) > (keep.pos || 0)) keep.pos = d.pos;
+      if (d.full && !keep.full) { keep.full = d.full; keep.fullWords = d.fullWords; if (d.offline) keep.offline = true; }
+      keep.lastSeen = Math.max(keep.lastSeen || 0, d.lastSeen || 0);
+      if (d.starred) starChanged({ id: d.id, starred: false }); // both were starred: the kept one stays
+      S.articles.delete(d.id); dels.push(d.id); puts.add(keep);
+    }
+  }
+  XD.map = null;
+  for (const ids of dupIndex().values()) {
+    const as = ids.map(id => S.articles.get(id)).filter(Boolean);
+    if (new Set(as.map(a => a.feedId)).size > 1 && as.some(a => a.read)) for (const a of as) if (!a.read) { a.read = true; puts.add(a); }
+  }
+  DB.write([...puts], dels);
+  localStorage.setItem('feedme.dedup', DEDUP_V);
+}
+
 /* ---------- feeds & articles ---------- */
 function mergeItems(feed, items) {
   const now = Date.now(); let added = 0;
   // podcasts can carry years of episodes: only bring in recent ones (and always the latest three)
   const recent = now - S.settings.keepDays * 864e5;
   const newest = new Set(items.filter(i => i.audio).sort((a, b) => (b.date || 0) - (a.date || 0)).slice(0, 3));
+  const xs = [], kn = new Map(), ln = new Map(), claimed = new Set();
   for (const it of items) {
-    const key = it.guid || it.link || it.title + it.date;
-    if (!key) continue;
-    const id = feed.id + ':' + hash(key);
-    const ex = S.articles.get(id);
+    const raw = it.guid || it.link || it.title + it.date;
+    if (!raw) continue;
+    const key = itemKey(it), x = { it, raw, key, k: canonUrl(key), l: linkCanon(it.link, feed) };
+    (kn.get(x.k) || kn.set(x.k, new Set()).get(x.k)).add(it.title || ''); if (x.l) (ln.get(x.l) || ln.set(x.l, new Set()).get(x.l)).add(it.title || '');
+    xs.push(x);
+  }
+  // this feed's articles by key, and those stored before keys (or from a synced star) by address: built when needed
+  let idx = null;
+  const index = () => {
+    if (idx) return idx; idx = { k: new Map(), l: new Map() };
+    for (const a of S.articles.values()) {
+      if (a.feedId !== feed.id) continue;
+      if (a.k) idx.k.set(a.k, a);
+      else if (a.k === undefined) { const l = linkCanon(a.link, feed); if (l) (idx.l.get(l) || idx.l.set(l, []).get(l)).push(a); }
+    }
+    return idx;
+  };
+  for (const x of xs) {
+    const { it } = x;
+    // entries in one fetch that differ only by what keys drop, under different titles, are different entries (one page's
+    // #1, #2…): keyed as they come. The same story twice (BBC lists one in two sections, #1 and #9) is one article.
+    const own = kn.get(x.k).size > 1;
+    if (own) { x.key = x.raw; x.k = ''; }
+    const id = feed.id + ':' + hash(x.key), rawId = feed.id + ':' + hash(x.raw);
+    let ex = S.articles.get(id) || S.articles.get(rawId);
+    if (!ex && !own) {
+      const { k, l } = index(), c = k.get(x.k);
+      if (c) ex = c;
+      // stored before keys: the same address (one story in this fetch) and the same title or day; it keeps its id
+      else if (x.l && ln.get(x.l).size === 1) ex = (l.get(x.l) || []).filter(a => !claimed.has(a.id) && (a.title === it.title || Math.abs((a.date || 0) - (it.date || now)) <= 36 * 36e5)).sort((a, b) => (a.added || 0) - (b.added || 0))[0];
+    }
+    if (ex && ex.k === undefined && x.k) { ex.k = x.k; idx?.k.set(x.k, ex); } // found by its key from now on
     if (ex) {
-      ex.lastSeen = now;
+      if (claimed.has(ex.id)) continue; // the same entry listed twice
+      claimed.add(ex.id);
+      ex.lastSeen = now; // its date stays: a republished story doesn't move up the list (decision 0002)
       if (it.title && it.title !== ex.title) ex.title = it.title;
       if (it.video && !ex.video) ex.video = it.video;
       if (it.audio && it.audio !== ex.audio) ex.audio = it.audio;
@@ -4093,13 +4228,16 @@ function mergeItems(feed, items) {
     if (isShort(it)) continue; // YouTube Shorts are never shown
     const s = sanitize(it.html, it.link || feed.url);
     const a = {
-      id, feedId: feed.id, title: it.title || s.text.slice(0, 90) || '(untitled)', link: it.link, author: it.author || '',
+      id, feedId: feed.id, k: x.k, title: it.title || s.text.slice(0, 90) || '(untitled)', link: it.link, author: it.author || '',
       date: Math.min(it.date || now, now), raw: it.html || '', html: s.html, text: s.text.slice(0, 400), words: s.words,
       image: toHttps(it.image || s.image || ''), read: false, starred: false, added: now, lastSeen: now,
       video: it.video || '', audio: it.audio || '', ...(it.mediaVideo ? { mediaVideo: true } : {}), dur: it.dur || 0,
     };
     if (a.audio) applyMark(a);
-    S.articles.set(id, a); markDirty(a); added++;
+    if (dupsOf(a).some(o => o.read)) a.read = true; // already read in another feed
+    S.articles.set(id, a); claimed.add(id); markDirty(a); added++;
+    if (XD.map) { const dk = dupKey(a); if (dk) (XD.map.get(dk) || XD.map.set(dk, []).get(dk)).push(id); XD.size = S.articles.size; }
+    if (idx && x.k) idx.k.set(x.k, a);
   }
   if (added) invalidatePairs();
   return added;
@@ -4492,6 +4630,7 @@ function visibleArticles() {
       arr.splice(i, 1);
     }
   }
+  if (S.view.type !== 'feed') dropCrossDups(arr); // the same story in two feeds: one row
   const dir = S.settings.sort === 'oldest' ? 1 : -1;
   arr.sort((a, b) => dir * (a.date - b.date) || (a.id < b.id ? -1 : 1));
   return arr;
@@ -4649,8 +4788,9 @@ function counts() {
       const pid = PAIR.byId.get(a.id), v = pid && S.articles.get(pid);
       return v && !v.read && S.feedMap.has(v.feedId) ? v : null;
     })() : null;
-    if (!partnerVid) total++;
-    if (a.date >= dayAgo && !(partnerVid && partnerVid.date >= dayAgo)) today++;
+    const shadow = crossShadow(a); // the same story unread in another feed: counted there
+    if (!partnerVid && !shadow) total++;
+    if (a.date >= dayAgo && !shadow && !(partnerVid && partnerVid.date >= dayAgo)) today++;
     if (a.video || a.mediaVideo) video++; if (a.audio && !a.mediaVideo) audio++;
     byFeed.set(a.feedId, (byFeed.get(a.feedId) || 0) + 1);
     if (feed.folder) {
@@ -7289,6 +7429,7 @@ async function init() {
   if (S.feeds.length) localStorage.setItem('feedme.picked', '1');
   const firstPick = !haHosted() && !localStorage.getItem('feedme.picked');
   saveFeeds();
+  dedupeStored();
   if (S.view.type === 'feed' && !S.feedMap.has(S.view.id)) S.view = { type: 'all' };
   if (S.view.type === 'folder' && !S.feeds.some(f => f.folder === S.view.name)) S.view = { type: 'all' };
   bind(); playerInit();
