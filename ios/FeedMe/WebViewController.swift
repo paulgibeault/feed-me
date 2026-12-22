@@ -23,6 +23,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         return AppScheme.home
     }()
     private var hasPage = false // a page has loaded at least once; later failures leave it on screen
+    private var playerReady = false // true once page JS finishes playerInit() and registers listeners
     private var downloads: [ObjectIdentifier: URL] = [:]
     private var lastExternal: (URL, Date)?
     private let errorView = UIStackView()
@@ -183,12 +184,12 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
             if hasPage { emit("app", payload) }
             return
         }
-        if !hasPage, payload["handoff"] != nil {
+        if payload["handoff"] != nil {
             pendingForegroundPayload = (payload, Date())
         }
         let resumingVideo = (payload["handoff"] as? String == "to-video") && (payload["resume"] as? Bool == true)
         suspendWebMedia(false, pauseIfUnsuspending: !resumingVideo) { [weak self] in
-            guard let self, self.hasPage else { return }
+            guard let self, self.hasPage, self.playerReady else { return }
             self.pendingForegroundPayload = nil
             self.emit("app", payload)
         }
@@ -336,25 +337,14 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         case "audio.unload":
             if let vc = videoController { vc.player = nil; vc.dismiss(animated: true) }
             audio.unload(); replyHandler(true, nil)
-        case "audio.state": replyHandler(audio.state(), nil)
+        case "audio.state":
+            playerReady = true
+            replyHandler(audio.state(), nil)
+            flushPendingForegroundPayload()
         case "doctor.sync":
+            playerReady = true
             StreamDoctor.shared.syncFromPage(args)
-            if let entry = pendingForegroundPayload {
-                pendingForegroundPayload = nil
-                var pending = entry.payload
-                let audioId = pending["audioId"] as? String ?? ""
-                // Deliver only if recent (<= 15s) and native player still holds that handoff episode;
-                // downgrade kept-audio to sync-paused if the listener paused while WebContent reloaded.
-                if Date().timeIntervalSince(entry.at) <= 15, !audioId.isEmpty, AudioEngine.shared.currentKey == audioId {
-                    if pending["handoff"] as? String == "kept-audio" {
-                        pending["audioT"] = AudioEngine.shared.currentPosition
-                        if AudioEngine.shared.isPaused {
-                            pending["handoff"] = "sync-paused"
-                        }
-                    }
-                    emit("app", pending)
-                }
-            }
+            flushPendingForegroundPayload()
             replyHandler(true, nil)
         case "doctor.log":
             replyHandler(StreamDoctor.shared.snapshot(), nil)
@@ -452,7 +442,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
     private func staysInApp(_ url: URL) -> Bool {
         if AppScheme.isApp(home) { return AppScheme.isApp(url) || url.scheme == "about" }
         guard url.scheme == home.scheme, url.host == home.host, url.port == home.port else { return url.scheme == "about" }
-        var dir = home.deletingLastPathComponent().path // a development copy: its folder ("/" for serve.py)
+        var dir = home.deletingLastPathComponent().path // a development copy: its folder ("/" for range_serve.py)
         if !dir.hasSuffix("/") { dir += "/" }
         return url.path.hasPrefix(dir)
     }
@@ -539,7 +529,24 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         }
     }
 
+    private func flushPendingForegroundPayload() {
+        guard let entry = pendingForegroundPayload else { return }
+        pendingForegroundPayload = nil
+        var pending = entry.payload
+        let audioId = pending["audioId"] as? String ?? ""
+        if Date().timeIntervalSince(entry.at) <= 30, !audioId.isEmpty, AudioEngine.shared.currentKey == audioId {
+            if pending["handoff"] as? String == "kept-audio" {
+                pending["audioT"] = AudioEngine.shared.currentPosition
+                if AudioEngine.shared.isPaused {
+                    pending["handoff"] = "sync-paused"
+                }
+            }
+            emit("app", pending)
+        }
+    }
+
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        playerReady = false
         IntentInbox.shared.pageGone() // a new page: hold intents until it says it's ready
     }
 

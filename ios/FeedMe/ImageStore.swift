@@ -99,6 +99,14 @@ final class ImageStore: NSObject, WKURLSchemeHandler, @unchecked Sendable {
         return "\(Self.scheme)://p/\(n)"
     }
 
+    /// The file behind one of this store's `feedme-img://p/<hash>.jpg|png` addresses, nil for any other address.
+    func localFile(_ address: String) -> URL? {
+        guard let u = URL(string: address), u.scheme == Self.scheme, u.host() == "p" else { return nil }
+        let n = u.lastPathComponent, stem = n.dropLast(4)
+        guard n.count == 36, n.hasSuffix(".jpg") || n.hasSuffix(".png"), stem.allSatisfy(\.isHexDigit) else { return nil }
+        return dir.appendingPathComponent(n)
+    }
+
     /// Remove pictures not used for `days` (their articles have aged out), and site icons (.png) not fetched for 90
     /// days: the page fetches the icon of every site it still follows afresh each month, so those are the sites
     /// nobody follows any more (one still followed just gets looked up again if its file is gone).

@@ -20,8 +20,9 @@ struct ListeningProvider: TimelineProvider {
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<ListeningEntry>) -> Void) {
-        // the app reloads this on every play, pause and new episode; the refresh is for a player iOS stopped
-        completion(Timeline(entries: [.current()], policy: .after(.now.addingTimeInterval(30 * 60))))
+        // the app reloads this on every play, pause and new episode; the refresh is for a player iOS stopped. Paused,
+        // a second entry turns the widget to the shows two hours later without the app.
+        completion(Timeline(entries: ListeningEntry.currentTimeline(), policy: .after(.now.addingTimeInterval(30 * 60))))
     }
 }
 
@@ -45,7 +46,7 @@ struct ListeningWidget: Widget {
             ListeningEntryView(entry: entry)
         }
         .configurationDisplayName("Listening")
-        .description("The episode you're listening to, or the newest one, with play and pause.")
+        .description("The episode you're listening to, with play and pause. After a while, your shows and what's new in them.")
         .supportedFamilies([.systemSmall, .systemMedium, .accessoryRectangular, .accessoryCircular, .accessoryInline])
     }
 }
@@ -78,6 +79,7 @@ private struct UnreadEntryView: View {
 } timeline: {
     ListeningEntry.sample
     ListeningEntry(date: .now, episode: ListeningEntry.sample.episode, playing: true)
+    ListeningEntry.sampleShowsEntry
     ListeningEntry(date: .now)
 }
 
@@ -85,6 +87,7 @@ private struct UnreadEntryView: View {
     ListeningWidget()
 } timeline: {
     ListeningEntry.sample
+    ListeningEntry.sampleShowsEntry
 }
 
 #Preview("Unread", as: .systemMedium) {

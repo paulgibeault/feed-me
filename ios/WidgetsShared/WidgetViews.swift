@@ -18,12 +18,19 @@ struct ListeningView: View {
 
     var body: some View {
         content
-            .widgetURL(entry.episode.map { FeedMeLink.article($0.id) } ?? FeedMeLink.list("podcasts"))
+            .widgetURL(showsGrid ? FeedMeLink.list("podcasts") : entry.episode.map { FeedMeLink.article($0.id) } ?? FeedMeLink.list("podcasts"))
             .containerBackground(for: .widget) { Color(uiColor: .systemBackground) }
     }
 
+    /// Two hours since anything played: the Home Screen sizes show the shows. The Lock Screen keeps the episode.
+    private var showsGrid: Bool {
+        entry.showsGrid && [.systemSmall, .systemMedium, .systemLarge, .systemExtraLarge].contains(family)
+    }
+
     @ViewBuilder private var content: some View {
-        if let e = entry.episode {
+        if showsGrid {
+            ShowsGridView(entry: entry, family: family)
+        } else if let e = entry.episode {
             switch family {
             case .accessoryCircular:
                 Gauge(value: entry.progress) { Image(systemName: entry.playing ? "waveform" : "headphones") }
@@ -151,6 +158,170 @@ struct ListeningView: View {
         }
         .frame(width: size, height: size)
         .clipShape(RoundedRectangle(cornerRadius: size * 0.18, style: .continuous))
+        .accessibilityHidden(true)
+    }
+}
+
+// MARK: Listening, after a while: the shows, and the last episode to pick up again
+
+/// The shows as artwork tiles with their unread counts (a tap opens the show in Feed Me), the first tile kept for the
+/// episode you were listening to (a tap resumes it), or the newest one when there's none. Small: 2×2, medium: 2×4.
+struct ShowsGridView: View {
+    var entry: ListeningEntry
+    var family: WidgetFamily
+
+    private var columns: Int { family == .systemSmall ? 2 : 4 }
+    private var rows: Int { family == .systemLarge || family == .systemExtraLarge ? 4 : 2 }
+    private var spacing: CGFloat { family == .systemSmall ? 10 : 8 }
+
+    var body: some View {
+        let resume = entry.episode != nil
+        let shows = Array(entry.shows.prefix(columns * rows - (resume ? 1 : 0)))
+        Grid(horizontalSpacing: spacing, verticalSpacing: spacing) {
+            ForEach(0..<rows, id: \.self) { r in
+                GridRow {
+                    ForEach(0..<columns, id: \.self) { c in
+                        let i = r * columns + c - (resume ? 1 : 0)
+                        Group {
+                            if i < 0, let e = entry.episode { resumeTile(e) }
+                            else if i < shows.count { showTile(shows[i]) }
+                            else { Color.clear }
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                }
+            }
+        }
+    }
+
+    /// A square as large as the cell allows.
+    private func square<V: View>(@ViewBuilder _ content: @escaping (CGFloat) -> V) -> some View {
+        Color.clear.aspectRatio(1, contentMode: .fit).overlay { GeometryReader { g in content(g.size.width) } }
+    }
+
+    private func showTile(_ t: ShowTile) -> some View {
+        let n = t.show.unread
+        return Link(destination: FeedMeLink.feed(t.show.id)) {
+            square { side in
+                TileArt(data: t.artwork, title: t.show.title, symbol: t.show.isVideo ? "play.rectangle.fill" : "headphones", side: side)
+                    .opacity(n == 0 ? 0.45 : 1)
+                    .overlay(alignment: .topTrailing) {
+                        if n > 0 {
+                            Text(verbatim: n > 99 ? "99+" : "\(n)")
+                                .font(.system(size: max(10, side * 0.17), weight: .bold, design: .rounded)).monospacedDigit()
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 5).padding(.vertical, 1)
+                                .background(Capsule().fill(Color.feedMe))
+                                .overlay(Capsule().strokeBorder(Color(uiColor: .systemBackground), lineWidth: 1.5))
+                                .widgetAccentable()
+                                .offset(x: 4, y: -4)
+                        }
+                    }
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: t.show.title))
+        .accessibilityValue(n > 0 ? Text("\(n) unread") : Text("No unread"))
+        .accessibilityAddTraits(.isLink)
+    }
+
+    @ViewBuilder private func resumeTile(_ e: EpisodeInfo) -> some View {
+        let label = square { side in ResumeTile(entry: entry, side: side) }
+        Group {
+            if entry.isLatest {
+                Button(intent: PlayLatestEpisodeIntent()) { label }
+                    .accessibilityLabel(Text("Play the newest episode, \(e.title)"))
+            } else {
+                Button(intent: ResumePodcastIntent()) { label }
+                    .accessibilityLabel(Text("Resume \(e.title)"))
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityValue(entry.isLatest ? Text(verbatim: e.show) : Text(entry.progress, format: .percent.precision(.fractionLength(0))))
+    }
+}
+
+/// A show's picture filling a rounded square, or its initial when the app has none yet.
+private struct TileArt: View {
+    var data: Data?
+    var title: String
+    var symbol: String
+    var side: CGFloat
+
+    var body: some View {
+        Group {
+            if let data, let image = UIImage(data: data) {
+                AccentedImage(image: image)
+            } else {
+                ZStack {
+                    LinearGradient(colors: [Color.feedMe.opacity(0.22), Color.feedMe.opacity(0.12)], startPoint: .topLeading, endPoint: .bottomTrailing)
+                    Text(verbatim: String(title.trimmingCharacters(in: .whitespaces).first ?? "•").uppercased())
+                        .font(.system(size: side * 0.42, weight: .bold, design: .rounded))
+                        .foregroundStyle(Color.feedMe)
+                    Image(systemName: symbol)
+                        .font(.system(size: max(8, side * 0.14), weight: .semibold))
+                        .foregroundStyle(Color.feedMe.opacity(0.8))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                        .padding(side * 0.08)
+                }
+            }
+        }
+        .frame(width: side, height: side)
+        .clipShape(RoundedRectangle(cornerRadius: side * 0.22, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: side * 0.22, style: .continuous).strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5))
+    }
+}
+
+/// Artwork that a tinted Home Screen shows desaturated rather than as a flat tint (iOS 18).
+private struct AccentedImage: View {
+    var image: UIImage
+    var body: some View {
+        if #available(iOS 18.0, *) {
+            Image(uiImage: image).resizable().widgetAccentedRenderingMode(.desaturated).aspectRatio(contentMode: .fill)
+        } else {
+            Image(uiImage: image).resizable().aspectRatio(contentMode: .fill)
+        }
+    }
+}
+
+/// The reserved first tile: the episode's artwork behind a play glyph in a ring of how far you got, and "Resume".
+private struct ResumeTile: View {
+    var entry: ListeningEntry
+    var side: CGFloat
+
+    var body: some View {
+        let ring = side * 0.46, line = max(2.5, side * 0.05)
+        ZStack {
+            if let data = entry.artwork, let image = UIImage(data: data) {
+                AccentedImage(image: image)
+                LinearGradient(colors: [.black.opacity(0.15), .black.opacity(0.55)], startPoint: .top, endPoint: .bottom)
+            } else {
+                LinearGradient(colors: [Color.feedMe, Color.feedMe.opacity(0.75)], startPoint: .topLeading, endPoint: .bottomTrailing)
+            }
+            VStack(spacing: side * 0.05) {
+                ZStack {
+                    Circle().fill(.black.opacity(0.25))
+                    Circle().stroke(.white.opacity(0.35), lineWidth: line)
+                    Circle().trim(from: 0, to: entry.isLatest ? 0 : max(0.02, entry.progress))
+                        .stroke(.white, style: StrokeStyle(lineWidth: line, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                        .widgetAccentable()
+                    Image(systemName: "play.fill")
+                        .font(.system(size: ring * 0.38, weight: .bold))
+                        .foregroundStyle(.white)
+                        .offset(x: ring * 0.03)
+                }
+                .frame(width: ring, height: ring)
+                Text(entry.isLatest ? "New" : "Resume")
+                    .font(.system(size: max(9, side * 0.15), weight: .semibold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1).minimumScaleFactor(0.7)
+            }
+            .padding(.top, side * 0.06)
+        }
+        .frame(width: side, height: side)
+        .clipShape(RoundedRectangle(cornerRadius: side * 0.22, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: side * 0.22, style: .continuous).strokeBorder(Color.feedMe, lineWidth: 2).widgetAccentable())
         .accessibilityHidden(true)
     }
 }

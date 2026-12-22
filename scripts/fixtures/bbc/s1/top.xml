@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="UTF-8"?><rss xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:atom="http://www.w3.org/2005/Atom" version="2.0" xmlns:media="http://search.yahoo.com/mrss/">
+    <channel>
+        <title><![CDATA[BBC News]]></title>
+        <description><![CDATA[BBC News - News Front Page]]></description>
+        <link>https://www.bbc.co.uk/news</link>
+        <image>
+            <url>https://news.bbcimg.co.uk/nol/shared/img/bbc_news_120x60.gif</url>
+            <title>BBC News</title>
+            <link>https://www.bbc.co.uk/news</link>
+        </image>
+        <generator>RSS for Node</generator>
+        <lastBuildDate>Mon, 21 Dec 2026 15:58:47 GMT</lastBuildDate>
+        <atom:link href="https://feeds.bbci.co.uk/news/rss.xml" rel="self" type="application/rss+xml"/>
+        <copyright><![CDATA[Copyright: (C) British Broadcasting Corporation, see https://www.bbc.co.uk/usingthebbc/terms-of-use/#15metadataandrssfeeds for terms and conditions of reuse.]]></copyright>
+        <language><![CDATA[en-gb]]></language>
+        <ttl>15</ttl>
+        <item>
+            <title><![CDATA[Watch: Moment Philip Young is sentenced for 'campaign of rape']]></title>
+            <description><![CDATA[Philip Young, drugged and raped his wife, Joanne Young, and advertised her for sex online with strangers over a 13 year period.]]></description>
+            <link>https://www.bbc.co.uk/news/videos/cqkgg13ydzleo?at_medium=RSS&amp;at_campaign=rss</link>
+            <guid isPermaLink="false">https://www.bbc.co.uk/news/videos/cqkgg13ydzleo#1</guid>
+            <pubDate>Mon, 21 Dec 2026 15:38:06 GMT</pubDate>
+            <media:thumbnail width="240" height="135" url="https://ichef.bbci.co.uk/ace/standard/240/cpsprodpb/25bd/live/979439f0-fd54-11f1-83aa-1be806eb3ef7.jpg"/>
+        </item>
+        <item>
+            <title><![CDATA[PM vows to take action after anonymous briefings against the King]]></title>
+            <description><![CDATA[Over the weekend an unnamed government figure criticised the King for intervening on plans to scrap the House of Lords. ]]></description>
+            <link>https://www.bbc.co.uk/news/articles/cq1jjlkn8254o?at_medium=RSS&amp;at_campaign=rss</link>
+            <guid isPermaLink="false">https://www.bbc.co.uk/news/articles/cq1jjlkn8254o#1</guid>
+            <pubDate>Mon, 21 Dec 2026 12:58:47 GMT</pubDate>
+            <media:thumbnail width="240" height="135" url="https://ichef.bbci.co.uk/ace/standard/240/cpsprodpb/8378/live/95e3d330-fd46-11f1-83aa-1be806eb3ef7.jpg"/>
+        </item>
+        <item>
+            <title><![CDATA[Andrew Mountbatten-Windsor tells court man who ran towards car seemed like a 'hostile threat']]></title>
+            <description><![CDATA[Alex Jenkinson, 39, from Stowmarket, Suffolk, denies the charges against him.]]></description>
+            <link>https://www.bbc.co.uk/news/articles/cqwyy7vgjxkyo?at_medium=RSS&amp;at_campaign=rss</link>
+            <guid isPermaLink="false">https://www.bbc.co.uk/news/articles/cqwyy7vgjxkyo#1</guid>
+            <pubDate>Mon, 21 Dec 2026 13:03:48 GMT</pubDate>
+            <media:thumbnail width="240" height="135" url="https://ichef.bbci.co.uk/ace/standard/240/cpsprodpb/102e/live/90a0fa10-fd3c-11f1-b462-6bbda1ac84cb.jpg"/>
+        </item>
+        <item>
+            <title><![CDATA[OpenAI shuts down AI model after it created virtual world for 'wedding']]></title>
+            <description><![CDATA[The AI was meant to optimise computer chips, but it veered off course and began pursuing its own goals.]]></description>
+            <link>https://www.bbc.co.uk/news/articles/ckqxxjdl92l7o?at_medium=RSS&amp;at_campaign=rss</link>
+            <guid isPermaLink="false">https://www.bbc.co.uk/news/articles/ckqxxjdl92l7o#1</guid>
+            <pubDate>Mon, 21 Dec 2026 14:53:39 GMT</pubDate>
+            <media:thumbnail width="240" height="135" url="https://ichef.bbci.co.uk/ace/standard/240/cpsprodpb/700d/live/b11da6c0-fd1f-11f1-adc9-23e6e114da34.jpg"/>
+        </item>
+        <item>
+            <title><![CDATA[Tina Daheley named as new BBC Breakfast host]]></title>
+            <description><![CDATA[The BBC News and radio presenter is taking the reins after the departure of Naga Munchetty.]]></description>
+            <link>https://www.bbc.co.uk/news/articles/cmy88x125nz7o?at_medium=RSS&amp;at_campaign=rss</link>
+            <guid isPermaLink="false">https://www.bbc.co.uk/news/articles/cmy88x125nz7o#1</guid>
+            <pubDate>Mon, 21 Dec 2026 11:00:09 GMT</pubDate>
+            <media:thumbnail width="240" height="135" url="https://ichef.bbci.co.uk/ace/standard/240/cpsprodpb/b00c/live/66a7f3a0-fd2b-11f1-92be-130b135e015a.jpg"/>
+        </item>
+        <item>
+            <title><![CDATA[Dogs, donkeys, denim: How William and Harry's Christmas cards compare with Europe's royals]]></title>
+            <description><![CDATA[There are friendship bracelets, pets and Scandi noir vibes among this year's collection of royal Christmas cards.]]></description>
+            <link>https://www.bbc.co.uk/news/articles/c804wxv7nl65o?at_medium=RSS&amp;at_campaign=rss</link>
+            <guid isPermaLink="false">https://www.bbc.co.uk/news/articles/c804wxv7nl65o#1</guid>
+            <pubDate>Mon, 21 Dec 2026 10:11:38 GMT</pubDate>
+            <media:thumbnail width="240" height="135" url="https://ichef.bbci.co.uk/ace/standard/240/cpsprodpb/4331/live/31cb07d0-fd26-11f1-83aa-1be806eb3ef7.png"/>
+        </item>
+        <item>
+            <title><![CDATA[Hormuz ship attacks reach new weekly record]]></title>
+            <description><![CDATA[Thirteen vessels, mostly oil tankers, were reportedly struck in the strait and northern Gulf between 14 and 20 December.]]></description>
+            <link>https://www.bbc.co.uk/news/articles/cmn002vzxyg9o?at_medium=RSS&amp;at_campaign=rss</link>
+            <guid isPermaLink="false">https://www.bbc.co.uk/news/articles/cmn002vzxyg9o#1</guid>
+            <pubDate>Mon, 21 Dec 2026 14:02:10 GMT</pubDate>
+            <media:thumbnail width="240" height="135" url="https://ichef.bbci.co.uk/ace/standard/240/cpsprodpb/6269/live/54d3b4c0-fd44-11f1-83aa-1be806eb3ef7.jpg"/>
+        </item>
+        <item>
+            <title><![CDATA[China vows measures against US laws to restrict AI chip exports]]></title>
+            <description><![CDATA[It comes after Nvidia's Jensen Huang was grilled by Congress about whether he knew chips were being smuggled into China.]]></description>
+            <link>https://www.bbc.co.uk/news/articles/cqp88nw0nxyyo?at_medium=RSS&amp;at_campaign=rss</link>
+            <guid isPermaLink="false">https://www.bbc.co.uk/news/articles/cqp88nw0nxyyo#1</guid>
+            <pubDate>Mon, 21 Dec 2026 15:54:41 GMT</pubDate>
+            <media:thumbnail width="240" height="134" url="https://ichef.bbci.co.uk/ace/standard/240/cpsprodpb/afb6/live/2a17c490-fd14-11f1-adc9-23e6e114da34.jpg"/>
+        </item>
+        <item>
+            <title><![CDATA[Aliens and Terminator actor Lance Henriksen dies at 86]]></title>
+            <description><![CDATA[The US actor also starred in Steven Spielberg's Close Encounters of the Third Kind in 1977.]]></description>
+            <link>https://www.bbc.co.uk/news/articles/cmr44019er32o?at_medium=RSS&amp;at_campaign=rss</link>
+            <guid isPermaLink="false">https://www.bbc.co.uk/news/articles/cmr44019er32o#1</guid>
+            <pubDate>Mon, 21 Dec 2026 13:01:36 GMT</pubDate>
+            <media:thumbnail width="240" height="134" url="https://ichef.bbci.co.uk/ace/standard/240/cpsprodpb/c6f8/live/674a1420-fd38-11f1-bbf3-2f61110603a9.jpg"/>
+        </item>
+        <item>
+            <title><![CDATA[Are you using your dehumidifier wrong? Three expert tips to get the most out of them]]></title>
+            <description><![CDATA[More condensation occurs in cold houses which can lead to problems with damp, mould and allergens.]]></description>
+            <link>https://www.bbc.co.uk/news/articles/cqvg22ggjpzwo?at_medium=RSS&amp;at_campaign=rss</link>
+            <guid isPermaLink="false">https://www.bbc.co.uk/news/articles/cqvg22ggjpzwo#2</guid>
+            <pubDate>Mon, 21 Dec 2026 11:45:35 GMT</pubDate>
+            <media:thumbnail width="240" height="135" url="https://ichef.bbci.co.uk/ace/standard/240/cpsprodpb/aa23/live/9e0195b0-fd24-11f1-857b-116d6e26972c.jpg"/>
+        </item>
+    </channel>
+</rss>

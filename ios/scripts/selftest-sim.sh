@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build the app for the simulator, serve this checkout's index.html with serve.py, and run the native-audio
+# Build the app for the simulator, serve this checkout's index.html with range_serve.py, and run the native-audio
 # self-test (FeedMe/SelfTest.swift) on it; then check the bundled page: storage across relaunches and the one-time
 # move of data from the HA origin; then the native features (scripts/nativetest-sim.sh). Prints the SELFTEST lines;
 # exits non-zero if a run doesn't finish or a check fails.
@@ -24,7 +24,7 @@ cp ios/FeedMe/Assets.xcassets/AppIcon.appiconset/icon-1024.png "$WORK/media/pic.
   for i in 1 2 3 4; do echo "<p>Paragraph $i of the self-test article. It has enough words in it for the reader to treat it as the real text of a story rather than a teaser, which is what the offline saving step looks for.</p>"; done
   echo "</article></body></html>"; } > "$WORK/media/article.html"
 
-python3 serve.py $APP_PORT >/dev/null 2>&1 & P1=$!
+python3 ios/scripts/range_serve.py . $APP_PORT & P1=$!
 python3 ios/scripts/range_serve.py "$WORK/media" $MEDIA_PORT & P2=$!
 trap 'kill $P1 $P2 2>/dev/null || true' EXIT
 

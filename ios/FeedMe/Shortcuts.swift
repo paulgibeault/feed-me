@@ -10,13 +10,14 @@ import WidgetKit
 // MARK: intents that open the app
 
 enum FeedList: String, AppEnum {
-    case unread, starred, podcasts, today, all
+    case unread, starred, podcasts, shows, today, all
 
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "List"
     static let caseDisplayRepresentations: [FeedList: DisplayRepresentation] = [
         .unread: DisplayRepresentation(title: "Unread", image: .init(systemName: "tray.full")),
         .starred: DisplayRepresentation(title: "Starred", image: .init(systemName: "star")),
         .podcasts: DisplayRepresentation(title: "Podcasts", image: .init(systemName: "headphones")),
+        .shows: DisplayRepresentation(title: "Shows", image: .init(systemName: "square.grid.2x2")),
         .today: DisplayRepresentation(title: "Last 24 Hours", image: .init(systemName: "sun.max")),
         .all: DisplayRepresentation(title: "All Articles", image: .init(systemName: "tray")),
     ]
@@ -98,7 +99,12 @@ enum Podcasts {
     /// start it over: the intent plays the newest episode instead).
     static func resume() -> Bool {
         let engine = AudioEngine.shared
-        if engine.currentKey != nil { guard !engine.isAtEnd else { return false }; engine.play(); return true }
+        if engine.currentKey != nil {
+            guard !engine.isAtEnd else { return false }
+            engine.play()
+            if engine.isNativeGen, let ep = engine.currentEpisodeInfo() { showInPage(ep) }
+            return true
+        }
         guard let last = SharedStore.read(PlayerSnapshot.self, SharedStore.playerKey), !last.finished else { return false }
         start(last.episode, rate: last.rate)
         return true
@@ -190,7 +196,8 @@ enum Shortcuts {
     static let caps = ["intents"]
 
     /// `feedme://` links and `.opml` files ("Open in Feed Me").
-    ///   feedme://add?url=<address>&folder=<optional>   feedme://open/<unread|starred|podcasts|today|all>   feedme://article/<id>
+    ///   feedme://add?url=<address>&folder=<optional>   feedme://open/<unread|starred|podcasts|shows|today|all>   feedme://article/<id>
+    ///   feedme://feed/<id> (a feed's list, as the drawer opens it: the Listening widget's shows)
     /// feedme://auth-callback belongs to the Home Assistant sign-in sheet, which takes it itself.
     static func open(_ url: URL) {
         if url.isFileURL {
@@ -209,6 +216,8 @@ enum Shortcuts {
             if let list = parts.first.flatMap(FeedList.init(rawValue:)) { IntentInbox.shared.send(["action": "open", "view": list.rawValue]) }
         case "article":
             if let id = parts.first, !id.isEmpty { IntentInbox.shared.send(["action": "article", "id": id]) }
+        case "feed":
+            if let id = parts.first, !id.isEmpty { IntentInbox.shared.send(["action": "feed", "id": id]) }
         default: break
         }
     }
@@ -296,7 +305,13 @@ enum Shortcuts {
         case "widget.snapshot":
             guard let data = try? JSONSerialization.data(withJSONObject: args),
                   let snap = try? SharedStore.decoder.decode(PageSnapshot.self, from: data) else { reply(nil, "Bad snapshot"); return true }
-            if SharedStore.write(snap, SharedStore.pageKey) { reloadWidgets(WidgetKind.unread, WidgetKind.listening) }
+            // each widget only when what it shows changed (WidgetKit's reload budget)
+            let old = SharedStore.read(PageSnapshot.self, SharedStore.pageKey)
+            if SharedStore.write(snap, SharedStore.pageKey) {
+                if snap.unreadDiffers(old) { reloadWidgets(WidgetKind.unread) }
+                if snap.listeningDiffers(old) { reloadWidgets(WidgetKind.listening) }
+            }
+            ShowArt.sync(snap.shows) // their pictures, for the Listening widget (it reloads if one is added or removed)
             if let folders = args["folders"] as? [String], let feedUrls = args["feedUrls"] as? [String] {
                 SharedStore.write(ShareMeta(folders: folders, feedUrls: feedUrls), SharedStore.shareMetaKey)
             }

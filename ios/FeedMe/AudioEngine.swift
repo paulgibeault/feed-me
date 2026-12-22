@@ -119,9 +119,9 @@ final class AudioEngine: NSObject {
             Podcasts.showInPage(pinned) // again: the first word may have gone to a page that's gone
             return ["kept": true, "pinned": pinned.id]
         }
-        // Protect an actively playing Pocket Handoff podcast from being clobbered by playerInit()'s restore load
-        // after a background WebContent process termination (pendingForegroundPayload will align the page next).
-        if restore, handoffOwned, key != currentKey, player.currentItem != nil, !isPaused {
+        // Protect a Pocket Handoff podcast from being clobbered by playerInit()'s restore load
+        // after a background WebContent process termination (reconcileNativeAudio / pendingForegroundPayload aligns the page next).
+        if restore, handoffOwned, key != currentKey, player.currentItem != nil {
             return ["kept": true, "handoffKey": currentKey ?? ""]
         }
         pinned = nil
@@ -526,6 +526,7 @@ final class AudioEngine: NSObject {
         save(force: true)
         StreamDoctor.shared.nativePaused(userInitiated: userInitiated, key: currentKey)
         updateNowPlaying()
+        if lastPaused { emit("pause") }
     }
 
     /// What an AirPods stem click does.
@@ -663,9 +664,21 @@ final class AudioEngine: NSObject {
         }
     }
 
+    var isNativeGen: Bool { gen == Self.nativeGen }
+
+    func currentEpisodeInfo() -> EpisodeInfo? {
+        guard let key = currentKey, let url else { return nil }
+        let d = player.currentItem?.duration.seconds ?? 0
+        return EpisodeInfo(id: key, title: title, show: artist, url: url.absoluteString,
+                           art: artURL, position: position, duration: d.isFinite && d > 0 ? d : 0)
+    }
+
     func state() -> [String: Any] {
         var s: [String: Any] = ["url": url?.absoluteString ?? "", "gen": gen, "own": own,
-                                "paused": isPaused, "rate": rate, "video": isVideo]
+                                "paused": isPaused, "rate": rate, "video": isVideo,
+                                "key": currentKey ?? "", "title": title, "artist": artist,
+                                "art": artURL ?? "", "handoffOwned": handoffOwned,
+                                "pinned": pinned?.id ?? ""]
         s["t"] = position
         s["local"] = (player.currentItem?.asset as? AVURLAsset)?.url.isFileURL ?? false // playing a download
         if let d = player.currentItem?.duration.seconds, d.isFinite, d > 0 { s["d"] = d }
@@ -735,6 +748,9 @@ final class AudioEngine: NSObject {
         updateNowPlaying()
         publish()
         emit(paused ? "pause" : "play")
+        if !paused, gen == Self.nativeGen, let ep = currentEpisodeInfo() {
+            Podcasts.showInPage(ep)
+        }
     }
 
     private func tick() {
@@ -918,6 +934,15 @@ final class AudioEngine: NSObject {
                                                        position: position, duration: d.isFinite ? d : 0),
                                   playing: !isPaused, finished: atEnd, rate: Double(rate))
         }
-        if SharedStore.write(snap, SharedStore.playerKey), reload { Shortcuts.reloadWidgets(WidgetKind.listening) }
+        // when it last played (the Listening widget turns to the shows two hours later): now while it plays or as it
+        // stops; once paused, the moment it paused
+        let old = SharedStore.read(PlayerSnapshot.self, SharedStore.playerKey)
+        if var s = snap {
+            let kept = !s.playing && old?.playing == false && old?.episode.id == s.episode.id ? old?.updated : nil
+            s.updated = kept ?? Date()
+            snap = s
+        }
+        let shown = snap?.sameShown(old) ?? (old == nil)
+        if SharedStore.write(snap, SharedStore.playerKey), reload, !shown { Shortcuts.reloadWidgets(WidgetKind.listening) }
     }
 }

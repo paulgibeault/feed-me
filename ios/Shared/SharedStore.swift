@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// What the app shares with its widgets and its share extension (this folder is compiled into all three).
@@ -20,6 +21,15 @@ enum SharedStore {
     }
     /// The episode artwork the Listening widget shows, written by the app (AudioEngine) as a small JPEG.
     static var artworkFile: URL? { container?.appendingPathComponent("Library/Caches/episode-art.jpg") }
+    /// The shows' artwork (the Listening widget's grid), written by the app (ShowArt) as small square JPEGs.
+    static var showArtDir: URL? { container?.appendingPathComponent("Library/Caches/show-art", isDirectory: true) }
+    /// One show's artwork. Named by the feed and its picture's address, so a new picture is a new file and the widget
+    /// never shows the old one under a new address.
+    static func showArtFile(_ show: ShowInfo) -> URL? {
+        guard let art = show.art, !art.isEmpty, let dir = showArtDir else { return nil }
+        let h = SHA256.hash(data: Data((show.id + "\n" + art).utf8)).prefix(12).map { String(format: "%02x", $0) }.joined()
+        return dir.appendingPathComponent(h + ".jpg")
+    }
 
     static let pageKey = "feedme.shared.page"       // PageSnapshot: what the page knows (counts, headlines, newest episode)
     static let playerKey = "feedme.shared.player"   // PlayerSnapshot: the episode in the player
@@ -168,6 +178,56 @@ struct PageSnapshot: Codable, Equatable, Sendable {
     var next: EpisodeInfo?
     /// The page's playback speed.
     var rate: Double = 1
+    /// Podcasts and video channels (a few), for the Listening widget's grid when nothing has played for a while:
+    /// priority first, then most unread, then most recent.
+    var shows: [ShowInfo] = []
+}
+
+extension PageSnapshot {
+    /// Every key may be missing (a snapshot stored by an older version has no `shows`).
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        unread = try c.decodeIfPresent(Int.self, forKey: .unread) ?? 0
+        starred = try c.decodeIfPresent(Int.self, forKey: .starred) ?? 0
+        headlines = try c.decodeIfPresent([Headline].self, forKey: .headlines) ?? []
+        latest = try c.decodeIfPresent(EpisodeInfo.self, forKey: .latest)
+        next = try c.decodeIfPresent(EpisodeInfo.self, forKey: .next)
+        rate = try c.decodeIfPresent(Double.self, forKey: .rate) ?? 1
+        shows = try c.decodeIfPresent([ShowInfo].self, forKey: .shows) ?? []
+    }
+
+    /// What the Unread widget shows changed.
+    func unreadDiffers(_ o: PageSnapshot?) -> Bool { o == nil || unread != o!.unread || starred != o!.starred || headlines != o!.headlines }
+    /// What the Listening widget shows changed.
+    func listeningDiffers(_ o: PageSnapshot?) -> Bool { o == nil || latest != o!.latest || next != o!.next || rate != o!.rate || shows != o!.shows }
+}
+
+/// A podcast or video channel the person follows (`id` is the page's feed id; `feedme://feed/<id>` opens it).
+struct ShowInfo: Codable, Hashable, Sendable, Identifiable {
+    var id: String
+    var title: String
+    /// "podcast" or "video"
+    var kind: String = "podcast"
+    var unread = 0
+    /// Its picture: a web address, or the app's own `feedme-img://` copy of the site's icon.
+    var art: String?
+    var priority = false
+
+    var isVideo: Bool { kind == "video" }
+
+    init(id: String, title: String, kind: String = "podcast", unread: Int = 0, art: String? = nil, priority: Bool = false) {
+        self.id = id; self.title = title; self.kind = kind; self.unread = unread; self.art = art; self.priority = priority
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        title = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
+        kind = try c.decodeIfPresent(String.self, forKey: .kind) ?? "podcast"
+        unread = try c.decodeIfPresent(Int.self, forKey: .unread) ?? 0
+        art = try c.decodeIfPresent(String.self, forKey: .art).flatMap { $0.isEmpty ? nil : $0 }
+        priority = try c.decodeIfPresent(Bool.self, forKey: .priority) ?? false
+    }
 }
 
 /// Stored separately from `PageSnapshot` so folder/subscription updates never burn WidgetKit reload budget or bloat
@@ -186,4 +246,14 @@ struct PlayerSnapshot: Codable, Equatable, Sendable {
     var playing = false
     var finished = false
     var rate: Double = 1
+    /// When it last played: now while it plays, the moment it paused once paused. After two hours the Listening
+    /// widget shows the grid of shows instead (nil in a snapshot stored by an older version).
+    var updated: Date?
+
+    /// Equal apart from `updated`: whether anything the widgets show changed.
+    func sameShown(_ o: PlayerSnapshot?) -> Bool {
+        guard var o else { return false }
+        o.updated = updated
+        return o == self
+    }
 }

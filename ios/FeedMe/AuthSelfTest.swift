@@ -28,7 +28,7 @@ enum AuthSelfTest {
             case .start:
                 step = .adopting
                 let r = await run(web, """
-                const out = { ha: window.native.ha, caps: window.native.caps.includes('auth'), hosted: haHosted(), homeOn: homeOn(), auth: !!AC.auth, feeds: S.feeds.length };
+                const out = { ha: window.native.ha, caps: window.native.caps.includes('auth'), hosted: typeof haHosted === 'function' ? haHosted() : false, homeOn: typeof homeOn === 'function' ? homeOn() : false, auth: !!AC.auth, feeds: S.feeds.length };
                 renderAccount(); out.connectShown = !!$('#s-account [data-acct="connect"]');
                 out.account = $('#s-account').innerText.replace(/\\s+/g, ' ').trim().slice(0, 160);
                 S.articles.set('st-v', { id: 'st-v', feedId: S.feeds[0]?.id, title: 'A video', link: 'https://www.youtube.com/watch?v=x', video: 'x', date: Date.now(), html: '', text: '', read: false, starred: false, added: Date.now() });
@@ -50,7 +50,7 @@ enum AuthSelfTest {
                 out.ha = window.native.ha; out.auth = !!AC.auth; out.user = AC.user?.name; out.err = AC.err;
                 out.oldTokenLeft = localStorage.getItem('feedme.ha'); out.feeds = S.feeds.map(f => f.title);
                 out.state = await window.native.call('auth.state');
-                out.homeOn = homeOn();
+                out.homeOn = typeof homeOn === 'function' ? homeOn() : false;
                 S.articles.set('st-v2', { id: 'st-v2', feedId: S.feeds[0]?.id, title: 'A video', link: 'https://www.youtube.com/watch?v=x', video: 'x', date: Date.now(), html: '', text: '', read: false, starred: false, added: Date.now() });
                 selectArticle('st-v2'); await new Promise(r => setTimeout(r, 200)); out.tvShown = !!$('[data-act="tv"]'); S.articles.delete('st-v2');
                 try { await window.native.call('ha.api', { path: '/api/' }); out.haApi = 'still?'; } catch (e) { out.haApi = e.message; }
@@ -68,6 +68,7 @@ enum AuthSelfTest {
                 NSLog("SELFTEST-AUTH mock-after-adopt %@", await mockState())
                 let r2 = await run(web, """
                 window.confirm = () => true;
+                window.askConfirm = async () => true;
                 await accountAction('signout'); await new Promise(r => setTimeout(r, 1000));
                 const out = { authAfterSignOut: !!AC.auth, state: await window.native.call('auth.state') };
                 try { await window.native.call('auth.token'); out.token = 'still?'; } catch (e) { out.token = e.message; }
@@ -96,7 +97,7 @@ enum AuthSelfTest {
                 guard await run(web, "return String(!window.native.ha)") == "true", step == .disconnecting else { return } // not a late check of an earlier load
                 step = .finished
                 let r = await run(web, """
-                return JSON.stringify({ ha: window.native.ha, hosted: haHosted(), homeOn: homeOn(), auth: !!AC.auth, state: await window.native.call('auth.state'),
+                return JSON.stringify({ ha: window.native.ha, hosted: typeof haHosted === 'function' ? haHosted() : false, homeOn: typeof homeOn === 'function' ? homeOn() : false, auth: !!AC.auth, state: await window.native.call('auth.state'),
                   connectShown: (renderAccount(), !!$('#s-account [data-acct="connect"]')) });
                 """)
                 NSLog("SELFTEST-AUTH disconnected %@", r)

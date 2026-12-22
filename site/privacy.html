@@ -30,7 +30,7 @@ footer{margin-top:3rem;padding-top:1rem;border-top:1px solid var(--border);color
 </head>
 <body>
 <main>
-<header><svg aria-hidden="true" viewBox="0 0 512 512"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e2672f"/><stop offset="1" stop-color="#b23a14"/></linearGradient></defs><rect width="512" height="512" rx="112" fill="url(#g)"/><g fill="none" stroke="#fff6ea" stroke-width="44" stroke-linecap="round"><path d="M150 250a112 112 0 0 1 112 112"/><path d="M150 150a212 212 0 0 1 212 212"/></g><circle cx="166" cy="346" r="32" fill="#fff6ea"/></svg><div><h1>Privacy policy</h1><p class="lede">Feed Me for iPhone and the web</p></div></header>
+<header><svg aria-hidden="true" viewBox="0 0 512 512"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e2672f"/><stop offset="1" stop-color="#b23a14"/></linearGradient></defs><rect width="512" height="512" rx="112" fill="url(#g)"/><g fill="none" stroke="#fff6ea" stroke-width="44" stroke-linecap="round"><path d="M150 250a112 112 0 0 1 112 112"/><path d="M150 150a212 212 0 0 1 212 212"/></g><circle cx="166" cy="346" r="32" fill="#fff6ea"/></svg><div><h1>Privacy policy</h1><p class="lede">Feed Me for iPhone</p></div></header>
 <nav aria-label="Site"><a href="./">Support</a><a href="privacy.html">Privacy</a></nav>
 <p><strong>In short: Feed Me collects nothing about you.</strong> There are no accounts with us, no analytics,
 no advertising and no tracking. The developer has no server that receives anything from the app, and never
@@ -102,20 +102,6 @@ sign-in.</li>
 </ul>
 <p>Nothing is sent to the developer. The app contains no advertising, analytics or crash-reporting code
 of its own.</p>
-
-<h2 id="web">In the web version</h2>
-<p>The web version of Feed Me (in a browser, or added to the Home Screen) works the same way, with these
-differences, because a web page can't read most other sites directly:</p>
-<ul>
-<li><strong>Site icons</strong> are loaded from Google's favicon service, which receives each site's domain name
-(for example, npr.org).</li>
-<li><strong>Feed fallback.</strong> A feed that can't be read directly goes through the proxy of the server
-hosting Feed Me (for example your own Home Assistant) and, as a last resort, through the public rss2json.com
-service, which receives the feed's address. You can change or remove these in Settings → CORS proxies.</li>
-<li><strong>YouTube and Substack.</strong> Finding YouTube channels by name, channel suggestions, and reading a
-Substack profile's list of publications read those sites' pages (through the same route as feeds). They only
-happen when you use those features.</li>
-</ul>
 
 <h2 id="children">Children</h2>
 <p>Feed Me does not collect personal information from anyone, including children.</p>
