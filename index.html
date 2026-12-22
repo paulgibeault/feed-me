@@ -8434,6 +8434,16 @@ function customized() {
   const topics = new Set(TOPICS().map(f => f.url));
   return !S.feeds.every(f => topics.has(f.url));
 }
+// Before another person's sign-in wipes this phone: asked, saying what goes, if there's anything to lose. Feeds and
+// stars that reached Home Assistant are safe there; what's in the outbox (sign-out tried to send it) and what never
+// syncs (read state, listening positions, downloaded articles) isn't.
+function switchOk(was, me) {
+  const n = syncPending(), who = was.name || 'The previous person';
+  if (!n && !S.feeds.length && !S.articles.size) return true;
+  return askConfirm({ title: `Switch to ${me.name}?`, danger: true, confirmLabel: `Switch to ${me.name}`, cancelLabel: 'Sign out',
+    body: (n ? `${n.toLocaleString()} change${n === 1 ? ` by ${who} hasn't` : `s by ${who} haven't`} reached Home Assistant and will be lost. ` : `${who}'s feeds and stars are safe in Home Assistant. `)
+      + `What's read, listening positions and downloaded articles on this phone will be removed.` });
+}
 function forgetLocal() {
   AC.applying = true; S.feeds = []; saveFeeds(); AC.applying = false;
   PAIR.cache.clear(); PAIR.cands.clear(); PAIR.run++;
@@ -8627,8 +8637,13 @@ async function sync() {
     try {
       if (!AC.user) { AC.user = await haCall({ type: 'auth/current_user' }); if (AC.user.is_admin) await loadStarter(); }
       const me = { userId: AC.user.id, name: AC.user.name }, acct = lsGet('feedme.acct', {});
-      if (acct.userId && acct.userId !== me.userId) { forgetLocal(); localStorage.removeItem('feedme.acct'); syncLogSet({ since: t0 }); render(); toast(`Showing ${me.name}'s feeds`); }
       const { value } = await haCall({ type: 'frontend/get_user_data', key: SYNC_KEY });
+      // Someone else signed in on this phone (G2, #60): the previous person's things are wiped only now that the new
+      // profile has loaded (a failed load leaves them be), and only if they say so; no, and the new person is signed out.
+      if (acct.userId && acct.userId !== me.userId) {
+        if (!await switchOk(acct, me)) { haSignOut(); toast(`Signed out; ${acct.name || 'the previous person'}'s feeds stay on this phone`); return; }
+        forgetLocal(); localStorage.removeItem('feedme.acct'); syncLogSet({ since: t0 }); render(); toast(`Showing ${me.name}'s feeds`);
+      }
       // The app started without Home Assistant, on the built-in list: an account that already has feeds replaces it.
       if (NAUTH && value?.v && acct.userId !== me.userId && !customized()) {
         const keep = new Set((Array.isArray(value.feeds) ? value.feeds : []).map(f => f?.id));
@@ -8789,6 +8804,11 @@ function haAddressOk(raw) {
   if (m[1].toLowerCase() !== 'http' || !window.native?.debug) return false;
   try { return /^(127(\.\d{1,3}){3}|localhost|\[::1\])$/.test(new URL(raw).hostname); } catch { return false; }
 }
+function haSignOut() {
+  haSave(null); wsReset(); AC.user = null; AC.last = 0; AC.newer = 0; AC.stored = 0; lsPut('feedme.signedout', '1');
+  clearTimeout(syncTimer); syncTimer = null; syncRetry.ok();
+  if (NAUTH) nCall('auth.signOut').catch(() => {});
+}
 async function accountAction(act) {
   if (act === 'signin') return haLogin();
   if (act === 'syncnow') {
@@ -8817,8 +8837,17 @@ async function accountAction(act) {
   }
   if (act === 'signout') {
     if (!await askConfirm({ title: 'Sign out of Feed Me?', body: 'Your feeds stay on this device, and stay in your Home Assistant profile.', confirmLabel: 'Sign out', danger: true })) return;
-    haSave(null); wsReset(); AC.user = null; AC.last = 0; AC.newer = 0; AC.stored = 0; lsPut('feedme.signedout', '1');
-    if (NAUTH) nCall('auth.signOut').catch(() => {});
+    // What waits goes to this person's profile first (G2, #60): signed out, it can't, and if someone else signs in next
+    // it would be lost. Not sent (away from home), it stays in the outbox for their next sign-in here.
+    if (syncPending() && !noSync()) {
+      const b = $('#s-account [data-acct="signout"]'); if (b) { b.disabled = true; b.textContent = 'Syncing…'; }
+      clearTimeout(syncTimer); syncTimer = null;
+      while (AC.busy) await AC.busy;
+      await sync();
+    }
+    haSignOut();
+    const n = !noSync() && syncPending();
+    if (n) toast(`${n.toLocaleString()} change${n === 1 ? '' : 's'} couldn't reach Home Assistant; ${n === 1 ? 'it syncs' : 'they sync'} when you sign in again`);
     return renderAccount();
   }
   if (act === 'starter') {

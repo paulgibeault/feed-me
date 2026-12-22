@@ -287,21 +287,39 @@ try {
     check('Ben\'s device and profile don\'t get the owner\'s feeds', ids(await Bn.feeds()) === 'b1' && ids((await mock.doc('u2')).feeds) === 'b1');
     // Settings → Sign out (confirmed), then Ben signs in with the sign-in sheet. closeWs: the sheet took longer than
     // the socket's 20 s idle, so the next sync opens a new one.
-    const switchTo = (d, user, closeWs) => d.ev(async () => { window.askConfirm = async () => true; await accountAction('signout'); }).then(() => d.stub({ user }))
-      .then(() => d.ev(async closeWs => {
-        window.__asked = 0; window.askConfirm = async () => { window.__asked++; return true; };
+    // agree: the answer to "Switch to Ben?" (#60)
+    const switchTo = (d, user, closeWs, agree = true) => d.ev(async () => { window.askConfirm = async () => true; await accountAction('signout'); }).then(() => d.stub({ user }))
+      .then(() => d.ev(async ([closeWs, agree]) => {
+        window.__asked = 0; window.__askedWhat = ''; window.askConfirm = async o => { window.__asked++; window.__askedWhat = o.body; return agree; };
         if (closeWs) { try { (await wsP)?.close(); } catch {} for (let i = 0; wsP && i < 100; i++) await new Promise(r => setTimeout(r, 20)); }
         await haNativeSignIn(); await T.sync();
-        return { user: AC.user?.name, err: AC.err };
-      }, closeWs));
+        return { user: AC.user?.name, err: AC.err, auth: !!AC.auth };
+      }, [closeWs, agree]));
     // the owner's phone: something read, and a change still waiting for its 2 s sync, then Ben signs in on it
     await A.ev(() => { T.art('r1', 'f1', { read: true }); T.add('https://example.com/pending.xml', 'Pending'); clearTimeout(syncTimer); syncTimer = null; });
     const sw = await switchTo(A, 'u2', true);
     const fa = await A.feeds();
     check('after the switch the device shows Ben\'s feeds only', sw.user === 'Ben' && ids(fa) === 'b1', `${sw.user}: ${ids(fa)} ${sw.err}`);
     const owner = (await mock.doc('u1')).feeds.map(f => f.title);
-    expectFail('G2', 'the owner\'s pending change is pushed before the device switches', owner.includes('Pending'), `owner's HA: ${owner.join(', ')}`);
-    expectFail('G2', 'the person is asked before local state is discarded', (await A.ev(() => window.__asked)) > 0);
+    check('G2: the owner\'s pending change is pushed before the device switches', owner.includes('Pending'), `owner's HA: ${owner.join(', ')}`);
+    check('G2: the person is asked before local state is discarded', (await A.ev(() => window.__asked)) > 0);
+    check('G2: Ben\'s profile didn\'t get the owner\'s feeds', ids((await mock.doc('u2')).feeds) === 'b1', ids((await mock.doc('u2')).feeds));
+    // and back to the owner: everything of theirs comes back from HA, nothing lost (#60's done-when)
+    const back = await switchTo(A, 'u1', true), fb = (await A.feeds()).map(f => f.title).sort().join(', ');
+    check('G2: owner → Ben → owner on one device loses nothing', back.user === 'Test Person' && fb === 'Owner feed, Owner second, Pending'
+      && ids((await mock.doc('u2')).feeds) === 'b1', `${back.user}: ${fb} ${back.err}`);
+    // a change that couldn't be sent at sign-out (HA unreachable) is named in the question, and saying no keeps it
+    const E = await device('E', {});
+    await E.ev(() => T.add('https://example.com/e1.xml', 'Owner E')); await E.sync();
+    await mock.config({ drop_on: 'frontend/get_user_data' });
+    await E.ev(() => { T.add('https://example.com/e2.xml', 'Unsent'); clearTimeout(syncTimer); syncTimer = null; });
+    await E.ev(async () => { window.askConfirm = async () => true; await accountAction('signout'); });
+    await mock.config({ drop_on: '' });
+    const no = await switchTo(E, 'u2', true, false), fe = (await E.feeds()).map(f => f.title).sort().join(', ');
+    const what = await E.ev(() => window.__askedWhat);
+    check('G2: the question names the change that never reached HA', /1 change by Test Person/.test(what), `"${what}"`);
+    check('G2: saying no keeps the owner\'s feeds and its outbox, and signs Ben out', !no.auth && /Owner E.*Unsent/.test(fe) && !/Ben/.test(fe)
+      && (await E.ev(() => syncPending())) === 1 && ids((await mock.doc('u2')).feeds) === 'b1', `auth=${no.auth}: ${fe}`);
     // the same, but Ben signs in within 20 s of the sign-out, while the owner's socket is still open
     const C = await device('C', {});
     const sc = await switchTo(C, 'u2', false);
@@ -313,7 +331,7 @@ try {
     await switchTo(D, 'u2', true);
     await mock.config({ fail: '' });
     const fd = await D.feeds();
-    expectFail('G2', 'a failed fetch of the new profile leaves the device\'s data alone', fd.length > 0, `${fd.length} feeds left`);
+    check('G2: a failed fetch of the new profile leaves the device\'s data alone', fd.length > 0, `${fd.length} feeds left`);
   });
 
   await scenario('a feed starred while no Home Assistant is connected', async () => {
