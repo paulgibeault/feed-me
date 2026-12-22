@@ -61,7 +61,8 @@ enum OfflineGuard {
     @MainActor static func block(_ web: WKWebView, then ready: @escaping () -> Void) {
         guard on else { return ready() }
         // content blockers' url-filter has no alternation: one rule per thing let through
-        let allow = ["^https?://127\\.", "^https?://localhost[:/]", "^https?://[a-z0-9.-]*\\.localhost[:/]", "^https?://\\[::1\\]",
+        // (any scheme to loopback: Home Assistant's mock is reached over ws:// as well as http://)
+        let allow = ["^[a-z]+://127\\.", "^[a-z]+://localhost[:/]", "^[a-z]+://[a-z0-9.-]*\\.localhost[:/]", "^[a-z]+://\\[::1\\]",
                      "^feedme-app:", "^feedme-img:", "^about:", "^data:", "^blob:"]
         let rules = [["trigger": ["url-filter": ".*"], "action": ["type": "block"]]]
             + allow.map { ["trigger": ["url-filter": $0], "action": ["type": "ignore-previous-rules"]] }
