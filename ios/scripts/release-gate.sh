@@ -5,7 +5,8 @@
 #   - scripts/check-site.py and scripts/check-listing.py
 #   - the web checks in WebKit: npm run check:dedup, check:extract, check:sanitize, check:parse, check:storage,
 #     check:sync, check:home
-#   - ios/scripts/check-release.sh, selftest-sim.sh (with nativetest-sim.sh), uitest-sim.sh, authtest-sim.sh
+#   - ios/scripts/check-release.sh, selftest-sim.sh (with nativetest-sim.sh), sharetest-sim.sh, uitest-sim.sh,
+#     authtest-sim.sh
 # Prints a summary at the end (each step, pass/FAIL/skipped, and how long it took) and exits non-zero if a step failed.
 # Each step's output is shown and also kept in $WORK/logs/<step>.log.
 # No internet needed (#46): the simulator steps run the app in its no-internet mode (FeedMe/OfflineGuard.swift: only
@@ -18,7 +19,7 @@
 #   SIM                 simulator name or id (default iPhone 16 Pro Max; the argument wins)
 #   WORK                work folder; each script gets a subfolder (default $TMPDIR/feedme-gate)
 #   APP_PORT            serves index.html, for selftest-sim.sh and authtest-sim.sh (default 8093)
-#   MEDIA_PORT          the self-test's media server (default 8094)
+#   MEDIA_PORT          the self-test's media server, and sharetest-sim.sh's pages (default 8094)
 #   UITEST_MEDIA_PORT   uitest-sim.sh's fixture server (default 8099)
 #   HA_PORT             authtest-sim.sh's mock Home Assistant (default 8096)
 set -uo pipefail
@@ -82,6 +83,7 @@ if [ $QUICK = 0 ]; then
   step check-release env WORK="$WORK/release" ios/scripts/check-release.sh "$SIM"
   step selftest-sim env WORK="$WORK/selftest" APP_PORT="$APP_PORT" MEDIA_PORT="$MEDIA_PORT" \
     ios/scripts/selftest-sim.sh "$SIM"
+  step sharetest-sim env WORK="$WORK/sharetest" MEDIA_PORT="$MEDIA_PORT" ios/scripts/sharetest-sim.sh "$SIM"
   step uitest-sim env WORK="$WORK/uitest" MEDIA_PORT="$UITEST_MEDIA_PORT" ios/scripts/uitest-sim.sh "$SIM"
   step authtest-sim env WORK="$WORK/authtest" APP_PORT="$APP_PORT" HA_PORT="$HA_PORT" \
     ios/scripts/authtest-sim.sh "$SIM"

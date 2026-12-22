@@ -3,9 +3,10 @@ import UIKit
 import UniformTypeIdentifiers
 
 /// "Add to Feed Me" in the iOS share sheet, for web pages, links, YouTube videos/channels, Apple Podcasts,
-/// newsletters, or selected show/site names. Resolves & previews the feed right in the share sheet (with
-/// folder picker and already-subscribed check) and hands it off through the App Group (SharedStore) so Feed Me
-/// subscribes immediately (or next time it opens). Falls back gracefully when offline or without an App Group.
+/// newsletters, or selected show/site names. Previews what was shared right in the share sheet (FeedDiscovery: one
+/// fetch, with folder picker and already-subscribed check) and hands it off through the App Group (SharedStore);
+/// Feed Me finds the feed and subscribes immediately (or next time it opens). Falls back gracefully when offline or
+/// without an App Group.
 final class ShareViewController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -432,7 +433,7 @@ struct ShareView: View {
                 if model.discovering {
                     HStack(spacing: 6) {
                         ProgressView().controlSize(.mini)
-                        Text("Finding feed…").font(.caption).foregroundStyle(.secondary)
+                        Text("Loading preview…").font(.caption).foregroundStyle(.secondary)
                     }
                 }
             }
@@ -495,11 +496,12 @@ struct ShareView: View {
         if model.isAlreadySubscribed {
             Text("You’re already following this feed in Feed Me.")
                 .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
-        } else if model.selectedCandidate != nil {
-            Text("Tap Add to subscribe the next time you open Feed Me.")
+        } else if let c = model.selectedCandidate {
+            Text(c.resolved ? "Tap Add to subscribe the next time you open Feed Me."
+                            : "Tap Add and Feed Me finds the feed for this when you open it.")
                 .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
         } else if model.discoveryFailed {
-            Text("Couldn’t preview a feed right now — tap Add and Feed Me will try again when you open it.")
+            Text("Couldn’t load a preview right now — tap Add and Feed Me finds the feed when you open it.")
                 .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
         } else {
             Text("You can tap Add now or wait a moment for the feed preview.")

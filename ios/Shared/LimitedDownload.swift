@@ -12,14 +12,16 @@ extension URLSession {
     /// The body and the response, refusing (`ResponseTooLarge`) an answer that says it's larger than `max` bytes before
     /// reading any of it, and stopping one that turns out larger as it arrives. `check` sees the response before the
     /// body is read and throws to refuse it (an error status, not a picture, …). A refused answer's task is cancelled.
-    func limitedData(for request: URLRequest, max: Int, delegate: (any URLSessionTaskDelegate)? = nil,
+    /// `truncate`: instead of refusing a larger answer, keep its first `max` bytes (the start of a big web page, whose
+    /// `<head>` is all the share extension reads) and cancel the rest.
+    func limitedData(for request: URLRequest, max: Int, truncate: Bool = false, delegate: (any URLSessionTaskDelegate)? = nil,
                      check: (URLResponse) throws -> Void = { _ in }) async throws -> (Data, URLResponse) {
         let (bytes, response) = try await self.bytes(for: request, delegate: delegate)
         do {
-            if response.expectedContentLength > Int64(max) { throw ResponseTooLarge() }
+            if !truncate && response.expectedContentLength > Int64(max) { throw ResponseTooLarge() }
             try check(response)
             var data = Data()
-            if response.expectedContentLength > 0 { data.reserveCapacity(Int(response.expectedContentLength)) }
+            if response.expectedContentLength > 0 { data.reserveCapacity(Int(min(response.expectedContentLength, Int64(max)))) }
             // bytes arrive one at a time from a buffer: gather them, so appending to `data` isn't per byte
             let step = 64 * 1024
             var chunk = [UInt8]()
@@ -27,12 +29,21 @@ extension URLSession {
             for try await b in bytes {
                 chunk.append(b)
                 if chunk.count == step {
-                    guard data.count + chunk.count <= max else { throw ResponseTooLarge() }
+                    guard data.count + chunk.count <= max else {
+                        guard truncate else { throw ResponseTooLarge() }
+                        data.append(contentsOf: chunk.prefix(max - data.count))
+                        bytes.task.cancel()
+                        return (data, response)
+                    }
                     data.append(contentsOf: chunk)
                     chunk.removeAll(keepingCapacity: true)
                 }
             }
-            guard data.count + chunk.count <= max else { throw ResponseTooLarge() }
+            guard data.count + chunk.count <= max else {
+                guard truncate else { throw ResponseTooLarge() }
+                data.append(contentsOf: chunk.prefix(max - data.count))
+                return (data, response)
+            }
             data.append(contentsOf: chunk)
             return (data, response)
         } catch {
