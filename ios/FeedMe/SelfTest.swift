@@ -426,7 +426,7 @@ enum SelfTest {
           t: P.el && Math.round(P.el.currentTime * 10) / 10, d: P.el && Math.round(P.el.duration), paused: P.el && P.el.paused,
           mini: document.body.classList.contains('has-mini'), miniTitle: document.querySelector('#mini-title')?.textContent,
           miniSub: document.querySelector('#mini-sub')?.textContent, btn: document.querySelector('#mini-play')?.getAttribute('aria-label'),
-          dl: (DL.get('selftest') || {}).state || null, done: !!S.articles.get('selftest')?.done, pos: S.articles.get('selftest')?.pos, ms: MS })
+          dl: (DL.get('selftest') || {}).state || null, done: !!S.articles.get('selftest')?.done, pos: S.articles.get('selftest')?.pos })
         """
         let page = (try? await web.evaluateJavaScript(js, contentWorld: .page)) as? String ?? "null"
         let native = AudioEngine.shared.state()

@@ -3063,7 +3063,7 @@ async function subscribeAndPair(sourceFeedId, cand, expectedRun = null) {
   mergeItems(feed, parsed.items || []);
   flush();
   pairFeeds(src.id, feed.id);
-  if (parsed.trimmed && typeof refreshAll === 'function') {
+  if (parsed.trimmed) {
     refreshAll([feed], { quiet: true }).then(() => { updateVideoUI(); doctorSync(true); }).catch(() => {});
   }
   return true;
@@ -3792,7 +3792,6 @@ const P = { el: null, id: null, pending: 0, lastSave: 0, lastPlayed: 0, restorin
 // audio pauses, so AirPods could pause but never resume. The app injects window.native; NativeAudio stands in for
 // the <audio> element with the parts of it the player uses. Everywhere else NATIVE is null and nothing changes.
 const NATIVE = window.native?.caps?.includes('audio') ? window.native : null;
-const MS = false; // native audio owns the lock screen (kept for SelfTest.swift)
 class NativeAudio extends EventTarget {
   constructor() {
     super();
@@ -7712,7 +7711,6 @@ function haSave(d) {
   AC.auth = d; homeUser = null; buildFeedMap();
   if (S.view?.type === 'feed' && !S.feedMap.has(S.view.id)) S.view = { type: 'all' }; // Home, after signing out
 }
-async function haLoad() { if (NAUTH) return haNativeLoad(); }
 async function haLogin() {
   if (!NAUTH) return;
   flush(); savePlace(); localStorage.removeItem('feedme.signedout');
@@ -8995,7 +8993,7 @@ function intentsInit() {
 /* ---------- boot ---------- */
 async function init() {
   loadSettings(); applyTheme();
-  await haLoad();
+  if (NAUTH) await haNativeLoad();
   await DB.open();
   const shorts = [];
   for (const a of await DB.all()) { delete a.showFull; if (isShort(a)) shorts.push(a.id); else S.articles.set(a.id, a); }
