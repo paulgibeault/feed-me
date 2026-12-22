@@ -10,13 +10,14 @@ import WidgetKit
 // MARK: intents that open the app
 
 enum FeedList: String, AppEnum {
-    case unread, starred, podcasts, today, all
+    case unread, starred, podcasts, shows, today, all
 
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "List"
     static let caseDisplayRepresentations: [FeedList: DisplayRepresentation] = [
         .unread: DisplayRepresentation(title: "Unread", image: .init(systemName: "tray.full")),
         .starred: DisplayRepresentation(title: "Starred", image: .init(systemName: "star")),
         .podcasts: DisplayRepresentation(title: "Podcasts", image: .init(systemName: "headphones")),
+        .shows: DisplayRepresentation(title: "Shows", image: .init(systemName: "square.grid.2x2")),
         .today: DisplayRepresentation(title: "Last 24 Hours", image: .init(systemName: "sun.max")),
         .all: DisplayRepresentation(title: "All Articles", image: .init(systemName: "tray")),
     ]
@@ -195,7 +196,7 @@ enum Shortcuts {
     static let caps = ["intents"]
 
     /// `feedme://` links and `.opml` files ("Open in Feed Me").
-    ///   feedme://add?url=<address>&folder=<optional>   feedme://open/<unread|starred|podcasts|today|all>   feedme://article/<id>
+    ///   feedme://add?url=<address>&folder=<optional>   feedme://open/<unread|starred|podcasts|shows|today|all>   feedme://article/<id>
     ///   feedme://feed/<id> (a feed's list, as the drawer opens it: the Listening widget's shows)
     /// feedme://auth-callback belongs to the Home Assistant sign-in sheet, which takes it itself.
     static func open(_ url: URL) {
