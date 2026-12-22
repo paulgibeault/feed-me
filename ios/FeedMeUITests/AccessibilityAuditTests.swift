@@ -64,6 +64,8 @@ final class AccessibilityAuditTests: XCTestCase {
         tap(article)
         let star = web.buttons["Star"]
         XCTAssertTrue(star.waitForExistence(timeout: 10), "the reader's Star button")
+        // the first article on a phone peeks the next page in and says "Swipe sideways…" (mid-audit, neither can be named)
+        RunLoop.current.run(until: Date().addingTimeInterval(4))
         try audit("article")
         tap(star)
         tap(web.buttons["Back"])
@@ -80,6 +82,8 @@ final class AccessibilityAuditTests: XCTestCase {
         tap(episode)
         let play = web.buttons.matching(NSPredicate(format: "label CONTAINS 'Play episode'")).firstMatch
         XCTAssertTrue(play.waitForExistence(timeout: 10), "Play episode")
+        // the "Subscribed to Fixture Podcast · Add another" toast stays 6 s (mid-audit it can't be named)
+        RunLoop.current.run(until: Date().addingTimeInterval(5))
         try audit("episode")
         tap(play)
         let close = web.buttons["Close player"]
@@ -140,26 +144,39 @@ final class AccessibilityAuditTests: XCTestCase {
         XCTAssertTrue(web.staticTexts["Theme"].waitForExistence(timeout: 10), "settings")
         try audit("settings")
 
-        // folders: the podcast goes in a folder in Feeds (Return there is Done, and the keyboard goes), then the Feeds
-        // manager's Folders list (with its one-time tip) and the rename dialog, the way there that needs no long-press
+        // folders: in Manage feeds the podcast's page moves it to a new folder (Return there is Move), then the list
+        // groups it under the folder (with the one-time tip) and the folder's menu renames it, the way there that
+        // needs no long-press
         tap(web.buttons["Close"])
         if !web.buttons["Manage feeds"].waitForExistence(timeout: 3) || !web.buttons["Manage feeds"].isHittable { tap(web.buttons["Show feeds"]) }
         tap(web.buttons["Manage feeds"])
-        let folder = web.textFields["Folder for Fixture Podcast"]
+        tap(web.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Fixture Podcast,'")).firstMatch)
+        tap(web.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Folder, '")).firstMatch)
+        let folder = web.textFields["Or create a new folder"]
         tap(folder)
         folder.typeText("Shows\n")
-        let rename = web.buttons["Rename folder Shows"]
-        XCTAssertTrue(rename.waitForExistence(timeout: 10), "the Feeds manager lists the Shows folder")
+        XCTAssertTrue(wait(5) { !folder.exists }, "Return moves the feed and closes the Move sheet")
+        tap(web.buttons["Back to feeds"])
+        let folderMore = web.buttons["Folder options for Shows"]
+        XCTAssertTrue(folderMore.waitForExistence(timeout: 10), "Manage feeds lists the Shows folder")
         XCTAssertTrue(web.buttons["Dismiss tip"].exists, "the one-time tip about long-pressing a folder")
+        RunLoop.current.run(until: Date().addingTimeInterval(4)) // the "Moved" toast goes (mid-audit it can't be named)
         try audit("feeds")
         tap(web.buttons["Dismiss tip"]) // (at the largest text size the tip fills the screen)
-        tap(rename)
+        tap(folderMore)
+        tap(web.buttons["Rename folder…"])
         XCTAssertTrue(web.textFields["Folder name"].waitForExistence(timeout: 10), "the rename dialog")
         try audit("rename")
         // Return with the name unchanged closes the rename dialog (its buttons can be under the keyboard)
         web.textFields["Folder name"].typeText("\n")
         XCTAssertTrue(wait(5) { !web.textFields["Folder name"].exists }, "the rename dialog closes")
-        tap(web.buttons["Close"]) // Feeds
+        // close Manage feeds (and the folder's menu, if it's still open above it: both have a Close)
+        let manageSearch = web.descendants(matching: .any)["Search feeds"].firstMatch
+        for _ in 0..<3 where manageSearch.exists {
+            tap(web.buttons["Close"].firstMatch)
+            _ = wait(2) { !manageSearch.exists }
+        }
+        XCTAssertFalse(manageSearch.exists, "Manage feeds closes")
 
         // the long-press on a folder in the feed list opens its menu (iOS WebKit doesn't cancel the hold), and a tap
         // afterwards still opens the folder
