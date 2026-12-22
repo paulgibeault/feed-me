@@ -63,3 +63,21 @@ Every UX change ships with before/after phone-sized screenshots.
 - Reader bar hides on scroll; Mark unread on long-press of the star.
 - Consistent icon set, sheet detents, Dynamic Type mapped to `--fa`/`--fc`, consistent haptics.
 - First-run hints for long-press and swipes; extend the Tour.
+
+## 6. Status (2026-12-21)
+Everything in section 4 is merged on `feat/ux-streamline-and-now-playing` and installed on the iPhone (Release, built 17:56).
+
+Tests on the merged branch:
+- List/nav suite: 79 checks
+- Pager suite: 37 checks
+- `scripts/check-dedup.mjs`: BBC dedup against real captures
+- Shows/priority/Manage/Add smoke test
+- `nativetest-sim.sh`: all native checks, including the widget's 2h grid and `feedme://feed/<id>`
+
+BBC root cause: BBC bumps a numeric fragment on the guid when it republishes a story (`…/articles/cq1jjlkn8254o#1` → `#5` between two fetches). Stories also appear in several BBC feeds. Keys are now normalized, existing duplicates collapse once at load, and a story that's in two feeds shows once.
+
+Open items to check on a device:
+- Pinch to switch layout
+- Swipe-between-articles feel inside wide tables
+- Tapping tiles in the small widget: iOS gives the small size one link, so only Resume is per-tile
+- Artwork download for the widget over HTTPS
