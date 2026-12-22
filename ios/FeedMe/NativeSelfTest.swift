@@ -231,7 +231,7 @@ enum NativeSelfTest {
         // the App Group contract (#50): missing and mistyped fields take their defaults, a headline or show without an
         // id is left out (not the whole snapshot), and what's written carries the format's version
         let lenient = try? SharedStore.decoder.decode(PageSnapshot.self, from: Data("""
-            {"unread":"x","headlines":[{"id":"h1","title":"T"},{"title":"no id"},{"id":"h2","date":"soon"}],
+            {"unread":"x","headlines":[{"id":"h1","title":"T","date":1700000000000},{"title":"no id"},{"id":"h2","date":"soon"}],
              "latest":{"id":"a","title":"T"},"next":{"title":"no id"},"shows":[{"id":"s"},{"kind":"video"}]}
             """.utf8))
         let meta = try? SharedStore.decoder.decode(ShareMeta.self, from: Data(#"{"folders":["A",3,"B"]}"#.utf8))
@@ -239,7 +239,7 @@ enum NativeSelfTest {
         out["lenient"] = ["decoded": lenient != nil, "unread": lenient?.unread ?? -1, "headlines": lenient?.headlines.map(\.id) ?? [],
                           "latest": lenient?.latest?.id ?? "", "latestV": lenient?.latest?.v ?? 0, "next": lenient?.next == nil,
                           "shows": lenient?.shows.count ?? -1, "folders": meta?.folders ?? [], "feedUrls": meta?.feedUrls.count ?? -1,
-                          "writtenV": written?["v"] as? Int ?? 0] as [String: Any]
+                          "writtenV": written?["v"] as? Int ?? 0, "h1Date": lenient?.headlines.first?.date.timeIntervalSince1970 ?? 0] as [String: Any]
         out["reload"] = ["showsOnlyUnread": moreUnread.unreadDiffers(page), "showsOnlyListening": moreUnread.listeningDiffers(page),
                          "headlineUnread": newHeadline.unreadDiffers(page), "headlineListening": newHeadline.listeningDiffers(page),
                          "stampOnly": player(5).sameShown(player(50))]

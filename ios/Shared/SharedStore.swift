@@ -161,9 +161,11 @@ struct Lossy<T: Decodable>: Decodable {
 
 extension KeyedDecodingContainer {
     /// The value under `key`, or nil when it's missing, null or doesn't decode.
+    /// (Through the container, not `Lossy`: a Date must go through the decoder's date strategy, milliseconds here;
+    /// `Date(from:)` called directly would read seconds since 2001.)
     func lenient<T: Decodable>(_ type: T.Type, _ key: Key) -> T? {
-        guard let l = try? decodeIfPresent(Lossy<T>.self, forKey: key) else { return nil }
-        return l.value
+        guard let v = try? decodeIfPresent(T.self, forKey: key) else { return nil }
+        return v
     }
     /// The array under `key`, without the elements that don't decode ([] when it's missing or not an array).
     func lenientArray<T: Decodable>(_ type: T.Type, _ key: Key) -> [T] {

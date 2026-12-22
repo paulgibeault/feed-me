@@ -153,7 +153,7 @@ check(sh.get('noStamp', {}).get('grid') is True, 'a player stored without a time
 check(sh.get('oldPage') == {'decoded': True, 'shows': 0, 'unread': 4} and sh.get('oldPlayer') == {'decoded': True, 'updated': False},
       'snapshots stored by the older version still decode')
 check(sh.get('lenient') == {'decoded': True, 'unread': 0, 'headlines': ['h1', 'h2'], 'latest': 'a', 'latestV': 1, 'next': True, 'shows': 1,
-                            'folders': ['A', 'B'], 'feedUrls': 0, 'writtenV': 1},
+                            'folders': ['A', 'B'], 'feedUrls': 0, 'writtenV': 1, 'h1Date': 1700000000},
       'App Group data decodes leniently (defaults, bad values left out) and is written with its version (v)')
 check(sh.get('reload') == {'showsOnlyUnread': False, 'showsOnlyListening': True, 'headlineUnread': True, 'headlineListening': False, 'stampOnly': True},
       'reloads only the widget whose data changed; a new play time alone reloads nothing')
