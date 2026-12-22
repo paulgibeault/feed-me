@@ -96,6 +96,7 @@ final class HAAuth: NSObject, ASWebAuthenticationPresentationContextProviding {
                     let url = try await setHA(args["url"] as? String)
                     reply(url ?? NSNull(), nil)
                     if url != before { reloadPage(web) }
+                case "ha.createHomeFeed": reply(try await createHomeFeed(), nil)
                 default: reply(nil, "Unknown method \(method)")
                 }
             } catch let e as AuthError {
@@ -408,6 +409,35 @@ final class HAAuth: NSObject, ASWebAuthenticationPresentationContextProviding {
         req.httpBody = Self.formBody(form)
         let (data, r) = try await Self.http.data(for: req)
         return ((r as? HTTPURLResponse)?.statusCode ?? 0, (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:])
+    }
+
+    // MARK: the Home feed's list (#67)
+
+    /// Makes the household's Home Feed list: HA's Local To-do config flow, with the list named "Home Feed" (so its
+    /// entity is todo.home_feed). The first admin to open Feed Me does it. Only this flow, with this name: the page
+    /// passes nothing in, so it can't start any other config flow. HA itself refuses anyone who isn't an admin.
+    /// That flow is only on HA's REST API (the page has only the WebSocket), hence a call of its own here.
+    func createHomeFeed() async throws -> Bool {
+        guard let s = session else { throw AuthError("Not signed in", auth: true) }
+        let t = try await token()
+        func post(_ path: String, _ body: [String: Any]) async throws -> [String: Any] {
+            var req = URLRequest(url: URL(string: s.ha + path)!, timeoutInterval: 15)
+            req.httpMethod = "POST"
+            req.setValue("Bearer \(t)", forHTTPHeaderField: "Authorization")
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.httpBody = try JSONSerialization.data(withJSONObject: body)
+            let (data, r) = try await Self.http.data(for: req)
+            let status = (r as? HTTPURLResponse)?.statusCode ?? 0
+            guard status == 200 else {
+                throw AuthError(status == 401 || status == 403 ? "Only a Home Assistant admin can set up Home" : "Home Assistant answered \(status)")
+            }
+            return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+        }
+        let flow = try await post("/api/config/config_entries/flow", ["handler": "local_todo"])
+        guard let id = flow["flow_id"] as? String, !id.isEmpty, id.unicodeScalars.allSatisfy({ CharacterSet.alphanumerics.contains($0) && $0.isASCII })
+        else { throw AuthError("Home Assistant didn't start the to-do list set-up") }
+        let done = try await post("/api/config/config_entries/flow/\(id)", ["todo_list_name": "Home Feed"])
+        return done["type"] as? String == "create_entry"
     }
 
     func signOut() async {
