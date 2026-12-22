@@ -5435,7 +5435,7 @@ function readerHtml(a) {
   const aud = !!audArt;
   // Home: an app's event has its own buttons and no page to read; an article someone sent reads like any other
   const hm = a.home, hmApp = !!hm && !hm.share;
-  const thin = !hmApp && !vid && !aud && !showFull && a.link && (hm?.cut || (a.words || 0) < 150);
+  const thin = !hmApp && !vid && !aud && !showFull && a.link && (hm ? hm.cut : (a.words || 0) < 150);
   // YouTube refuses to embed in a page with no web address (the app's bundled page: error 153): there it plays in our
   // player page (YT_WRAP), or else the picture opens the video in a browser sheet
   const ytStart = vidArt && !vidArt.done && (vidArt.pos || 0) >= 5 ? Math.floor(vidArt.pos) : 0;
@@ -5460,7 +5460,7 @@ function readerHtml(a) {
   const pic = a.image || vidArt?.image || (vid ? `https://i.ytimg.com/vi/${encodeURIComponent(vid)}/hqdefault.jpg` : '');
   const stillPlayer = /<(iframe|video)\b/.test(player) ? `<div class="player still">${pic ? `<img src="${esc(pic)}" alt="" referrerpolicy="no-referrer">` : ''}</div>` : player;
   const page = player => `<article class="post">
-    ${hmApp || !kickerLink ? `<span class="kicker">${favicon(f)} ${esc(f?.title || '')}</span>` : `<a class="kicker" href="${esc(kickerLink)}" target="_blank" rel="noopener noreferrer">${favicon(f)} ${esc(f?.title || '')}</a>`}
+    ${hm || !kickerLink ? `<span class="kicker">${favicon(f)} ${esc(f?.title || '')}</span>` : `<a class="kicker" href="${esc(kickerLink)}" target="_blank" rel="noopener noreferrer">${favicon(f)} ${esc(f?.title || '')}</a>`}
     <h1 tabindex="-1">${hmApp || !artLink ? esc(a.title) : `<a href="${esc(artLink)}" target="_blank" rel="noopener noreferrer">${esc(a.title)}</a>`}</h1>
     <div class="byline">${a.author ? `<span>${esc(a.author)}</span>` : ''}<span title="${esc(fullDate(a.date))}">${esc(shortDate(a.date))}</span>${durVal ? `<span>${fmtDur(durVal)}</span>` : words && !vid ? `<span>${mins} min read</span>` : ''}</div>
     ${offlinePaired ? `<div class="notice">${ic('headphones')}<span>Offline — playing the paired podcast audio.</span></div>` : ''}
@@ -8085,8 +8085,8 @@ async function homeAction(a, i) {
   if (!a.read) { a.read = true; markDirty(a); updateItem(a); scheduleNavOnly(); updateReaderBar(); }
   if (x.url) return homeOpen(x.url);
   const c = x.call; if (!c) return;
-  const ents = [c.target?.entity_id].flat().filter(e => typeof e === 'string');
-  const what = `${c.domain}.${c.service}${ents.length ? ' on ' + ents.join(', ') : ''}`;
+  const on = ['entity_id', 'device_id', 'area_id', 'floor_id', 'label_id'].flatMap(k => [c.target?.[k]].flat()).filter(e => typeof e === 'string');
+  const what = `${c.domain}.${c.service}${on.length ? ' on ' + on.join(', ') : ''}`;
   if (!await askConfirm({ title: x.label, body: `${x.confirm ? x.confirm + ' ' : ''}This runs ${what} in Home Assistant, as you.`, confirmLabel: x.label })) return;
   try {
     await haCall({ type: 'call_service', domain: c.domain, service: c.service, service_data: c.data || {}, ...(c.target ? { target: c.target } : {}) });

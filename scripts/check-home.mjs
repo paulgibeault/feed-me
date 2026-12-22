@@ -223,6 +223,8 @@ try {
     const [own, ben, sam] = [await device('owner', 'u1'), await device('Ben', 'u2'), await device('Sam', 'u3')];
     await own.ev(() => T.art('a1', 'f1', { title: 'Owner\'s pick', image: 'https://example.com/a1.jpg' }));
     check('the owner\'s send goes out', await sendViaUi(own, 'a1', 'u2'));
+    const ppl = await own.ev(() => lsGet(HOME_PEOPLE, []).map(p => p.name).join(','));
+    check('the people to send to: the household\'s person entities with an account, but you', ppl === 'Ben,Sam', ppl);
     const [s1] = await shares();
     check('it\'s an activity event for Ben alone, by the owner, from Feed Me', s1 && s1.ev.src === 'feed-me' && s1.ev.kind === 'activity' && JSON.stringify(s1.ev.to) === '["u2"]' && s1.ev.by === 'Test Person', JSON.stringify(s1?.ev));
     check('…with the title, link, picture and text', s1.ev.title === 'Owner\'s pick' && s1.ev.link === 'https://example.com/a/a1' && s1.ev.image === 'https://example.com/a1.jpg' && /^Body of a1\n\n- one\n- two$/.test(s1.ev.body), JSON.stringify(s1.ev.body));
