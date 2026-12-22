@@ -19,6 +19,7 @@ Serves, on plain http:
                                    todo/item/list, call_service
   POST /api/config/config_entries/flow[/<id>]   bearer-checked REST (the Home feed's list set-up)
   GET  /mock/state                 what happened, for the test to check
+  GET  /mock/keys?user=U[&key=K]   a user's user data keys with their sizes in bytes; with key, that key's value
   GET  /mock/config?offline=1|0    offline=1: like an HA firewalled from the internet, it can't fetch any client_id page
                                    but its own (/local/feed-me/); clears the log. Also takes the sync test's switches
                                    (scripts/check-sync.mjs), each optional; an empty value turns one off:
@@ -215,6 +216,11 @@ class H(BaseHTTPRequestHandler):
                                        'users': {u: d.get('feed_me') for u, d in S['users'].items()},
                                        'system_data': S['system_data'], 'counts': S['counts'], 'open': len(S['socks']),
                                        'revoked': [k for k, v in S['refresh'].items() if v['revoked']]})
+        if u.path == '/mock/keys':  # one user's user data keys and their JSON sizes in bytes (?user=u1); ?key=K: that value
+            with lock:
+                d = S['users'].get(q.get('user', 'u1'), {})
+                if 'key' in q: return self.send(200, {'value': d.get(q['key'])})
+                return self.send(200, {k: len(json.dumps(v, separators=(',', ':')).encode()) for k, v in d.items()})
         if u.path == '/feed.xml':
             return self.send(200, b'<?xml version="1.0"?><rss version="2.0"><channel><title>Mock HA feed</title>'
                              b'<item><title>Hello from the mock</title><link>http://example.com/1</link><guid>m1</guid></item></channel></rss>',
@@ -376,7 +382,8 @@ class H(BaseHTTPRequestHandler):
                 self.wfile.write(bytes([0x88, 2]) + struct.pack('>H', 1009)); self.wfile.flush()
                 return None
             mask = self.rfile.read(4) if h[1] & 0x80 else b'\0\0\0\0'
-            data = bytes(b ^ mask[j % 4] for j, b in enumerate(self.rfile.read(n)))
+            raw = self.rfile.read(n)  # unmasked as one big integer: megabyte messages (#58's star buckets) stay quick
+            data = (int.from_bytes(raw, 'big') ^ int.from_bytes((mask * (n // 4 + 1))[:n], 'big')).to_bytes(n, 'big') if n else b''
             if op == 8: return None
             if op != 1: return {}
             return json.loads(data)

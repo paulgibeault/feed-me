@@ -7638,10 +7638,11 @@ function onKey(e) {
 
 /* ---------- your account (Home Assistant) ---------- */
 // Optional sync with the user's own Home Assistant server: keeps subscriptions and starred articles in their HA
-// profile (frontend user data, key feed_me). Read state, settings and the article cache stay on this device.
+// profile (frontend user data: key feed_me, and starred articles' full text in feed_me.s.*). Read state, settings and
+// the article cache stay on this device.
 // Merging: every feed and star carries the time it last changed, removed feeds and unstars leave a dated tombstone,
 // and the newest change wins, so two devices never undo each other. Each write reads the profile first.
-const AC = { auth: null, user: null, starter: null, sig: null, applying: false, busy: null, again: false, last: 0, err: '', welcome: null, newer: 0, size: 0 };
+const AC = { auth: null, user: null, starter: null, sig: null, applying: false, busy: null, again: false, last: 0, err: '', welcome: null, newer: 0, size: 0, stored: 0, stars: 0, wrote: 0 };
 const SYNC_KEY = 'feed_me';
 const haBase = () => window.native?.ha || location.origin;
 const haHosted = () => !!window.native?.ha;
@@ -7696,7 +7697,7 @@ async function haNativeSignIn() {
   try {
     const t = await nCall('auth.signIn', { ha: haBase() });
     localStorage.removeItem('feedme.local'); // signing in here means syncing here
-    wsReset(); AC.user = null; AC.last = 0; AC.err = ''; AC.newer = 0;
+    wsReset(); AC.user = null; AC.last = 0; AC.err = ''; AC.newer = 0; AC.stored = 0;
     haSave({ native: 1, access_token: t.access_token, expires: t.expires });
     renderAccount(); render(); sync();
   } catch (e) { toast(e.message); renderAccount(); }
@@ -7756,15 +7757,18 @@ async function haCall(msg) {
 }
 
 // --- what follows the person ---
-// The profile (user data key feed_me) is { v, at, feeds, gone, stars }. Its format only ever grows:
-//  - Fields are added, never renamed or given a new meaning, so v stays 1 for additions. v goes up only for a change
-//    an older build would get wrong if it went on merging feeds and stars as it does.
+// The profile (user data key feed_me) is { v, at, feeds, gone, stars, chunks }. Its format only ever grows:
+//  - Fields are added, never renamed or given a new meaning, so v stays the same for additions. v goes up only for a
+//    change an older build would get wrong if it went on merging feeds and stars as it does.
 //  - Whatever this build doesn't know (a top-level key, a field of a feed) is kept and written back as it came.
 //  - A profile with a higher v than SYNC_V is never overwritten wholesale: feeds and stars still merge, its v and
 //    everything else stay, and Settings asks for an update (AC.newer).
-// Stars still live inline, in `stars`; see the PR for #58 for how they move to chunked keys later.
-const SYNC_V = 1;
-const SYNC_KEYS = new Set(['v', 'at', 'feeds', 'gone', 'stars']);
+// v2 (#58): starred articles keep their full text, so they moved out of the profile into STAR_N bucket keys
+// (feed_me.s.00 …), each gzipped and well under HA's 4 MiB message cap, and `chunks` indexes them. An older build
+// would get that wrong (it sees none of those stars), hence v2. Inline `stars` is now an inbox: older builds still
+// merge their stars there, and this build folds them into the buckets by time and empties it. See syncStars.
+const SYNC_V = 2;
+const SYNC_KEYS = new Set(['v', 'at', 'feeds', 'gone', 'stars', 'chunks']);
 const syncV = r => Number.isInteger(r?.v) && r.v > 0 ? r.v : 0;
 const isObj = x => !!x && typeof x === 'object' && !Array.isArray(x);
 // a time from the profile: a number in ms, through #44's validTime; anything else is 0 ("never")
@@ -7808,18 +7812,22 @@ function trackFeeds() {
   for (const id of prev.keys()) if (!AC.sig.has(id)) { gone[id] = now; changed = true; }
   if (changed) { lsSet('feedme.gone', gone); syncSoon(); }
 }
-// What's kept of a starred article, so it shows on another device even after its feed has moved on.
+// What's kept of a starred article, so it shows on another device even after its feed has moved on: all of it, the
+// feed's text and the page's full text if it was fetched (in the gzipped star buckets).
 function starSnap(a) {
   const s = { feedId: a.feedId, title: a.title, link: a.link || '', author: a.author || '', date: a.date, image: a.image || '', text: a.text || '' };
   if (a.video) s.video = a.video;
   if (a.audio) { s.audio = a.audio; s.dur = a.dur || 0; }
-  if (a.html && a.html.length <= 8000) s.html = a.html;
+  if (a.html) s.html = a.html;
+  if (a.full) s.full = a.full;
   return s;
 }
+// This device's star records (feedme.stars) are only { on, at }: the text is in the article itself, and 2,000
+// full-text snapshots wouldn't fit in localStorage.
 function starChanged(a) {
   if (!haHosted()) return;
   const st = lsGet('feedme.stars', {});
-  st[a.id] = a.starred ? { on: 1, at: Date.now(), a: starSnap(a) } : { on: 0, at: Date.now() };
+  st[a.id] = { on: a.starred ? 1 : 0, at: Date.now() };
   lsSet('feedme.stars', st); syncSoon();
 }
 
@@ -7835,7 +7843,7 @@ function inFeed(f) {
 }
 function inSnap(x) {
   const o = { ...x }, s = k => { if (k in x) o[k] = syncStr(x[k]); };
-  ['feedId', 'title', 'link', 'author', 'image', 'text', 'html', 'video', 'audio'].forEach(s);
+  ['feedId', 'title', 'link', 'author', 'image', 'text', 'html', 'full', 'video', 'audio'].forEach(s);
   o.date = validTime(x.date);
   if ('dur' in x) o.dur = typeof x.dur === 'number' && Number.isFinite(x.dur) && x.dur > 0 ? x.dur : 0;
   return o;
@@ -7885,18 +7893,14 @@ function mergeSync(r) {
     const o = byMerged.get(f.pair);
     if (!o || o.pair !== f.id) delete f.pair;
   }
-  const ls = lsGet('feedme.stars', {}), rs = inStars(r.stars), stars = {};
-  for (const a of S.articles.values()) if (a.starred && !ls[a.id]) ls[a.id] = { on: 1, at: 1, a: starSnap(a) }; // starred before accounts
-  for (const id of new Set([...Object.keys(ls), ...Object.keys(rs)])) {
-    const s = newer(ls[id], rs[id]);
-    if (s && (s.on || now - (s.at || 0) < 90 * 864e5)) stars[id] = s;
-  }
-  // the keys a newer build added, as they came; and its v, so it isn't overwritten wholesale
+  // the keys a newer build added, as they came; and its v, so it isn't overwritten wholesale. Stars: syncStars fills
+  // in chunks and empties the inbox, stars.
   const rest = Object.fromEntries(Object.entries(r).filter(([k]) => !SYNC_KEYS.has(k)));
-  return { v: Math.max(SYNC_V, syncV(r)), feeds, gone, stars, ...rest };
+  return { v: Math.max(SYNC_V, syncV(r)), feeds, gone, stars: {}, chunks: {}, ...rest };
 }
+// Feeds and tombstones from a merged profile; and any star records it carries (syncStars applies its own).
 function applySync(v) {
-  const feeds = (Array.isArray(v.feeds) ? v.feeds : []).map(inFeed).filter(Boolean), stars = inStars(v.stars);
+  const feeds = (Array.isArray(v.feeds) ? v.feeds : []).map(inFeed).filter(Boolean);
   const want = new Map(feeds.map(f => [f.id, f])), added = [];
   const before = new Map(); for (const f of S.feeds) if (f.folder) (before.get(f.folder) || before.set(f.folder, []).get(f.folder)).push(f.id);
   AC.applying = true;
@@ -7922,6 +7926,13 @@ function applySync(v) {
   } finally { AC.applying = false; }
   followFolders(before);
   lsSet('feedme.gone', inGone(v.gone));
+  applyStars(inStars(v.stars));
+  return added;
+}
+// Star records (checked by inStar) onto this device: a star or unstar of an article it has, or the starred article
+// itself, from its snapshot, when it doesn't have it.
+function applyStars(stars) {
+  let fresh = 0;
   for (const [id, s] of Object.entries(stars)) {
     const a = S.articles.get(id);
     if (a) { if (!!a.starred !== !!s.on) { a.starred = !!s.on; markDirty(a); } continue; }
@@ -7929,10 +7940,10 @@ function applySync(v) {
     const x = s.a, xlink = safeUrl(x.link || ''), clean = sanitize(x.html || (x.text ? `<p>${esc(x.text)}</p>` : ''), xlink);
     const art = { id, feedId: x.feedId, title: x.title || '(untitled)', link: xlink, author: x.author || '', date: x.date || Date.now(), raw: '', html: clean.html, text: (x.text || clean.text).slice(0, 400), words: clean.words,
       image: safeUrl(x.image || '', xlink, { localImg: true }), read: true, starred: true, added: Date.now(), lastSeen: Date.now(), video: ytValid(x.video), audio: safeUrl(x.audio || '', xlink), dur: x.dur || 0 };
-    S.articles.set(id, art); invalidateDups(); markDirty(art);
+    if (x.full) { const f = sanitize(x.full, xlink); art.full = f.html; art.fullWords = f.words; art.showFull = true; }
+    S.articles.set(id, art); markDirty(art); fresh++;
   }
-  lsSet('feedme.stars', stars);
-  return added;
+  if (fresh) invalidateDups();
 }
 // Two profiles hold the same thing whatever order their keys are in (HA keeps the order; a build's own may differ).
 const syncCanon = x => JSON.stringify(x, (k, v) => isObj(v) ? Object.fromEntries(Object.keys(v).sort().map(k => [k, v[k]])) : v);
@@ -7949,7 +7960,7 @@ function forgetLocal() {
   PAIR.cache.clear(); PAIR.cands.clear(); PAIR.run++;
   S.articles.clear(); invalidateDups(); DB.clear(); S.selectedId = null; S.view = { type: 'all' };
   ['feedme.gone', 'feedme.stars', 'feedme.place', 'feedme.podmarks'].forEach(k => localStorage.removeItem(k));
-  podMarks = null;
+  podMarks = null; STAR_HOLLOW.clear();
 }
 async function loadStarter() {
   try { const { value } = await haCall({ type: 'frontend/get_system_data', key: SYNC_KEY }); AC.starter = value?.starter?.length ? value : null; }
@@ -7960,12 +7971,121 @@ async function offerStarter() {
   await haCall({ type: 'frontend/set_system_data', key: SYNC_KEY, value });
   AC.starter = value;
 }
-// a debug line (Safari's Web Inspector) with the profile's size, as HA's 4 MiB message cap counts it (#58)
-function syncSize(doc, v) {
-  AC.size = new TextEncoder().encode(doc).length;
-  console.info(`Feed Me sync: profile ${(AC.size / 1024).toFixed(1)} KB, ${v.feeds.length} feeds, ${Object.keys(v.stars).length} stars, v${v.v}${AC.newer ? ` (from a newer Feed Me; this build knows v${SYNC_V})` : ''}`);
+// --- starred articles, full text and all: STAR_N bucket keys (#58) ---
+// A star goes to bucket hash(id) mod STAR_N, user data key feed_me.s.<00..1f>, whose value is
+// { v: 2, n, z }: z is base64 of the gzipped JSON of its records ({ id: { on, at, a: snapshot } }), n its stars.
+// The profile's `chunks` maps each bucket to { h, n, b }: h hashes its records' ids and times (a snapshot never
+// changes without its time), n counts its stars, b its bytes. So a sync:
+//  - fetches only the buckets whose h differs from this device's own records (or holding a star it lacks);
+//  - merges each by time, as before (newest wins; unstars stay 90 days), applies it, and writes it back only if it
+//    changed: one message per bucket, each checked against STAR_MAX, the buckets first and the profile, with its index,
+//    last, all in the one pass (HA rewrites the whole user file on each write; syncSoon gathers changes first).
+// No index (a v1 profile, or one a build from before #66 rewrote without it): every bucket is read; their names are fixed.
+// 32 buckets: 2,000 full-text stars are about 12 MB, so about 400 KB each, and room for eight times that.
+const STAR_N = 32, STAR_MAX = 3 * 1048576; // bytes in one message to HA (its cap is 4 MiB, the whole message)
+const STORED_WARN = 10e6; // Settings warns past this much in HA (docs/ha-sharing-design.md §1.4)
+const STAR_KEYS = Array.from({ length: STAR_N }, (_, i) => 's.' + i.toString(16).padStart(2, '0'));
+const starBucket = id => STAR_KEYS[parseInt(fnv(id, 0x811c9dc5), 36) % STAR_N];
+const starHash = recs => hash(JSON.stringify(Object.keys(recs).sort().map(id => [id, recs[id].on, recs[id].at])));
+const starsOn = recs => Object.values(recs).filter(s => s.on).length;
+// A star this device doesn't have the article for makes its bucket be read again (the articles were lost, say);
+// unless the bucket was read and had no snapshot for it either.
+const STAR_HOLLOW = new Set();
+const utf8Len = s => new TextEncoder().encode(s).length;
+const inChunks = c => isObj(c) ? Object.fromEntries(STAR_KEYS.filter(k => isObj(c[k]) && typeof c[k].h === 'string')
+  .map(k => [k, { h: c[k].h, n: Number.isInteger(c[k].n) && c[k].n >= 0 ? c[k].n : 0, b: Number.isInteger(c[k].b) && c[k].b >= 0 ? c[k].b : 0 }])) : null;
+async function gzip64(str) {
+  const buf = new Uint8Array(await new Response(new Blob([str]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());
+  let bin = ''; for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
+  return btoa(bin);
 }
-const pushSync = v => haCall({ type: 'frontend/set_user_data', key: SYNC_KEY, value: { ...v, at: Date.now() } });
+async function gunzip64(b64) {
+  const bin = atob(b64), buf = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
+  return new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+}
+// A bucket's value as one message, under STAR_MAX: if it doesn't fit (one enormous article), the biggest stars keep
+// their title, link and summary but not their full text, until it does.
+async function starPack(key, recs) {
+  const msg = v => ({ type: 'frontend/set_user_data', key: `${SYNC_KEY}.${key}`, value: v, id: 1e6 });
+  for (;;) {
+    const value = { v: 2, n: starsOn(recs), z: await gzip64(JSON.stringify(recs)) };
+    if (utf8Len(JSON.stringify(msg(value))) <= STAR_MAX) return value;
+    const big = Object.entries(recs).filter(([, s]) => s.a && (s.a.html || s.a.full)).sort(([, x], [, y]) => (y.a.html?.length || 0) + (y.a.full?.length || 0) - (x.a.html?.length || 0) - (x.a.full?.length || 0))[0];
+    if (!big) throw new Error('Too much to save in Home Assistant');
+    const [id, s] = big; console.warn(`Feed Me sync: ${id} is too big for Home Assistant; keeping its summary only`);
+    const { html, full, ...rest } = s.a; recs = { ...recs, [id]: { ...s, a: rest } };
+  }
+}
+// the records in a bucket's value; null if it can't be read (left alone, not overwritten)
+async function starUnpack(value) {
+  if (value == null) return {};
+  try { return inStars(JSON.parse(await gunzip64(value.z))); }
+  catch (e) { console.warn('Feed Me sync: a star bucket could not be read', e); return null; }
+}
+// The stars: this device's records, the inbox (inline stars from older builds) and the buckets, merged by time.
+// Returns the profile's new index; writes the buckets that changed and this device's records (feedme.stars).
+async function syncStars(r) {
+  const now = Date.now(), idx = inChunks(r?.chunks), mine = {}, local = inStars(lsGet('feedme.stars', {}));
+  for (const a of S.articles.values()) if (a.starred && !local[a.id]) local[a.id] = { on: 1, at: 1 }; // starred before accounts
+  for (const [id, s] of Object.entries(inStars(r?.stars))) local[id] = newer(local[id], s); // the inbox
+  const by = new Map(STAR_KEYS.map(k => [k, {}]));
+  for (const [id, s] of Object.entries(local)) if (s.on || now - s.at < 90 * 864e5) by.get(starBucket(id))[id] = s;
+  const out = {}, want = [];
+  for (const [k, L] of by) {
+    const n = Object.keys(L).length;
+    if (idx && (idx[k] ? idx[k].h === starHash(L) && !Object.entries(L).some(([id, s]) => s.on && !S.articles.has(id) && !STAR_HOLLOW.has(id)) : !n)) {
+      if (idx[k]) out[k] = idx[k];
+      Object.assign(mine, L);
+    } else want.push(k);
+  }
+  // the reads in parallel (also of a bucket the index doesn't list: a pass cut short may have written it); the merges
+  // and writes one at a time
+  const got = await Promise.all(want.map(k => haCall({ type: 'frontend/get_user_data', key: `${SYNC_KEY}.${k}` }).then(x => x.value)));
+  let wrote = 0;
+  for (const [i, k] of want.entries()) {
+    const L = by.get(k), R = await starUnpack(got[i]);
+    if (!R) { if (idx?.[k]) out[k] = idx[k]; Object.assign(mine, L); continue; }
+    const M = {};
+    for (const id of new Set([...Object.keys(L), ...Object.keys(R)])) {
+      let s = newer(L[id], R[id]);
+      if (!s.on && now - s.at >= 90 * 864e5) continue;
+      if (s !== R[id]) { // this device's record (or the inbox's) won: it carries the article as this device has it
+        const a = S.articles.get(id), snap = a ? starSnap(a) : s.a || R[id]?.a;
+        s = s.on ? { ...s, ...(snap ? { a: snap } : {}) } : { on: 0, at: s.at };
+      }
+      M[id] = s;
+    }
+    applyStars(M);
+    for (const [id, s] of Object.entries(M)) if (s.on && !S.articles.has(id)) STAR_HOLLOW.add(id); // no snapshot to show: not re-read every sync
+    if (!Object.keys(M).length) { if (got[i] != null) { await haCall({ type: 'frontend/set_user_data', key: `${SYNC_KEY}.${k}`, value: null }); wrote++; } continue; }
+    if (got[i] != null && syncCanon(M) === syncCanon(R)) out[k] = { h: starHash(M), n: starsOn(M), b: utf8Len(JSON.stringify(got[i])) };
+    else {
+      const value = await starPack(k, M);
+      await haCall({ type: 'frontend/set_user_data', key: `${SYNC_KEY}.${k}`, value }); wrote++;
+      out[k] = { h: starHash(M), n: value.n, b: utf8Len(JSON.stringify(value)) };
+    }
+    for (const [id, s] of Object.entries(M)) mine[id] = { on: s.on, at: s.at };
+  }
+  lsSet('feedme.stars', Object.fromEntries(Object.entries(mine).map(([id, s]) => [id, { on: s.on, at: s.at }])));
+  AC.wrote = wrote;
+  return out;
+}
+// a debug line (Safari's Web Inspector) with the profile's size, as HA's 4 MiB message cap counts it, and the stars'
+// (#58); AC.stored and AC.stars feed Settings' "Stars: 1,240 · 8.2 MB in Home Assistant"
+function syncSize(doc, v) {
+  AC.size = utf8Len(doc);
+  const c = Object.values(v.chunks || {}), sb = c.reduce((t, x) => t + x.b, 0);
+  AC.stars = c.reduce((t, x) => t + x.n, 0); AC.stored = AC.size + sb;
+  console.info(`Feed Me sync: profile ${(AC.size / 1024).toFixed(1)} KB, stars ${(sb / 1048576).toFixed(2)} MB in ${c.length} keys (${AC.wrote || 0} written), ${v.feeds.length} feeds, ${AC.stars} stars, v${v.v}${AC.newer ? ` (from a newer Feed Me; this build knows v${SYNC_V})` : ''}`);
+}
+// The profile, last (after the buckets its index points at). Over STAR_MAX it's refused here with a clear error, not
+// sent for HA to drop the connection.
+async function pushSync(v) {
+  const value = { ...v, at: Date.now() }, n = utf8Len(JSON.stringify({ type: 'frontend/set_user_data', key: SYNC_KEY, value, id: 1e6 }));
+  if (n > STAR_MAX) throw new Error(`Your profile is too big for Home Assistant (${(n / 1048576).toFixed(1)} MB)`);
+  return haCall({ type: 'frontend/set_user_data', key: SYNC_KEY, value });
+}
 
 async function sync() {
   if (!AC.auth || AC.welcome || noSync()) return;
@@ -7992,7 +8112,7 @@ async function sync() {
         }
         lsSet('feedme.acct', me);
         AC.newer = 0;
-        const v = mergeSync(null); syncSize(syncCanon(v), v);
+        const v = mergeSync(null); v.chunks = await syncStars(null); syncSize(syncCanon(v), v);
         await pushSync(v);
         if (AC.user.is_admin && S.feeds.length) { await loadStarter(); if (!AC.starter) await offerStarter().catch(() => {}); }
       } else {
@@ -8000,6 +8120,7 @@ async function sync() {
         AC.newer = syncV(value) > SYNC_V ? syncV(value) : 0;
         const v = mergeSync(value), added = applySync(v);
         lsSet('feedme.acct', me);
+        v.chunks = await syncStars(value);
         const { at, ...was } = value, doc = syncCanon(v);
         syncSize(doc, v);
         if (doc !== syncCanon(was)) await pushSync(v);
@@ -8096,6 +8217,7 @@ function renderAppAccount(el) {
   } else {
     el.innerHTML = sect + `<div class="sgroup">` + (AC.auth
       ? `<div class="setrow"><span>${u ? `Signed in as <b>${esc(u.name)}</b>` : 'Signed in'}<br><span class="hint">${off ? 'Not syncing on this phone' : AC.err ? `Couldn't sync: ${esc(AC.err)}` : AC.newer ? 'Update Feed Me to sync everything: a newer version saved this profile. Feeds and stars still sync.' : AC.last ? `Synced ${AC.last > Date.now() - 60e3 ? 'just now' : ago(AC.last) + ' ago'}` : 'Syncing…'}</span></span><button class="btn" data-acct="signout">Sign out</button></div>`
+        + (AC.stored && !off ? `<div class="setrow"><span>Stars: ${AC.stars.toLocaleString()} · ${AC.stored < 1e6 ? Math.max(1, Math.round(AC.stored / 1e3)) + ' KB' : (AC.stored / 1e6).toFixed(1) + ' MB'} in Home Assistant${AC.stored > STORED_WARN ? `<br><span class="hint" style="color:var(--text)">Over ${STORED_WARN / 1e6} MB, Home Assistant slows down: it rewrites all of it on every save, and every backup carries it. Unstarring articles you no longer need makes it smaller.</span>` : ''}</span></div>` : '')
         + (u?.is_admin ? `<div class="setrow"><span>Starter feeds for new accounts<br><span class="hint">${AC.starter ? `${AC.starter.starter.length} feeds from ${esc(AC.starter.by || 'an admin')}` : 'Not set (using built-in list)'}</span></span><button class="btn" data-acct="starter">Use my ${S.feeds.length}</button></div>` : '')
       : `<div class="setrow"><span>Not signed in<br><span class="hint">Sign in with Home Assistant to sync feeds and stars across devices.</span></span><button class="btn primary" data-acct="signin">Sign in</button></div>`)
       + `<div class="setrow"><label for="s-ha-nosync">Don't sync on this phone<br><span class="hint">Subscriptions and stars stay on this phone only.</span></label><input type="checkbox" id="s-ha-nosync" data-acct="nosync"${off ? ' checked' : ''}></div>`
@@ -8124,7 +8246,7 @@ async function accountAction(act) {
   }
   if (act === 'signout') {
     if (!await askConfirm({ title: 'Sign out of Feed Me?', body: 'Your feeds stay on this device, and stay in your Home Assistant profile.', confirmLabel: 'Sign out', danger: true })) return;
-    haSave(null); wsReset(); AC.user = null; AC.last = 0; AC.newer = 0; lsPut('feedme.signedout', '1');
+    haSave(null); wsReset(); AC.user = null; AC.last = 0; AC.newer = 0; AC.stored = 0; lsPut('feedme.signedout', '1');
     if (NAUTH) nCall('auth.signOut').catch(() => {});
     return renderAccount();
   }
