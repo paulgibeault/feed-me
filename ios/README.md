@@ -275,8 +275,9 @@ ios/scripts/store-shots.sh         # simulator: the App Store screenshots, from 
                                    # → ios/build/store-shots/<size>/NN-name.png and contact-sheet.png
 ios/scripts/check-release.sh       # Release build: no Debug-only code or demo content, ATS, export compliance, extensions
 ios/scripts/install-device.sh      # build Release and install on the paired iPhone
-ios/scripts/testflight.sh          # archive Release and upload to App Store Connect for TestFlight
-ios/scripts/testflight.sh --export-only   # archive and export an .ipa locally, no upload
+ios/scripts/release-gate.sh        # the pre-upload checks in one go (web, site, listing, check-release, selftest, uitest, authtest); --quick: JS/Python only
+ios/scripts/testflight.sh          # run the gate, archive Release, upload to App Store Connect, tag build-<N>
+ios/scripts/testflight.sh --export-only   # archive and export an .ipa locally, no upload (--skip-gate skips the gate)
 ```
 
 - Team, bundle ID and version live in `Config/Base.xcconfig`, not the project file. To sign a fork with your

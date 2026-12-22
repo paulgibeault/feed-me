@@ -2,9 +2,15 @@
 # Archive Feed Me (Release) and upload it to App Store Connect for TestFlight.
 # Needs the paid Apple Developer Program and an app record for the bundle ID: see docs/app-store.md.
 #
-# Usage: ios/scripts/testflight.sh [--export-only] [--build N]
-#   --export-only  archive and export an .ipa locally, no upload (a check that signing works)
+# Usage: ios/scripts/testflight.sh [--export-only [--skip-gate]] [--build N]
+#   --export-only  archive and export an .ipa locally, no upload (a check that signing works); uncommitted
+#                  changes are allowed (with a warning)
+#   --skip-gate    with --export-only only: don't run the release gate first
 #   --build N      build number (default: the time now, YYYYMMDDHHMM, so every upload is unique)
+# Before archiving it runs the release gate (ios/scripts/release-gate.sh; its SIM, WORK and port variables pass
+# through) and stops if a check fails. An upload needs a clean checkout; after it, the commit is tagged
+# build-<N> and the tag pushed to origin, so each TestFlight build can be traced to its commit.
+# DRY_RUN=1 does everything up to and including the gate, then stops before xcodebuild archive.
 #
 # Signs in with an App Store Connect API key when these are set (all three), otherwise with the
 # account signed in to Xcode (Settings → Accounts):
@@ -15,12 +21,14 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 MODE=upload
+SKIP_GATE=0
 BUILD=$(date +%Y%m%d%H%M)
 while [ $# -gt 0 ]; do
   case "$1" in
     --export-only|--dry-run) MODE=export ;;
+    --skip-gate) SKIP_GATE=1 ;;
     --build) BUILD=${2:?--build needs a number}; shift ;;
-    -h|--help) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "Unknown option: $1 (try --help)" >&2; exit 2 ;;
   esac
   shift
@@ -31,6 +39,7 @@ die() { printf '\nError: %s\n' "$1" >&2; shift; for l in "$@"; do printf '  %s\n
 # --- preflight -------------------------------------------------------------------------------------
 command -v xcodebuild >/dev/null || die "xcodebuild not found." "Install Xcode, then: sudo xcode-select -s /Applications/Xcode.app"
 [[ "$BUILD" =~ ^[0-9]+$ ]] || die "The build number must be digits only (got '$BUILD')."
+[ "$SKIP_GATE" = 1 ] && [ "$MODE" = upload ] && die "--skip-gate only goes with --export-only: every upload runs the release gate."
 
 AUTH=()
 if [ -n "${ASC_KEY_ID:-}${ASC_ISSUER_ID:-}${ASC_KEY_PATH:-}" ]; then
@@ -43,8 +52,11 @@ else
   AUTH_DESC="the Apple ID signed in to Xcode"
 fi
 
+# stderr is kept: with set -e a failure here used to end the script with no message at all
 SETTINGS=$(xcodebuild -project FeedMe.xcodeproj -scheme FeedMe -configuration Release \
-  -destination generic/platform=iOS -showBuildSettings 2>/dev/null)
+  -destination generic/platform=iOS -showBuildSettings 2>&1) ||
+  die "xcodebuild -showBuildSettings failed, so the team, bundle ID and version can't be read. Its last lines:" \
+    "$(tail -8 <<<"$SETTINGS")"
 setting() { awk -v k="$1" '$1 == k && $2 == "=" { sub(/^[^=]*= /, ""); print; exit }' <<<"$SETTINGS"; }
 TEAM=$(setting DEVELOPMENT_TEAM)
 BUNDLE=$(setting PRODUCT_BUNDLE_IDENTIFIER)
@@ -100,8 +112,37 @@ if [ "$FREE" = 1 ]; then
   printf 'Warning: %s\n  %s\n  %s\n' "${FREE_MSG[0]}" "${FREE_MSG[1]}" \
     "The archive should work; the App Store export is expected to fail. Continuing (--export-only)." >&2
 fi
-if [ -n "$(git status --porcelain 2>/dev/null)" ]; then
-  echo "Warning: the checkout has uncommitted changes; they go into this build." >&2
+DIRTY=$(git status --porcelain 2>/dev/null || true)
+if [ -n "$DIRTY" ]; then
+  [ "$MODE" = upload ] && die "The checkout has uncommitted changes, so this build couldn't be traced to a commit:" \
+    "$(head -10 <<<"$DIRTY")" "Commit them (or set them aside), or use --export-only to build them without uploading."
+  echo "Warning: the checkout has uncommitted changes; they go into this build (--export-only)." >&2
+fi
+COMMIT=$(git rev-parse HEAD 2>/dev/null || echo unknown)
+TAG=build-$BUILD
+if [ "$MODE" = upload ] && git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+  die "The tag $TAG already exists: that build number was used. Pick another with --build."
+fi
+
+echo "Feed Me $VERSION ($BUILD), $BUNDLE, team $TEAM, extensions ${EXT:-NO}, signing in with $AUTH_DESC"
+echo "Commit: ${COMMIT:0:7}"
+
+# --- release gate ----------------------------------------------------------------------------------
+if [ "$SKIP_GATE" = 1 ]; then
+  echo "Warning: --skip-gate: the release gate was not run; this build must not be uploaded." >&2
+else
+  echo "Running the release gate (ios/scripts/release-gate.sh) …"
+  scripts/release-gate.sh || die "The release gate failed (see its summary above). Nothing was archived or uploaded."
+  # the gate takes a while: make sure what it checked is still what gets archived
+  [ "$(git rev-parse HEAD 2>/dev/null || echo unknown)" = "$COMMIT" ] && [ "$(git status --porcelain 2>/dev/null || true)" = "$DIRTY" ] ||
+    die "The checkout changed while the release gate ran. Run this again."
+fi
+
+if [ "${DRY_RUN:-0}" = 1 ]; then
+  echo
+  echo "DRY_RUN=1: stopping before xcodebuild archive. Nothing was archived, uploaded or tagged."
+  [ "$MODE" = upload ] && echo "Without DRY_RUN this would archive, upload build $BUILD and tag ${COMMIT:0:7} as $TAG."
+  exit 0
 fi
 
 OUT=build/testflight/$BUILD
@@ -111,9 +152,6 @@ rm -rf "$OUT"; mkdir -p "$OUT"
 cp scripts/ExportOptions.plist "$OPTS"
 plutil -replace teamID -string "$TEAM" "$OPTS"
 [ "$MODE" = export ] && plutil -replace destination -string export "$OPTS"
-
-echo "Feed Me $VERSION ($BUILD), $BUNDLE, team $TEAM, extensions ${EXT:-NO}, signing in with $AUTH_DESC"
-echo "Commit: $(git rev-parse --short HEAD 2>/dev/null || echo unknown)"
 
 # --- archive ---------------------------------------------------------------------------------------
 echo "Archiving → ios/$ARCHIVE"
@@ -150,9 +188,17 @@ if [ "$MODE" = export ]; then
   exit 0
 fi
 
+# which commit made this build: a tag, pushed (the upload is done, so a failure here only warns)
+if git tag -a "$TAG" "$COMMIT" -m "TestFlight build $BUILD (Feed Me $VERSION)" && git push origin "refs/tags/$TAG"; then
+  TAGGED="Tagged ${COMMIT:0:7} as $TAG and pushed the tag."
+else
+  TAGGED="Warning: couldn't tag or push $TAG. Do it by hand: git tag -a $TAG $COMMIT -m 'TestFlight build $BUILD' && git push origin $TAG"
+fi
+
 cat <<EOF
 
 Uploaded Feed Me $VERSION build $BUILD.
+$TAGGED
 Next:
   1. App Store Connect → Apps → Feed Me Reader → TestFlight. The build shows "Processing" for 5 to 30 minutes;
      you get an email when it's ready.
