@@ -37,32 +37,35 @@ trap 'kill $P 2>/dev/null || true' EXIT
 
 # by its id: a name alone means the newest iOS, and some simulators (iPhone 15 Pro here) only have an older one
 UDID=$(xcrun simctl list devices available -j | python3 -c 'import json, sys; print(next(d["udid"] for r in json.load(sys.stdin)["devices"].values() for d in r if d["name"] == sys.argv[1]))' "$SIM")
+# the app's bundle ID, from the project (selftest-sim.sh passes its own)
+BUNDLE_ID=${BUNDLE_ID:-$(xcodebuild -project ios/FeedMe.xcodeproj -scheme FeedMe -showBuildSettings -json 2>/dev/null \
+  | python3 -c 'import json, sys; print(next(t["buildSettings"]["PRODUCT_BUNDLE_IDENTIFIER"] for t in json.load(sys.stdin) if t["target"] == "FeedMe"))')}
 xcodebuild -project ios/FeedMe.xcodeproj -scheme FeedMe -destination "id=$UDID" \
   -derivedDataPath "$WORK/dd" FEEDME_EXTENSIONS="$EXTENSIONS" build -quiet
 xcrun simctl boot "$SIM" 2>/dev/null || true
 xcrun simctl bootstatus "$SIM" -b >/dev/null
-xcrun simctl uninstall "$SIM" dev.garage.feedme 2>/dev/null || true
+xcrun simctl uninstall "$SIM" "$BUNDLE_ID" 2>/dev/null || true
 xcrun simctl install "$SIM" "$APP"
 : > "$WORK/native.log"
 
 run() { # run <phase>: launch the bundled page with -FeedMeNativeTest <phase>
   local p=$1 log="$WORK/native-$1.log"
-  xcrun simctl launch --console-pty --terminate-running-process "$SIM" dev.garage.feedme -FeedMeNativeTest "$p" \
+  xcrun simctl launch --console-pty --terminate-running-process "$SIM" "$BUNDLE_ID" -FeedMeNativeTest "$p" \
     -FeedMeNativeFeed "http://127.0.0.1:$MEDIA_PORT/feed.xml" > "$log" 2>&1 &
   local l=$!
   for _ in $(seq 1 150); do grep -q "SELFTEST native-done" "$log" && break; sleep 1; done
   [ "$p" = intents ] && xcrun simctl io "$SIM" screenshot "$WORK/native-screen.png" >/dev/null 2>&1 || true
-  kill $l 2>/dev/null || true; xcrun simctl terminate "$SIM" dev.garage.feedme 2>/dev/null || true
+  kill $l 2>/dev/null || true; xcrun simctl terminate "$SIM" "$BUNDLE_ID" 2>/dev/null || true
   grep -o "SELFTEST native-.*" "$log" | tee -a "$WORK/native.log" || true
 }
 run picker; run intents; run cold; run cold-resume; run cold-unknown
 # the widgets and the share extension, as iOS registered them from the installed app
 PLUGINS=$(xcrun simctl spawn "$SIM" pluginkit -mA 2>/dev/null || true) # whole, not piped to grep -q (pipefail)
 for x in widgets share; do
-  if grep -q "dev.garage.feedme.$x(" <<<"$PLUGINS"; then echo "SELFTEST native-plugin $x registered" | tee -a "$WORK/native.log"; fi
+  if grep -q "$BUNDLE_ID.$x(" <<<"$PLUGINS"; then echo "SELFTEST native-plugin $x registered" | tee -a "$WORK/native.log"; fi
 done
 
-DATA=$(xcrun simctl get_app_container "$SIM" dev.garage.feedme data)
+DATA=$(xcrun simctl get_app_container "$SIM" "$BUNDLE_ID" data)
 rm -rf "$WORK/widgets"; cp -R "$DATA/Documents/widgets" "$WORK/widgets" 2>/dev/null && echo "widgets drawn: $WORK/widgets/" || true
 
 python3 - "$WORK/native.log" "$EXTENSIONS" <<'PY'

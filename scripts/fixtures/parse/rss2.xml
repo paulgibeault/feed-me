@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:media="http://search.yahoo.com/mrss/">
+  <channel>
+    <title>Example News &amp; Views</title>
+    <link>https://news.example/</link>
+    <description>Stories from the example newsroom</description>
+    <image><url>https://news.example/logo.png</url><title>Example</title><link>https://news.example/</link></image>
+    <item>
+      <title>First story &#8211; with an entity</title>
+      <link>https://news.example/2026/12/first-story</link>
+      <guid isPermaLink="false">news-example-0001</guid>
+      <pubDate>Mon, 21 Dec 2026 09:30:00 GMT</pubDate>
+      <dc:creator>Jane Reporter</dc:creator>
+      <description>A short teaser.</description>
+      <content:encoded><![CDATA[<p>The <strong>full</strong> text of the first story.</p>]]></content:encoded>
+      <media:thumbnail url="https://news.example/img/first.jpg" width="240" height="135"/>
+    </item>
+    <item>
+      <title>Second story</title>
+      <guid>https://news.example/2026/12/second-story</guid>
+      <pubDate>Sun, 20 Dec 2026 18:00:00 EST</pubDate>
+      <author>desk@news.example (News Desk)</author>
+      <description>&lt;p&gt;Only a description, escaped.&lt;/p&gt;</description>
+    </item>
+    <item>
+      <title>A video</title>
+      <link>https://www.youtube.com/watch?v=dQw4w9WgXcQ</link>
+      <guid>yt-1</guid>
+      <description>Watch it.</description>
+    </item>
+    <item>
+      <title>Hostile link</title>
+      <link>javascript:alert(1)</link>
+      <guid>bad-1</guid>
+      <description>x</description>
+    </item>
+  </channel>
+</rss>

@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd" xmlns:podcast="https://podcastindex.org/namespace/1.0" xmlns:content="http://purl.org/rss/1.0/modules/content/">
+  <channel>
+    <title>The Example Podcast</title>
+    <link>https://pod.example/</link>
+    <description>Talk about examples.</description>
+    <itunes:author>Pat Host</itunes:author>
+    <itunes:image href="https://pod.example/artwork.jpg"/>
+    <item>
+      <title>Episode 42: Chapters</title>
+      <link>https://pod.example/42</link>
+      <guid isPermaLink="false">pod-example-42</guid>
+      <pubDate>Fri, 18 Dec 2026 05:00:00 +0000</pubDate>
+      <enclosure url="https://cdn.pod.example/ep42.mp3?src=rss" length="43210987" type="audio/mpeg"/>
+      <itunes:duration>1:02:03</itunes:duration>
+      <podcast:chapters url="https://pod.example/42/chapters.json" type="application/json+chapters"/>
+      <content:encoded><![CDATA[<p>In this episode:</p><p>00:00 Intro<br>05:30 The main topic<br>(12:45) Listener questions<br>1:01:00 - Outro</p>]]></content:encoded>
+    </item>
+    <item>
+      <title>Episode 41: No type on the enclosure</title>
+      <guid>pod-example-41</guid>
+      <pubDate>Fri, 11 Dec 2026 05:00:00 +0000</pubDate>
+      <enclosure url="https://cdn.pod.example/ep41.m4a" length="1000"/>
+      <itunes:duration>2730</itunes:duration>
+      <itunes:summary>Summary only.
+Line two with a link https://pod.example/notes/41.</itunes:summary>
+    </item>
+    <item>
+      <title>Video episode</title>
+      <guid>pod-example-v1</guid>
+      <enclosure url="https://cdn.pod.example/v1.mp4" length="1000" type="video/mp4"/>
+      <description>Video.</description>
+    </item>
+  </channel>
+</rss>

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>Broken &nbsp;Entities &mdash; Feed</title>
+    <link>https://broken.example/?a=1&b=2</link>
+    <description>Unescaped & ampersands and HTML entities like &eacute; &copy;</description>
+    <item>
+      <title>Caf&eacute; &amp; bar & grill</title>
+      <link>https://broken.example/item?id=1&ref=rss</link>
+      <guid>broken-1</guid>
+      <description>Fish & chips</description>
+    </item>
+  </channel>
+</rss>
