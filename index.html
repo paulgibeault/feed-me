@@ -360,27 +360,38 @@ body.menu-br #list.shows-grid{padding-bottom:calc(84px + var(--sb))}
 .post .player video{object-fit:contain}
 .post .player.ext{display:block;position:relative}.post .player.ext img{width:100%;height:100%;object-fit:cover;display:block}
 .post .player.ext span{position:absolute;inset:0;margin:auto;width:68px;height:48px;border-radius:12px;background:rgba(0,0,0,.72);color:#fff;display:grid;place-items:center;font-size:calc(24px + var(--fa))}
-/* subtle video controls & platform handoff */
-.vbar{display:flex;flex-direction:column;gap:10px;margin:-.9em 0 1.6em;font-family:var(--ui)}
-.vctl,.vplat{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.vctl .btn{min-height:38px;padding:7px 14px;border-radius:99px;font-size:calc(14px + var(--fc));font-variant-numeric:tabular-nums}
-.vctl .btn.vundo{background:var(--accent-soft);border-color:transparent;color:var(--accent);font-weight:600}
-.vctl .btn.vskip{min-width:44px;padding:7px 11px;gap:4px}
-.vctl .btn[hidden],.vplat .btn[hidden]{display:none}
-.vctl .vtime{font-size:calc(13px + var(--fc));color:var(--muted);font-variant-numeric:tabular-nums;margin-left:auto}
-.vctl .vtime:empty{display:none}
-.vpair{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.vpair .btn{min-height:36px;padding:6px 12px;border-radius:99px;font-size:calc(13px + var(--fc));font-variant-numeric:tabular-nums}
-.vpair .btn.on{background:var(--accent-soft);border-color:transparent;color:var(--accent);font-weight:600}
-.vpair .btn[hidden],.vpair[hidden]{display:none}
-.vsync{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:6px 10px;border-radius:12px;background:var(--bg2);font-size:calc(12.5px + var(--fc));color:var(--muted)}
+/* video controls: one transport row, the paired podcast as one card, YouTube handoff as quiet links */
+.vbar{display:flex;flex-direction:column;gap:12px;margin:-.9em 0 1.6em;font-family:var(--ui)}
+.vctl{display:flex;align-items:center;gap:6px;flex-wrap:nowrap;min-width:0}
+.vctl[hidden],.vctl .btn[hidden]{display:none}
+.vctl .btn{min-height:40px;padding:7px 14px;border-radius:99px;font-size:calc(14px + var(--fc));font-variant-numeric:tabular-nums;white-space:nowrap}
+.vctl .vplay{flex:none;gap:6px}
+.vctl .vplay small{font-size:calc(12.5px + var(--fc));font-weight:500;opacity:.8;margin-left:2px}
+.vctl .vbtn{flex:none;width:40px;height:40px;border-radius:50%;border:1px solid var(--border);color:var(--text)}
+.vctl .vbtn .ic{width:calc(19px*var(--sc));height:calc(19px*var(--sc))}
+.vctl .vad{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.vctl .vundo{background:var(--accent-soft);border-color:transparent;color:var(--accent);font-weight:600}
+.vctl .vbtn:last-child{margin-left:auto}
+.vpod{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:12px 14px 6px}
+.vpod-h{display:flex;align-items:center;gap:12px;min-width:0}
+.vpod-art{width:44px;height:44px;border-radius:9px;object-fit:cover;flex:none;background:var(--bg3);display:grid;place-items:center;color:var(--muted)}
+.vpod-t{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.vpod-t b{font-size:calc(14.5px + var(--fc));font-weight:600}
+.vpod-t small{font-size:calc(12.5px + var(--fc));color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.vpod-h .btn{flex:none;min-height:38px;padding:6px 14px;border-radius:99px;font-size:calc(14px + var(--fc));font-weight:600;color:var(--accent);background:var(--accent-soft);border-color:transparent}
+.vpod-row{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:10px;padding:10px 0;border-top:1px solid var(--border);font-size:calc(14px + var(--fc));cursor:pointer}
+.vpod-acts{display:flex;flex-wrap:wrap;gap:2px 14px;padding:2px 0 4px;border-top:1px solid var(--border)}
+.vlink{display:inline-flex;align-items:center;gap:5px;min-height:36px;padding:4px 0;color:var(--muted);font-size:calc(13px + var(--fc));font-variant-numeric:tabular-nums;background:none;border:0}
+.vlink .ic{width:calc(15px*var(--sc));height:calc(15px*var(--sc))}
+.vlink.on{color:var(--accent);font-weight:600}
+@media (hover:hover){.vlink:hover{color:var(--text)}}
+.vsync{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:0 0 8px;padding:6px 10px;border-radius:12px;background:var(--bg2);font-size:calc(12.5px + var(--fc));color:var(--muted)}
 .vsync[hidden]{display:none}
 .vsync .btn{min-height:30px;padding:3px 9px;border-radius:99px;font-size:calc(12.5px + var(--fc))}
 .vsync b{color:var(--text);font-variant-numeric:tabular-nums;min-width:54px;text-align:center}
-.vplat .btn{background:transparent;border-color:var(--border);color:var(--muted);font-size:calc(13px + var(--fc));min-height:36px;padding:6px 12px;border-radius:99px}
-.vplat .hint{font-size:calc(13px + var(--fa));color:var(--muted)}
-@media (hover:hover){.vplat .btn:hover{color:var(--text);background:var(--bg2)}}
-@media (prefers-reduced-motion:no-preference){.vctl .btn:active,.vpair .btn:active,.vplat .btn:active{transform:scale(.97)}}
+.vplat{display:flex;flex-wrap:wrap;gap:2px 16px;padding:0 2px}
+.vplat .vlink[hidden]{display:none}
+@media (prefers-reduced-motion:no-preference){.vctl .btn:active,.vctl .vbtn:active,.vpod-h .btn:active{transform:scale(.97)}}
 .item .kind.paired{color:var(--accent);gap:4px}
 .pair-banner{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:14px 0 0;padding:10px 12px;border-radius:12px;background:var(--accent-soft);font-size:calc(13.5px + var(--fa));line-height:1.4}
 .pair-banner>span{flex:1 1 160px;min-width:0}
@@ -557,6 +568,7 @@ body.np-open #toast{bottom:auto!important;top:calc(var(--st) + 56px);transform:t
 .btn.danger-fill:hover{filter:brightness(1.08)}
 [data-theme=dark] .btn.danger-fill{color:#141416;font-weight:600}
 .btn:disabled{opacity:.5;pointer-events:none}
+.post-foot .row2:empty{display:none}
 .post-foot{font-family:var(--ui);margin-top:3em;padding-top:1.5em;border-top:1px solid var(--border);display:flex;flex-direction:column;gap:14px}
 .next{display:block;text-align:left;padding:14px 16px;border:1px solid var(--border);border-radius:12px;width:100%}
 .next:hover{background:var(--bg2)}
@@ -906,8 +918,16 @@ dialog.fmenu.at{position:fixed;margin:0;right:auto;bottom:auto}
 .app .nav-act{min-width:44px;justify-content:center;padding:6px 10px}
 .app input[type=range]{height:44px}
 .app input[type=checkbox]:focus-visible::before{outline:2px solid var(--accent);outline-offset:2px}
+/* an on/off setting reads as an iOS switch, not a tick box */
+input[type=checkbox].sw,.app input[type=checkbox].sw{-webkit-appearance:none;appearance:none;position:relative;flex:none;width:51px;height:31px;margin:0;padding:0;border:0;border-radius:99px;background:var(--bg3);cursor:pointer;transition:background .2s}
+input[type=checkbox].sw::before,.app input[type=checkbox].sw::before{content:"";position:absolute;left:2px;top:2px;width:27px;height:27px;border:0;border-radius:50%;background:#fff;box-shadow:0 2px 4px rgba(0,0,0,.25);transform:none;transition:transform .2s}
+input[type=checkbox].sw::after,.app input[type=checkbox].sw::after{display:none}
+input[type=checkbox].sw:checked,.app input[type=checkbox].sw:checked{background:var(--accent)}
+input[type=checkbox].sw:checked::before,.app input[type=checkbox].sw:checked::before{background:#fff;transform:translateX(20px)}
+.app input[type=checkbox].sw:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.app input[type=checkbox].sw:focus-visible::before{outline:none}
 .app .np-row button{min-height:44px}
-.app .vctl .btn,.app .vpair .btn,.app .vplat .btn,.app .vsync .btn,.app .pair-item,.app .pair-cand .btn,.app .add-chip,.app .add-card .btn,.app .add-clear{min-height:44px;min-width:44px}
+.app .vctl .btn,.app .vctl .vbtn,.app .vpod-h .btn,.app .vlink,.app .vsync .btn,.app .pair-item,.app .pair-cand .btn,.app .add-chip,.app .add-card .btn,.app .add-clear{min-height:44px;min-width:44px}
 .app .add-input-wrap:has(#add-clear:not([hidden])) .input{padding-right:48px}
 .app .add-input-wrap:has(#add-paste:not([hidden])) .input{padding-right:78px}
 .app .add-paste{min-height:44px;right:0;padding:0 12px;background:none}
@@ -931,8 +951,8 @@ dialog.fmenu.at{position:fixed;margin:0;right:auto;bottom:auto}
 .dt-ax .add-input-wrap{flex-basis:100%}
 .dt-ax .pair-cand .btn,.dt-ax .add-card .btn{max-width:100%}
 .dt-ax .np-meta b{-webkit-line-clamp:3}
-.dt-ax .row2>.btn,.dt-ax .notice .btn,.dt-ax .vctl .btn,.dt-ax .vpair .btn,.dt-ax .vplat .btn{max-width:100%}
-.dt-ax .vctl .vtime{margin-left:0;flex-basis:100%}
+.dt-ax .row2>.btn,.dt-ax .notice .btn,.dt-ax .vctl .btn,.dt-ax .vpod-h .btn{max-width:100%}
+.dt-ax .vctl,.dt-ax .vpod-h{flex-wrap:wrap}
 .dt-ax #list.shows-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
 .dt-ax .show-title{-webkit-line-clamp:4}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
@@ -3445,57 +3465,10 @@ function ytHandleState(f, state, t, d) {
 function updateVideoUI() {
   const bar = $('#rbody .vbar'); if (!bar) return;
   const { a, pod, el, f } = ytCurrent(); if (!a) return;
-  const live = !!el;
-  const ctl = $('.vctl', bar); if (ctl) ctl.hidden = !live;
+  const ctl = $('.vctl', bar); if (ctl) ctl.hidden = !el;
   const t = ytPos(a, f), d = ytDur(a, f) || (pod?.dur || 0);
-  const on = !!(f && (f.state === 1 || f.state === 3));
-  const pb = $('[data-act=ytplay]', bar);
-  if (pb) {
-    const label = on ? 'Pause' : a.done || f?.state === 0 ? 'Play again' : t >= 5 ? 'Resume' : 'Play';
-    pb.innerHTML = ic(on ? 'pause' : 'play', 'fill') + label;
-    pb.setAttribute('aria-label', label === 'Resume' ? `Resume video at ${fmtTime(t)}` : label === 'Play again' ? 'Play video again' : `${label} video`);
-  }
-  const ad = $('[data-act=ytad]', bar), un = $('[data-act=ytundo]', bar);
-  const run = YTW.run && YTW.run.aid === a.id ? YTW.run : null;
-  if (ad) {
-    ad.innerHTML = ic('skipad') + (run ? fmtTime(run.n) + ' skipped' : 'Skip ad');
-    ad.setAttribute('aria-label', 'Skip ad, ahead 1 minute' + (run ? `, ${fmtTime(run.n)} skipped so far` : ''));
-  }
-  if (un) un.hidden = !run;
-  const tm = $('.vtime', bar);
-  if (tm) tm.textContent = t >= 1 || d ? `${fmtTime(t)}${d ? ' / ' + fmtTime(d) : ''}` : '';
-  const ho = $('[data-act=ythandoff]', bar);
-  if (ho && pod) {
-    const enabled = handoffEnabledFor(a);
-    ho.classList.toggle('on', enabled);
-    ho.setAttribute('aria-pressed', String(enabled));
-    ho.innerHTML = ic('headphones') + (enabled ? 'Pocket audio: On' : 'Pocket audio: Off');
-  }
-  const pdl = $('[data-act=pairdl]', bar);
-  if (pdl && pod) {
-    const x = DL.get(pod.id), waiting = x?.state === 'progress' && !x.p && S.settings.dlWifi && NET.unmetered === false;
-    pdl.innerHTML = !x ? ic('download') + 'Download audio' : x.state === 'done' ? ic('check') + 'Audio saved' : ic('download') + (waiting ? 'Waiting for Wi-Fi' : Math.round((x.p || 0) * 100) + '%');
-    pdl.title = !x ? 'Download paired podcast audio for offline & instant pocket handoff' : x.state === 'done' ? 'Remove downloaded audio' : 'Cancel download';
-  }
-  const off = epOffset(a.id, a.feedId);
-  const sb = $('[data-act=ytsync]', bar);
-  if (sb && pod) {
-    const sign = off > 0 ? '+' : off < 0 ? '−' : '';
-    sb.classList.toggle('on', YTW.showSyncBar || off !== 0);
-    sb.innerHTML = ic('sliders') + (off ? `Align ${sign}${Math.abs(off)}s` : 'Align');
-  }
-  const syncRow = $('.vsync', bar);
-  if (syncRow && pod) {
-    syncRow.hidden = !YTW.showSyncBar;
-    const val = $('.vsync b', bar);
-    if (val) val.textContent = off === 0 ? '0s' : `${off > 0 ? '+' : '−'}${Math.abs(off)}s`;
-  }
-  const op = $('[data-act=ytopen]', bar);
-  if (op) {
-    const cont = t >= 5 && !a.done;
-    op.innerHTML = ic('external') + (cont ? `Continue in YouTube · ${fmtTime(t)}` : 'Open in YouTube');
-    op.setAttribute('aria-label', cont ? `Continue in YouTube at ${fmtTime(t)}` : 'Open in YouTube');
-  }
+  vbarLabels(bar, { a, pod, t, d, on: !!(f && (f.state === 1 || f.state === 3)), f });
+  miniDup();
 }
 // listen to our player page in the app, or YouTube's own embed on the web
 addEventListener('message', e => {
@@ -3998,9 +3971,16 @@ function tick() {
   if (S.selectedId === P.id || pairRole(S.articles.get(S.selectedId)).pod?.id === P.id) updateEpisodeUI();
   npTick();
 }
+// the paired podcast, paused, under its own video is the same show twice: the video's controls and Listen stand in for
+// the mini player until the audio plays or the reader closes
+function miniDup() {
+  const a = S.articles.get(P.id);
+  const dup = !!a && !playing() && document.body.classList.contains('reading') && pairRole(S.articles.get(S.selectedId)).pod?.id === P.id;
+  document.body.classList.toggle('has-mini', !!a && !dup);
+}
 function updateMini() {
   const a = S.articles.get(P.id);
-  document.body.classList.toggle('has-mini', !!a);
+  miniDup();
   if (!a) { npHide(); return; }
   $('#mini-art').src = a.image || '';
   $('#mini-title').textContent = a.title;
@@ -5344,7 +5324,7 @@ function readerHtml(a) {
     ${showFull ? `<div class="notice">${ic('doc')}<span>Showing text extracted from the original page.</span><button class="btn" data-act="full">Show feed version</button></div>` : ''}
     <div class="content">${content || `<p>${esc(notesArt.text || a.text)}</p>`}</div>
     <div class="post-foot">
-      <div class="row2">${vid ? `<button type="button" class="btn" data-act="ytopen">${ic('external')} Watch on YouTube</button>` : artLink ? `<a class="btn" href="${esc(artLink)}" target="_blank" rel="noopener noreferrer">${ic('external')} ${a.audio ? 'Episode page on' : 'Read on'} ${esc(host(artLink) || 'site')}</a>` : ''}</div>
+      <div class="row2">${vid ? '' /* the video bar has the YouTube link */ : artLink ? `<a class="btn" href="${esc(artLink)}" target="_blank" rel="noopener noreferrer">${ic('external')} ${a.audio ? 'Episode page on' : 'Read on'} ${esc(host(artLink) || 'site')}</a>` : ''}</div>
       ${nx ? `<button class="next" data-act="next" data-id="${esc(nx.id)}"><small>Up next</small><b>${esc(nx.title)}</b><span>${esc(S.feedMap.get(nx.feedId)?.title || '')} · ${ago(nx.date)}</span></button>` : `<p class="hint">That's the end of this list. ✨</p>`}
     </div>
   </article>`;
@@ -5379,48 +5359,95 @@ function videoBar(a, pod = null, id = S.selectedId) {
   const qn = tvQueueFrom(id).length;
   const hasApp = nativeHas('openApp');
   const t = a.pos || 0, d = a.dur || pod?.dur || 0, cont = t >= 5 && !a.done;
-  const playLabel = a.done ? 'Play again' : cont ? 'Resume' : 'Play';
   const f = S.feedMap.get(a.feedId), pf = pairedFeed(f);
-  const off = epOffset(a.id, a.feedId);
   const hoOn = handoffEnabledFor(a);
-  const pairRow = pod ? `
-    <div class="vpair">
-      <button type="button" class="btn" data-act="pairlisten" data-aid="${esc(pod.id)}" title="Play the paired podcast audio now">${ic('headphones')}Listen</button>
-      <button type="button" class="btn${hoOn ? ' on' : ''}" data-act="ythandoff" aria-pressed="${hoOn}">${ic('headphones')}${hoOn ? 'Pocket audio: On' : 'Pocket audio: Off'}</button>
-      ${APP_DL ? `<button type="button" class="btn" data-act="pairdl" data-aid="${esc(pod.id)}"></button>` : ''}
-      <button type="button" class="btn${YTW.showSyncBar || off ? ' on' : ''}" data-act="ytsync" title="Adjust audio offset for podcast ads/intros">${ic('sliders')}${off ? `Align ${off > 0 ? '+' : '−'}${Math.abs(off)}s` : 'Align'}</button>
-      <button type="button" class="btn" data-act="linkep" data-aid="${esc(a.id)}" title="Change linked podcast episode">${ic('link')}Episode</button>
-    </div>
-    <div class="vsync"${YTW.showSyncBar ? '' : ' hidden'}>
-      <span>Audio vs video</span>
-      <button type="button" class="btn" data-act="ytsyncadj" data-dt="-30">−30s</button>
-      <button type="button" class="btn" data-act="ytsyncadj" data-dt="-15">−15s</button>
-      <b>${off === 0 ? '0s' : `${off > 0 ? '+' : '−'}${Math.abs(off)}s`}</b>
-      <button type="button" class="btn" data-act="ytsyncadj" data-dt="15">+15s</button>
-      <button type="button" class="btn" data-act="ytsyncadj" data-dt="30">+30s</button>
-      <button type="button" class="btn" data-act="ytsyncreset">Reset</button>
+  const art = pod ? (pod.image || S.feedMap.get(pod.feedId)?.image || '') : '';
+  // the paired podcast is one card: what it is, its state, one way to listen, and one setting; tuning hides behind quiet links
+  const pairCard = pod ? `
+    <div class="vpod" role="group" aria-label="Podcast version">
+      <div class="vpod-h">
+        ${art ? `<img class="vpod-art" src="${esc(art)}" alt="" referrerpolicy="no-referrer">` : `<span class="vpod-art">${ic('headphones')}</span>`}
+        <span class="vpod-t"><b>Podcast version</b><small>${esc(S.feedMap.get(pod.feedId)?.title || '')}</small></span>
+        <button type="button" class="btn" data-act="pairlisten" data-aid="${esc(pod.id)}" title="Play the paired podcast audio now">${ic('headphones')}Listen</button>
+      </div>
+      <label class="vpod-row"><span>Keep playing as audio when locked</span><input type="checkbox" class="sw" role="switch" data-act="ythandoff"${hoOn ? ' checked' : ''}></label>
+      <div class="vpod-acts">
+        ${APP_DL ? `<button type="button" class="vlink" data-act="pairdl" data-aid="${esc(pod.id)}"></button>` : ''}
+        <button type="button" class="vlink" data-act="ytsync" title="Adjust audio offset for podcast ads/intros"></button>
+        <button type="button" class="vlink" data-act="linkep" data-aid="${esc(a.id)}">Change episode</button>
+      </div>
+      <div class="vsync" hidden>
+        <span>Audio vs video</span>
+        <button type="button" class="btn" data-act="ytsyncadj" data-dt="-30">−30s</button>
+        <button type="button" class="btn" data-act="ytsyncadj" data-dt="-15">−15s</button>
+        <b></b>
+        <button type="button" class="btn" data-act="ytsyncadj" data-dt="15">+15s</button>
+        <button type="button" class="btn" data-act="ytsyncadj" data-dt="30">+30s</button>
+        <button type="button" class="btn" data-act="ytsyncreset">Reset</button>
+      </div>
     </div>`
-    : pf ? `<div class="vpair"><button type="button" class="btn" data-act="linkep" data-aid="${esc(a.id)}">${ic('link')}Link podcast episode…</button></div>`
+    : pf ? `<div class="vplat"><button type="button" class="vlink" data-act="linkep" data-aid="${esc(a.id)}">${ic('link')}Link podcast episode…</button></div>`
     : '';
-  const pairFeedBtn = !pf ? `<button type="button" class="btn" data-act="pairfeed" data-fid="${esc(a.feedId)}">${ic('link')}Pair podcast…</button>` : '';
-  return `<div class="vbar">
-    <div class="vctl" role="toolbar" focusgroup="toolbar wrap" aria-label="Video controls">
-      <button type="button" class="btn primary" data-act="ytplay" aria-label="${cont ? `Resume video at ${fmtTime(t)}` : a.done ? 'Play video again' : 'Play video'}">${ic('play', 'fill')}${playLabel}</button>
-      <button type="button" class="btn vskip" data-act="ytback" title="Back 15 seconds" aria-label="Back 15 seconds in video">${ic('rew')}15</button>
-      <button type="button" class="btn" data-act="ytad" title="Skip ahead 1 minute" aria-label="Skip ad, ahead 1 minute">${ic('skipad')}Skip ad</button>
+  const html = `<div class="vbar">
+    <div class="vctl" role="toolbar" aria-label="Video controls">
+      <button type="button" class="btn primary vplay" data-act="ytplay"></button>
+      <button type="button" class="iconbtn vbtn" data-act="ytback" title="Back 15 seconds" aria-label="Back 15 seconds in video">${ic('rew')}</button>
+      <button type="button" class="btn vad" data-act="ytad" title="Skip ahead 1 minute"></button>
       <button type="button" class="btn vundo" data-act="ytundo" title="Go back to where you started skipping" aria-label="Undo skipping" hidden>Undo</button>
-      ${nx ? `<button type="button" class="btn" data-act="ytnext" title="Next: ${esc(nx.title)}" aria-label="Next: ${esc(nx.title)}">${ic('next')}Next</button>` : ''}
-      <span class="vtime">${t >= 1 || d ? `${fmtTime(t)}${d ? ' / ' + fmtTime(d) : ''}` : ''}</span>
+      ${nx ? `<button type="button" class="iconbtn vbtn" data-act="ytnext" title="Next: ${esc(nx.title)}" aria-label="Next video: ${esc(nx.title)}">${ic('next')}</button>` : ''}
     </div>
-    ${pairRow}
+    ${pairCard}
     <div class="vplat">
-      <button type="button" class="btn" data-act="ytopen" aria-label="${cont ? `Continue in YouTube at ${fmtTime(t)}` : 'Open in YouTube'}">${ic('external')}${cont ? `Continue in YouTube · ${fmtTime(t)}` : 'Open in YouTube'}</button>
-      ${hasApp && qn > 1 ? `<button type="button" class="btn" data-act="ytqueue" aria-label="Queue ${qn} in YouTube, unread videos">${ic('list')}Queue ${qn} in YouTube</button>` : ''}
-      ${pairFeedBtn}
+      <button type="button" class="vlink" data-act="ytopen"></button>
+      ${hasApp && qn > 1 ? `<button type="button" class="vlink" data-act="ytqueue" aria-label="Queue ${qn} unread videos in YouTube">${ic('list')}Queue ${qn} in YouTube</button>` : ''}
+      ${!pf ? `<button type="button" class="vlink" data-act="pairfeed" data-fid="${esc(a.feedId)}">${ic('link')}Pair podcast…</button>` : ''}
     </div>
   </div>`;
+  // labels come from one place (vbarLabels), so the first paint and every update agree
+  const tpl = document.createElement('template'); tpl.innerHTML = html;
+  vbarLabels(tpl.content.firstElementChild, { a, pod, t, d, on: false, f: null });
+  return tpl.innerHTML;
+}
+function vbarLabels(bar, { a, pod, t, d, on, f }) {
+  const pb = $('[data-act=ytplay]', bar);
+  if (pb) {
+    const label = on ? 'Pause' : a.done || f?.state === 0 ? 'Play again' : t >= 5 ? 'Resume' : 'Play';
+    pb.innerHTML = ic(on ? 'pause' : 'play', 'fill') + label + (label === 'Resume' || on ? `<small>${fmtTime(t)}</small>` : '') // the total is in the byline;
+    pb.setAttribute('aria-label', label === 'Resume' ? `Resume video at ${fmtTime(t)}` : label === 'Play again' ? 'Play video again' : `${label} video`);
+  }
+  const ad = $('[data-act=ytad]', bar), un = $('[data-act=ytundo]', bar);
+  const run = YTW.run && YTW.run.aid === a.id ? YTW.run : null;
+  if (ad) {
+    ad.innerHTML = ic('skipad') + (run ? fmtTime(run.n) + ' skipped' : 'Skip ad');
+    ad.setAttribute('aria-label', 'Skip ad, ahead 1 minute' + (run ? `, ${fmtTime(run.n)} skipped so far` : ''));
+  }
+  if (un) un.hidden = !run;
+  const ho = $('[data-act=ythandoff]', bar);
+  if (ho && pod) ho.checked = handoffEnabledFor(a);
+  const pdl = $('[data-act=pairdl]', bar);
+  if (pdl && pod) {
+    const x = DL.get(pod.id), waiting = x?.state === 'progress' && !x.p && S.settings.dlWifi && NET.unmetered === false;
+    pdl.innerHTML = !x ? ic('download') + 'Download audio' : x.state === 'done' ? ic('check') + 'Audio saved' : ic('download') + (waiting ? 'Waiting for Wi-Fi' : Math.round((x.p || 0) * 100) + '%');
+    pdl.title = !x ? 'Download paired podcast audio for offline & instant pocket handoff' : x.state === 'done' ? 'Remove downloaded audio' : 'Cancel download';
+  }
+  const off = epOffset(a.id, a.feedId), offTxt = off === 0 ? '0s' : `${off > 0 ? '+' : '−'}${Math.abs(off)}s`;
+  const sb = $('[data-act=ytsync]', bar);
+  if (sb && pod) {
+    sb.classList.toggle('on', YTW.showSyncBar || off !== 0);
+    sb.setAttribute('aria-expanded', String(!!YTW.showSyncBar));
+    sb.innerHTML = ic('sliders') + (off ? `Aligned ${offTxt}` : 'Align audio');
+  }
+  const syncRow = $('.vsync', bar);
+  if (syncRow && pod) { syncRow.hidden = !YTW.showSyncBar; const val = $('b', syncRow); if (val) val.textContent = offTxt; }
+  const op = $('[data-act=ytopen]', bar);
+  if (op) {
+    const cont = t >= 5 && !a.done;
+    op.innerHTML = ic('external') + (cont ? `Continue in YouTube at ${fmtTime(t)}` : 'Open in YouTube');
+    op.setAttribute('aria-label', cont ? `Continue in YouTube at ${fmtTime(t)}` : 'Open in YouTube');
+  }
 }
 function updateReaderBar() {
+  miniDup(); // another article: the mini player may be needed again
   const a = S.articles.get(S.selectedId); if (!a) return;
   const rb = $('#btn-read'), sb = $('#btn-star'), fb = $('#btn-full');
   rb.innerHTML = ic('dot', a.read ? '' : 'fill'); rb.title = a.read ? 'Mark unread (m)' : 'Mark read (m)'; rb.classList.toggle('on', !a.read);
@@ -5620,7 +5647,7 @@ function selectArticle(id, { fromList = false } = {}) {
   const li = $(`#list .item[data-id="${CSS.escape(id)}"]`);
   if (li) { li.classList.add('sel'); li.classList.replace('unread', 'read'); if (!fromList) li.scrollIntoView({ block: 'nearest' }); }
   if (isPhone() && !document.body.classList.contains('reading')) {
-    document.body.classList.add('reading');
+    document.body.classList.add('reading'); miniDup();
     history.pushState({ reader: 1 }, '');
   }
   renderReader();
@@ -5640,7 +5667,7 @@ function focusSoon(el) {
 function closeReader() {
   ytClearActive(true);
   const was = document.body.classList.contains('reading');
-  document.body.classList.remove('reading'); a11yLayers(); // the list isn't inert now, so it can take the focus
+  document.body.classList.remove('reading'); miniDup(); a11yLayers(); // the list isn't inert now, so it can take the focus
   doctorSync(true);
   // VoiceOver (and the keyboard) carry on from the article that was open
   if (was && isPhone() && S.selectedId) focusSoon($(`#list .item[data-id="${CSS.escape(S.selectedId)}"] > .inner`));
