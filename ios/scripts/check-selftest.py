@@ -128,7 +128,7 @@ def fetch_and_https(fs, hs, check, site):
     """The fetch and https steps: the app's own fetch, a refresh, and http addresses asked for over https.
     `check` asserts; `site` is for results that hang on one third-party site (a warning with NETWORK=1)."""
     f = js(fs) or {}
-    check(isinstance(f.get('feed'), dict) and f['feed'].get('via') == 'app' and f['feed'].get('result', 0) > 0, f"{fs}: a feed through the app ({f.get('feed')})")
+    check(isinstance(f.get('feed'), dict) and f['feed'].get('app') is True and f['feed'].get('result', 0) > 0, f"{fs}: a feed through the app ({f.get('feed')})")
     check(isinstance(f.get('page'), dict) and f['page'].get('result') is True, f"{fs}: a page through the app ({f.get('page')})")
     check(f.get('missing') == 'HTTP 404', f"{fs}: a missing page is a 404 ({f.get('missing')})")
     site(not f.get('failed') and f.get('refreshed') == f.get('feeds') and f.get('feeds', 0) > 0, f"{fs}: refresh of every feed ({f.get('refreshed')} of {f.get('feeds')}; {f.get('failed')})")

@@ -559,6 +559,34 @@ try {
     check('a sync that gets through takes the line away', await A.ev(() => $('#sync-due').hidden));
   });
 
+  await scenario('leaving the screen and coming back (onVisibility: #41, #59, #67)', async () => {
+    await mock.reset({ users: { u1: profile([feed('f1', 'One')]) } });
+    const A = await device('A', {});
+    const order = await A.ev(async () => {
+      const seen = [], wrap = (name, real) => function (...a) { seen.push(name); return real.apply(this, a); };
+      // what each step calls, recorded in order (refreshAll and homeTick only recorded: no feeds to fetch here)
+      savePos = wrap('savePos', savePos); ytSavePos = wrap('ytSavePos', ytSavePos); flush = wrap('flush', flush);
+      savePlace = wrap('savePlace', savePlace); syncKeepAlive = wrap('syncKeepAlive', syncKeepAlive); sendSnapshot = wrap('sendSnapshot', sendSnapshot);
+      syncNudge = wrap('syncNudge', syncNudge); renderSyncDue = wrap('renderSyncDue', renderSyncDue);
+      refreshAll = async () => { seen.push('refreshAll'); }; homeTick = async () => { seen.push('homeTick'); };
+      const set = hidden => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden }); document.dispatchEvent(new Event('visibilitychange')); };
+      T.edit('f1', { title: 'Renamed before leaving' }); // a change waiting to sync (its timer running)
+      snapTimer = setTimeout(() => {}, 1e6); // a widget snapshot due
+      set(true); const leave = seen.splice(0);
+      while (AC.busy) await AC.busy;
+      S.lastRefresh = 0; AC.last = 0; // a stale refresh, a sync not heard from for a while
+      await new Promise(r => setTimeout(r, 50)); seen.length = 0; // (what the sync above called as it ended)
+      set(false); const back = seen.splice(0);
+      delete document.hidden; while (AC.busy) await AC.busy;
+      return { leave, back };
+    });
+    check('leaving: positions, then flush (#41) and the list\'s place, then the sync held awake (#59), then the widgets',
+      order.leave.join() === 'savePos,ytSavePos,flush,savePlace,syncKeepAlive,sendSnapshot', order.leave.join());
+    check('…and the change went out', (await mock.doc('u1')).feeds.some(f => f.title === 'Renamed before leaving'));
+    check('coming back: the stale refresh, the sync nudge (#59), Home (#67), the last-synced line',
+      order.back.join() === 'refreshAll,syncNudge,homeTick,renderSyncDue', order.back.join());
+  });
+
   // These wait (5 to 15 s each) for something to happen on its own, so they run side by side, one person each.
   await scenario('waiting: Decide later, offline and back, a hung HA', async () => {
     await mock.reset({ users: { u1: profile([feed('f1', 'One')]), u2: profile([feed('b1', 'Ben feed')]) }, system: starter });

@@ -82,23 +82,21 @@ enum SelfTest {
             // NPR, the starter feeds, httpbin, httpforever and acast (fetch-net, https-net). Without it the app runs in
             // its no-internet mode (OfflineGuard.swift) and the same paths are checked on the local servers (fetch, https).
             if network {
-                // the app's own fetch: with no proxies a real feed can only load through it (direct is blocked by CORS)
+                // the app's own fetch (APP_FETCH): a real feed can only load through it (a direct fetch is blocked by CORS)
                 let fetchJS = """
-                const keep = S.settings.proxies; S.settings.proxies = [];
                 const out = {};
-                try { const r = await fetchVia('https://feeds.npr.org/1001/rss.xml', null, t => t.length); out.feed = r; } catch (e) { out.feed = e.message; }
-                try { const r = await fetchVia('https://www.npr.org/', null, t => /<html/i.test(t), { page: true }); out.page = r; } catch (e) { out.page = e.message; }
-                try { await fetchVia('https://www.npr.org/no-such-page-feedme-selftest', null); out.missing = 'loaded?'; } catch (e) { out.missing = e.message; }
+                try { out.feed = { app: APP_FETCH, result: await fetchText('https://feeds.npr.org/1001/rss.xml', t => t.length) }; } catch (e) { out.feed = e.message; }
+                try { out.page = { app: APP_FETCH, result: await fetchText('https://www.npr.org/', t => /<html/i.test(t)) }; } catch (e) { out.page = e.message; }
+                try { await fetchText('https://www.npr.org/no-such-page-feedme-selftest'); out.missing = 'loaded?'; } catch (e) { out.missing = e.message; }
                 // a full refresh of every subscribed feed, as away from home: no proxy at all (with none, the ticked
                 // first-launch topics, as a new install would take them, so the starter feeds are what gets refreshed)
                 if (!S.feeds.length) { if (!AC.welcome?.topics) welcomeOpen(TOPICS(), { topics: true }); welcomeDone(); }
                 while (S.refreshing) await new Promise(r => setTimeout(r, 300));
-                S.feeds.forEach(f => { delete f.via; delete f.error; });
+                S.feeds.forEach(f => { delete f.error; });
                 await refreshAll(S.feeds, { quiet: true });
                 out.feeds = S.feeds.length;
                 out.failed = S.feeds.filter(f => f.error).map(f => host(f.url) + ': ' + f.error);
-                out.refreshed = S.feeds.filter(f => !f.error).length; out.storedApp = S.feeds.filter(f => f.via === 'app').length;
-                S.settings.proxies = keep;
+                out.refreshed = S.feeds.filter(f => !f.error).length;
                 return JSON.stringify(out);
                 """
                 let fetched = (try? await web.callAsyncJavaScript(fetchJS, contentWorld: .page)) as? String ?? "null"
@@ -106,15 +104,14 @@ enum SelfTest {
                 // no http to the internet (ATS): http feeds, redirects, pictures and episodes go over https instead,
                 // and a site with no https says so plainly
                 let httpsJS = """
-                const keep = S.settings.proxies; S.settings.proxies = [];
                 const out = { feeds: {} };
                 const feeds = \(json(checkFeeds)).split('\\n').map(x => x.trim()).filter(Boolean);
-                await Promise.all(feeds.map(async u => { try { const r = await fetchVia(u, null, t => parseFeed(t, u).items.length); out.feeds[u] = r.via + ' ' + r.result + ' items'; } catch (e) { out.feeds[u] = 'FAILED ' + e.message; } }));
+                await Promise.all(feeds.map(async u => { try { const n = await fetchText(u, t => parseFeed(t, u).items.length); out.feeds[u] = (APP_FETCH ? 'app ' : 'direct ') + n + ' items'; } catch (e) { out.feeds[u] = 'FAILED ' + e.message; } }));
                 const r = await window.native.call('fetch', { url: 'http://www.npr.org/rss/rss.php?id=1001' }); out.finalUrl = r.url;
                 const say = async (k, url) => { try { const x = await window.native.call('fetch', { url }); out[k] = x.status + ' ' + x.url; } catch (e) { out[k] = String(e.message || e); } };
                 await say('httpOnly', 'http://httpforever.com/'); // no https at all: must say so
                 await say('redirect', 'https://httpbin.org/redirect-to?url=http%3A%2F%2Fexample.com%2F'); // followed over https
-                try { await fetchVia('http://httpforever.com/', null); out.httpOnlyPage = 'loaded?'; } catch (e) { out.httpOnlyPage = e.message; }
+                try { await fetchText('http://httpforever.com/'); out.httpOnlyPage = 'loaded?'; } catch (e) { out.httpOnlyPage = e.message; }
                 out.toHttps = [toHttps('http://example.com/a.jpg'), toHttps('http://127.0.0.1:8/x'), toHttps('http://mac.local/x'), toHttps('http://localhost/x')];
                 const img = new Image(); document.body.append(img);
                 const done = new Promise(res => { img.onload = res; setTimeout(res, 8000); });
@@ -132,34 +129,31 @@ enum SelfTest {
                 const dl = new Promise(res => { window.native.on('download', x => { if (x.key === 'st-https' && (x.p > 0 || x.state !== 'progress')) res(x.state + ' ' + (x.p || 0) + (x.error ? ' ' + x.error : '')); }); setTimeout(() => res('timeout'), 20000); });
                 await window.native.call('download.start', { key: 'st-https', url: 'http://sphinx.acast.com/p/open/s/6317334a1d831c0012694122/e/6b03e7e05b787c2d4bede0f7/media.mp3' });
                 out.download = await dl; await window.native.call('download.remove', { key: 'st-https' });
-                S.settings.proxies = keep;
                 return JSON.stringify(out);
                 """
                 let https = (try? await web.callAsyncJavaScript(httpsJS, contentWorld: .page)) as? String ?? "null"
                 NSLog("SELFTEST https-net %@", https)
             }
             let h = hosts(audio)
-            // the app's own fetch: with no proxies a feed can only load through it (direct is blocked by CORS); then a
+            // the app's own fetch (APP_FETCH): a feed can only load through it (a direct fetch is blocked by CORS); then a
             // refresh of the self-test's feeds, one of them on an http address the app must ask for over https
             let fetchJS = """
             const B = \(json(h.base)), T = \(json(h.tls));
-            const keep = S.settings.proxies; S.settings.proxies = [];
             const out = {};
-            try { out.feed = await fetchVia(B + 'news.xml', null, t => parseFeed(t, B + 'news.xml').items.length); } catch (e) { out.feed = e.message; }
-            try { out.page = await fetchVia(B + 'article.html', null, t => /<html/i.test(t), { page: true }); } catch (e) { out.page = e.message; }
-            try { await fetchVia(B + 'no-such-page-feedme-selftest', null); out.missing = 'loaded?'; } catch (e) { out.missing = e.message; }
+            try { out.feed = { app: APP_FETCH, result: await fetchText(B + 'news.xml', t => parseFeed(t, B + 'news.xml').items.length) }; } catch (e) { out.feed = e.message; }
+            try { out.page = { app: APP_FETCH, result: await fetchText(B + 'article.html', t => /<html/i.test(t)) }; } catch (e) { out.page = e.message; }
+            try { await fetchText(B + 'no-such-page-feedme-selftest'); out.missing = 'loaded?'; } catch (e) { out.missing = e.message; }
             // a new install's first-launch topics (their feeds are on the internet): none taken; the self-test's feeds instead
             if (AC.welcome) { document.querySelectorAll('#w-list input[data-u]').forEach(i => { i.checked = false; }); welcomeDone(); }
             while (S.refreshing) await new Promise(r => setTimeout(r, 300));
             const mine = [[B + 'news.xml', 'Self-test news'], [T + 'news2.xml', 'Self-test news over https']]
               .map(([url, title]) => S.feeds.find(f => f.url === url) || { id: hash(url), url, title, folder: '', siteUrl: '', error: '' });
-            mine.forEach(f => { if (!S.feeds.includes(f)) S.feeds.push(f); delete f.via; delete f.error; }); buildFeedMap(); saveFeeds();
+            mine.forEach(f => { if (!S.feeds.includes(f)) S.feeds.push(f); delete f.error; }); buildFeedMap(); saveFeeds();
             await refreshAll(mine, { quiet: true });
             out.feeds = mine.length;
             out.failed = mine.filter(f => f.error).map(f => f.url + ': ' + f.error);
-            out.refreshed = mine.filter(f => !f.error).length; out.storedApp = mine.filter(f => f.via === 'app').length;
+            out.refreshed = mine.filter(f => !f.error).length;
             out.articles = [...S.articles.values()].filter(a => mine.some(f => f.id === a.feedId)).length;
-            S.settings.proxies = keep;
             return JSON.stringify(out);
             """
             let fetched = (try? await web.callAsyncJavaScript(fetchJS, contentWorld: .page)) as? String ?? "null"
@@ -169,14 +163,13 @@ enum SelfTest {
             // a certificate selftest-sim.sh adds to the simulator); the page's server has no https at all.
             let httpsJS = """
             const T = \(json(h.tls)), TS = \(json(h.tls.replacingOccurrences(of: "http://", with: "https://"))), PLAIN = \(json(h.plain));
-            const keep = S.settings.proxies; S.settings.proxies = [];
             const out = { feeds: {} };
-            try { const r = await fetchVia(T + 'news2.xml', null, t => parseFeed(t, T + 'news2.xml').items.length); out.feeds[T + 'news2.xml'] = r.via + ' ' + r.result + ' items'; } catch (e) { out.feeds[T + 'news2.xml'] = 'FAILED ' + e.message; }
+            try { const n = await fetchText(T + 'news2.xml', t => parseFeed(t, T + 'news2.xml').items.length); out.feeds[T + 'news2.xml'] = (APP_FETCH ? 'app ' : 'direct ') + n + ' items'; } catch (e) { out.feeds[T + 'news2.xml'] = 'FAILED ' + e.message; }
             try { out.finalUrl = (await window.native.call('fetch', { url: T + 'news2.xml' })).url; } catch (e) { out.finalUrl = 'FAILED ' + e.message; }
             const say = async (k, url) => { try { const x = await window.native.call('fetch', { url }); out[k] = x.status + ' ' + x.url; } catch (e) { out[k] = String(e.message || e); } };
             await say('httpOnly', PLAIN); // no https at all: must say so
             await say('redirect', TS + 'redirect?to=' + encodeURIComponent(T + 'news2.xml')); // to an http address: followed over https
-            try { await fetchVia(PLAIN, null); out.httpOnlyPage = 'loaded?'; } catch (e) { out.httpOnlyPage = e.message; }
+            try { await fetchText(PLAIN); out.httpOnlyPage = 'loaded?'; } catch (e) { out.httpOnlyPage = e.message; }
             out.toHttps = [toHttps('http://example.com/a.jpg'), toHttps('http://127.0.0.1:8/x'), toHttps('http://mac.local/x'), toHttps('http://localhost/x')];
             const img = new Image(); document.body.append(img);
             const done = new Promise(res => { img.onload = res; setTimeout(res, 8000); });
@@ -193,7 +186,6 @@ enum SelfTest {
             const dl = new Promise(res => { window.native.on('download', x => { if (x.key === 'st-https' && (x.p > 0 || x.state !== 'progress')) res(x.state + ' ' + (x.p || 0) + (x.error ? ' ' + x.error : '')); }); setTimeout(() => res('timeout'), 20000); });
             await window.native.call('download.start', { key: 'st-https', url: T + 'episode2.m4a' });
             out.download = await dl; await window.native.call('download.remove', { key: 'st-https' });
-            S.settings.proxies = keep;
             return JSON.stringify(out);
             """
             let https = (try? await web.callAsyncJavaScript(httpsJS, contentWorld: .page)) as? String ?? "null"
@@ -434,7 +426,7 @@ enum SelfTest {
           t: P.el && Math.round(P.el.currentTime * 10) / 10, d: P.el && Math.round(P.el.duration), paused: P.el && P.el.paused,
           mini: document.body.classList.contains('has-mini'), miniTitle: document.querySelector('#mini-title')?.textContent,
           miniSub: document.querySelector('#mini-sub')?.textContent, btn: document.querySelector('#mini-play')?.getAttribute('aria-label'),
-          dl: (DL.get('selftest') || {}).state || null, done: !!S.articles.get('selftest')?.done, pos: S.articles.get('selftest')?.pos, ms: MS })
+          dl: (DL.get('selftest') || {}).state || null, done: !!S.articles.get('selftest')?.done, pos: S.articles.get('selftest')?.pos })
         """
         let page = (try? await web.evaluateJavaScript(js, contentWorld: .page)) as? String ?? "null"
         let native = AudioEngine.shared.state()
