@@ -71,6 +71,10 @@ check(re.search(r'SELFTEST done', log), 'done: the self-test finished')
 for s in STEPS + ['download', 'curate']:  # local steps: no FAILED anywhere
     r = raw(s)
     check(r is None or 'FAILED' not in r, f'{s}: reports FAILED: {(r or "")[:200]}')
+# steps that log `SELFTEST <step> ok` or `SELFTEST <step> FAILED …` (#42 AVKit's buttons, #45 the widget)
+for s in ['avkit-pause', 'avkit-play', 'widget-pause']:
+    r = raw(s)
+    check(r is not None and r.startswith('ok'), f'{s}: {(r or "not logged")[:200]}')
 
 # downloading the episode first: it then plays from the file
 d = js('download') or {}

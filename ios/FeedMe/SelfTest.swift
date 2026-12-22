@@ -217,9 +217,15 @@ enum SelfTest {
             _ = try? await web.evaluateJavaScript(js, contentWorld: .page)
             try? await Task.sleep(for: .seconds(4))
             await log(web, "playing")
+            let reloads = AudioEngine.shared.widgetReloads
             AudioEngine.shared.toggle() // AirPods click: pause
             try? await Task.sleep(for: .seconds(2))
             await log(web, "paused-by-remote")
+            // the pause reaches the Listening widget: it went on showing "Playing" when pause()'s own save had written
+            // the snapshot without a reload (#45)
+            let snap = SharedStore.read(PlayerSnapshot.self, SharedStore.playerKey)
+            NSLog("SELFTEST widget-pause %@", AudioEngine.shared.widgetReloads > reloads && snap?.playing == false
+                  ? "ok" : "FAILED reloads=\(AudioEngine.shared.widgetReloads - reloads) playing=\(String(describing: snap?.playing))")
             AudioEngine.shared.toggle() // AirPods click: resume
             try? await Task.sleep(for: .seconds(3))
             await log(web, "resumed-by-remote")
@@ -229,12 +235,12 @@ enum SelfTest {
             engine.avPlayer.pause()
             try? await Task.sleep(for: .seconds(10))
             await log(web, "paused-by-avkit")
-            NSLog("SELFTEST avkit-pause %@", engine.isPaused && StreamDoctor.shared.checkpoint.intent == "paused"
-                  ? "ok" : "FAILED paused=\(engine.isPaused) intent=\(StreamDoctor.shared.checkpoint.intent)")
+            NSLog("SELFTEST avkit-pause %@", engine.isPaused && engine.intent == .paused
+                  ? "ok" : "FAILED paused=\(engine.isPaused) intent=\(engine.intent)")
             engine.avPlayer.play()
             try? await Task.sleep(for: .seconds(2))
-            NSLog("SELFTEST avkit-play %@", !engine.isPaused && StreamDoctor.shared.checkpoint.intent == "playing"
-                  ? "ok" : "FAILED paused=\(engine.isPaused) intent=\(StreamDoctor.shared.checkpoint.intent)")
+            NSLog("SELFTEST avkit-play %@", !engine.isPaused && engine.intent == .playing
+                  ? "ok" : "FAILED paused=\(engine.isPaused) intent=\(engine.intent)")
             _ = try? await web.evaluateJavaScript("skip(30); true", contentWorld: .page)
             try? await Task.sleep(for: .seconds(2))
             await log(web, "skipped-30")
