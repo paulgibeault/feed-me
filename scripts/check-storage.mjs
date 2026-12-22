@@ -17,6 +17,8 @@
 //  - SANITIZE_V (#46): hostile HTML an older sanitize() let through into stored and starred articles is cleaned in
 //    the background after a bump (from raw where kept; saved pictures kept), an article opened first is cleaned
 //    before it's shown, star snapshots from Home Assistant are cleaned as read, and none of it runs
+//  - the app's own paths (#49): a feed through the app's fetch (a stubbed window.native), and the start-up
+//    migrations (feedme.schema)
 //
 //   NODE_PATH=<a node_modules with playwright> node scripts/check-storage.mjs
 //
@@ -442,6 +444,58 @@ try {
     await ctx.close();
   }
 
+
+  // 11. the app's own paths (#49): a feed read through the app's fetch (window.native caps 'fetch', stubbed here, as
+  //     the page in the app has it), and the start-up migrations (feedme.schema): an old store is brought up to date
+  //     once, in order, with the old dedup flag honoured
+  {
+    const { ctx, page, errors } = await open(() => {
+      const RSS = '<?xml version="1.0"?><rss version="2.0"><channel><title>App feed</title><link>https://app.example/</link>'
+        + '<item><title>One</title><link>https://app.example/1</link><guid>a1</guid><description>&lt;p&gt;Hello&lt;/p&gt;</description></item></channel></rss>';
+      window.__fetches = [];
+      window.native = { caps: ['fetch'], on() {}, async call(m, a) {
+        if (m !== 'fetch') throw new Error('Unknown method ' + m);
+        window.__fetches.push(a.url);
+        return a.url === 'https://app.example/feed.xml' ? { status: 200, url: a.url, text: RSS } : { status: 404, url: a.url, text: 'Not found' };
+      } };
+    });
+    await page.waitForFunction(() => typeof S !== 'undefined' && S.ready);
+    const r = await page.evaluate(async () => {
+      const ok = { id: 'app1', url: 'https://app.example/feed.xml', title: 'App feed', folder: '', siteUrl: '', error: '', via: 'https://old-proxy.example/' };
+      const bad = { id: 'app2', url: 'https://app.example/missing.xml', title: 'Missing', folder: '', siteUrl: '', error: '' };
+      S.feeds = [ok, bad]; saveFeeds();
+      await refreshAll(S.feeds, { quiet: true });
+      return { app: APP_FETCH, fetches: window.__fetches, err: bad.error, arts: [...S.articles.values()].filter(a => a.feedId === 'app1').map(a => a.title),
+        text: await fetchText('https://app.example/feed.xml', t => t.length).catch(e => e.message) };
+    });
+    check("app fetch: a feed is read through native.call('fetch') (APP_FETCH), an old stored via ignored", r.app && r.arts.join() === 'One' && r.fetches.includes('https://app.example/feed.xml') && r.text > 0, JSON.stringify(r));
+    check('app fetch: a missing feed says "HTTP 404"', r.err === 'HTTP 404', r.err);
+
+    // a store from before feedme.schema: a Short, two copies of one story (the old dedup flag set: left alone), a feed
+    // from before per-field times
+    await page.evaluate(async () => {
+      const t = Date.now(), rec = (id, o) => ({ id, feedId: 'm1', title: 'Story', link: 'https://m.example/s', date: t, read: false, starred: false, added: t, lastSeen: t, html: '<p>x</p>', text: 'x', raw: '', ...o });
+      S.feeds = []; saveFeeds(); S.articles.clear();
+      localStorage.setItem('feedme.feeds', JSON.stringify([{ id: 'm1', url: 'https://m.example/feed.xml', title: 'Old feed', folder: 'F', siteUrl: '', error: '', at: 5000, lastFetched: Date.now() }]));
+      DB.write([rec('m1:short', { title: 'Short', link: 'https://www.youtube.com/shorts/abcdefghijk', video: 'abcdefghijk' }), rec('m1:a'), rec('m1:b', { added: t + 1 })], []);
+      await new Promise(r => setTimeout(r, 300));
+      localStorage.removeItem('feedme.schema'); localStorage.setItem('feedme.dedup', '1');
+    });
+    await page.reload();
+    await page.waitForFunction(() => typeof S !== 'undefined' && S.ready);
+    const m = await page.evaluate(async () => {
+      await new Promise(r => setTimeout(r, 300));
+      const f = S.feeds.find(x => x.id === 'm1');
+      return { schema: lsGet('feedme.schema', 0), n: MIGRATIONS.length, dedupFlag: localStorage.getItem('feedme.dedup'), ids: [...S.articles.keys()].filter(id => id.startsWith('m1:')).sort().join(),
+        stored: (await DB.all()).map(a => a.id).filter(id => id.startsWith('m1:')).sort().join(), times: f && [f.fat, f.pat, f.prat, JSON.stringify(f.ft)] };
+    });
+    check('migrations: all run once, feedme.schema is their count, the old dedup flag is gone', m.schema === m.n && m.n >= 3 && m.dedupFlag === null, JSON.stringify(m));
+    check('migration 1: a stored Short is removed (memory and IndexedDB)', !m.ids.includes('m1:short') && !m.stored.includes('m1:short'), m.ids + ' | ' + m.stored);
+    check('migration 2: with the old dedup flag set, the dedup pass isn\'t run again', m.ids === 'm1:a,m1:b', m.ids);
+    check('migration 3: a feed from before per-field times dates them from its at', JSON.stringify(m.times) === JSON.stringify([5000, 5000, 0, '{"title":5000,"url":5000,"siteUrl":5000}']), JSON.stringify(m.times));
+    check('no page errors (app paths, migrations)', errors.length === 0, errors.join(' | '));
+    await ctx.close();
+  }
   await browser.close();
 } catch (e) { console.error(e); failed++; }
 finally { server.kill(); }

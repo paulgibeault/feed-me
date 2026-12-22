@@ -4462,12 +4462,10 @@ function syncDupRead(a, read) {
   if (!a || read === undefined) return;
   for (const o of dupsOf(a)) if (!!o.read !== !!read) { o.read = !!read; markDirty(o); updateItem(o); }
 }
-// Once: collapse duplicates already stored (same feed, same address). The oldest record stays and carries over read,
-// starred (keeping HA star sync up to date), position, finished and full text from the others. Copies of a story in
-// different feeds stay (each feed has its own), and share their read state.
-const DEDUP_V = '1';
+// Once (MIGRATIONS): collapse duplicates already stored (same feed, same address). The oldest record stays and carries
+// over read, starred (keeping HA star sync up to date), position, finished and full text from the others. Copies of a
+// story in different feeds stay (each feed has its own), and share their read state.
 function dedupeStored() {
-  if (localStorage.getItem('feedme.dedup') === DEDUP_V) return;
   const groups = new Map(), puts = new Set(), dels = [];
   for (const a of S.articles.values()) {
     const k = dupKey(a); if (!k) continue;
@@ -4500,7 +4498,6 @@ function dedupeStored() {
     if (new Set(as.map(a => a.feedId)).size > 1 && as.some(a => a.read)) for (const a of as) if (!a.read) { a.read = true; puts.add(a); }
   }
   DB.write([...puts], dels);
-  lsPut('feedme.dedup', DEDUP_V);
 }
 
 /* ---------- feeds & articles ---------- */
@@ -7525,7 +7522,7 @@ function bind() {
     })) return;
     if (NATIVE) await native.call('audio.unload').catch(() => {});
     if (nativeHas('doctor')) await native.call('doctor.reset').catch(() => {});
-    ['feedme.feeds', 'feedme.settings', 'feedme.gone', 'feedme.stars', 'feedme.acct', 'feedme.local', 'feedme.icons', 'feedme.picked', 'feedme.dedup'].forEach(k => localStorage.removeItem(k)); DB.clear(); location.reload();
+    ['feedme.feeds', 'feedme.settings', 'feedme.gone', 'feedme.stars', 'feedme.acct', 'feedme.local', 'feedme.icons', 'feedme.picked', 'feedme.schema'].forEach(k => localStorage.removeItem(k)); DB.clear(); location.reload();
   };
 
   $$('dialog [data-close]').forEach(b => b.onclick = () => b.closest('dialog').close());
@@ -8288,7 +8285,7 @@ function trackFeeds() {
   const gone = lsGet('feedme.gone', {}), now = Date.now(); let changed = false;
   for (const f of S.feeds) {
     const was = prev.get(f.id);
-    if (was === AC.sig.get(f.id)) { f.fat ??= f.at || 0; f.pat ??= f.at || 0; f.prat ??= 0; f.ft ??= ftOf(f); continue; }
+    if (was === AC.sig.get(f.id)) continue;
     const old = f.at; // a feed saved before folder/pair/priority times: dates from its last change
     const prevArr = was ? JSON.parse(was) : null;
     f.ft = { title: old || 0, url: old || 0, siteUrl: old || 0, ...f.ft }; // a feed from before ft: its fields date from its last change
@@ -8987,6 +8984,38 @@ function intentsInit() {
 }
 
 /* ---------- boot ---------- */
+// Three version numbers, each for something different:
+//  - feedme.schema (localStorage): how far this device's stored data (localStorage and the articles in IndexedDB) has
+//    been brought up to date: the number of MIGRATIONS that have run. Each runs once, in order, at start-up (migrate,
+//    from init, once the feeds and articles are loaded). A new one goes at the end; none is removed or reordered,
+//    since a device can skip any number of builds. Not migrations: an article stored before keys (k undefined) is
+//    keyed when its feed lists it again (mergeItems: the key comes from the feed's guid, which isn't stored), and
+//    showFull is reset on every start (it's per visit).
+//  - the sync profile's v (SYNC_V, #66/#69): the shape of the profile in Home Assistant, which every device and
+//    build shares, so it can't be migrated in one place: each build merges what it knows and keeps what it doesn't.
+//  - SANITIZE_V (#74): the version of sanitize(). A bump cleans every stored article again, in the background
+//    (resanitizeStored; feedme.sanitizeV is the version they were last cleaned by).
+const MIGRATIONS = [
+  // 1: YouTube Shorts stored before they were filtered out
+  () => {
+    const shorts = [...S.articles.values()].filter(isShort).map(a => a.id);
+    shorts.forEach(id => S.articles.delete(id));
+    if (shorts.length) DB.write([], shorts);
+  },
+  // 2: duplicates stored before keys (dedupeStored); 'feedme.dedup' was its own flag before feedme.schema
+  () => { if (localStorage.getItem('feedme.dedup') !== '1') dedupeStored(); localStorage.removeItem('feedme.dedup'); },
+  // 3: feeds saved before each field had its own time (G10): folder, pair, priority and the rest date from at
+  () => {
+    for (const f of S.feeds) { f.fat ??= f.at || 0; f.pat ??= f.at || 0; f.prat ??= 0; f.ft ??= ftOf(f); }
+    lsSet('feedme.feeds', S.feeds);
+  },
+];
+function migrate() {
+  for (let n = lsGet('feedme.schema', 0); n < MIGRATIONS.length; n++) {
+    try { MIGRATIONS[n](); } catch (e) { console.warn('Feed Me: migration', n + 1, 'failed', e); return; } // again next start
+    lsSet('feedme.schema', n + 1);
+  }
+}
 // The one visibilitychange listener (from init, once the player is set up), in this order.
 // Leaving the screen (iOS may suspend the page any moment after):
 //  1. the episode's and the video's positions, then every unsaved article to IndexedDB (flush, #41), and the list's
@@ -9013,9 +9042,7 @@ async function init() {
   loadSettings(); applyTheme();
   if (NAUTH) await haNativeLoad();
   await DB.open();
-  const shorts = [];
-  for (const a of await DB.all()) { delete a.showFull; if (isShort(a)) shorts.push(a.id); else S.articles.set(a.id, a); }
-  if (shorts.length) DB.write([], shorts); // stored before Shorts were filtered out
+  for (const a of await DB.all()) { delete a.showFull; S.articles.set(a.id, a); } // showFull: per visit, not stored
   resanitizePlan();
   try { S.feeds = JSON.parse(localStorage.getItem('feedme.feeds') || 'null'); } catch { S.feeds = null; }
   if (window.native?.caps?.includes('auth') && localStorage.getItem('feedme.feeds') === null) lsPut('feedme.offerOld', '1'); // a new install
@@ -9027,7 +9054,7 @@ async function init() {
   if (S.feeds.length) lsPut('feedme.picked', '1');
   const firstPick = !haHosted() && !localStorage.getItem('feedme.picked');
   saveFeeds();
-  dedupeStored();
+  migrate();
   if (S.view.type === 'feed' && !S.feedMap.has(S.view.id)) S.view = { type: 'all' };
   if (S.view.type === 'folder' && !S.feeds.some(f => f.folder === S.view.name)) S.view = { type: 'all' };
   if (S.view.type === 'shows' && !counts().hasShows) S.view = { type: 'all' };

@@ -183,7 +183,7 @@ try {
     const top = { id: 'top', url: 'https://feeds.bbci.co.uk/news/rss.xml', title: 'BBC News', siteUrl: 'https://www.bbc.co.uk/news', folder: '', error: '', lastFetched: Date.now() };
     const uk = { id: 'uk', url: 'https://feeds.bbci.co.uk/news/uk/rss.xml', title: 'BBC UK', siteUrl: 'https://www.bbc.co.uk/news/uk', folder: '', error: '', lastFetched: Date.now() };
     localStorage.setItem('feedme.feeds', JSON.stringify([top, uk])); localStorage.setItem('feedme.picked', '1');
-    localStorage.removeItem('feedme.dedup');
+    localStorage.setItem('feedme.schema', '1'); // from before migration 2 (dedupeStored)
     localStorage.setItem('feedme.stars', JSON.stringify({ 'top:s2': { on: 1, at: 100 } }));
     const L = 'https://www.bbc.co.uk/news/articles/cq1jjlkn8254o?at_medium=RSS&at_campaign=rss', t0 = Date.UTC(2026, 11, 21, 12);
     const rec = (id, feedId, o) => ({ id, feedId, title: 'Story', link: L, date: t0, read: false, starred: false, added: t0, lastSeen: t0, html: '<p>x</p>', text: 'x', raw: '', ...o });
@@ -210,7 +210,7 @@ try {
   const r5 = await page.evaluate(async () => {
     const stored = await DB.all(), g = id => S.articles.get(id);
     const stars = JSON.parse(localStorage.getItem('feedme.stars') || '{}');
-    return { ids: [...S.articles.keys()].sort(), storedIds: stored.map(a => a.id).sort(), keep: g('top:old'), uk: g('uk:a'), s1: g('top:s1'), s2: !!g('top:s2'), p: g('top:p1'), c2: g('log:c2'), stars, flag: localStorage.getItem('feedme.dedup') };
+    return { ids: [...S.articles.keys()].sort(), storedIds: stored.map(a => a.id).sort(), keep: g('top:old'), uk: g('uk:a'), s1: g('top:s1'), s2: !!g('top:s2'), p: g('top:p1'), c2: g('log:c2'), stars, schema: lsGet('feedme.schema', 0) === MIGRATIONS.length, oldFlag: localStorage.getItem('feedme.dedup') };
   });
   check('cleanup: same-feed copies collapse to the oldest', r5.ids.join() === 'log:c1,log:c2,top:old,top:p1,top:s1,top:solo,uk:a' && r5.storedIds.join() === r5.ids.join(), r5.ids.join(' '));
   check('cleanup: separate entries on one page (different title and day) stay independent', !!r5.c2 && r5.c2.read === false);
@@ -218,7 +218,7 @@ try {
   check('cleanup: star carries over to oldest (bbc.com = bbc.co.uk) and HA starChanged syncs both ids', r5.s1?.starred === true && !r5.s2 && r5.stars['top:s1']?.on === 1 && r5.stars['top:s2']?.on === 0);
   check('cleanup: listening position carries over', r5.p?.pos === 120);
   check('cleanup: the copy in another feed stays, and is read', r5.uk?.read === true);
-  check('cleanup: runs once (versioned flag)', r5.flag === '1');
+  check('cleanup: runs once (a migration: feedme.schema is current)', r5.schema && r5.oldFlag === null);
   await page.evaluate(() => { S.view = { type: 'all' }; S.settings.filter = 'all'; });
   const r6 = await page.evaluate(() => visibleArticles().map(a => a.id));
   check('list after cleanup: the story in two feeds is one row', r6.filter(id => id === 'top:old' || id === 'uk:a').length === 1, r6.join(' '));
