@@ -493,7 +493,9 @@ dialog.wide{width:min(820px,calc(100vw - 24px))}
 dialog.fullsheet{width:min(700px,calc(100vw - 32px));max-height:min(86dvh,820px);border-radius:18px;overflow:hidden}
 dialog.fullsheet[open]{display:flex;flex-direction:column}
 dialog.fullsheet .dh{flex:none;border-bottom:1px solid var(--border);padding:14px 16px 12px 22px}
-dialog.fullsheet .db{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;background:var(--bg2);padding:12px 18px 28px}
+/* flex:1 1 auto (not 0%) so WebKit keeps the body height when only max-height is set on desktop */
+dialog.fullsheet .db{flex:1 1 auto;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;background:var(--bg2);padding:12px 18px 28px}
+#dlg-add #add-form{display:flex;flex-direction:column;flex:1 1 auto;min-height:0}
 .dh{display:flex;align-items:center;padding:16px 16px 8px 22px;position:sticky;top:0;background:var(--bg);z-index:1}
 .dh h2{flex:1;margin:0;font-size:calc(18px + var(--fa));letter-spacing:-.01em}
 .db{padding:6px 22px 22px}
@@ -541,9 +543,11 @@ textarea.input{font-family:var(--mono);font-size:calc(12.5px + var(--fa));min-he
 .add-top{flex:none;padding:10px 16px 12px;background:var(--bg);border-bottom:1px solid var(--border)}
 .add-bar{display:flex;gap:8px;align-items:stretch}
 .add-input-wrap{position:relative;flex:1;min-width:0;display:flex;align-items:center}
-.add-input-wrap>[data-ic]{position:absolute;left:11px;display:inline-flex;color:var(--faint);pointer-events:none}
-.add-input-wrap>[data-ic] .ic{width:calc(17px*var(--sc));height:calc(17px*var(--sc))}
-.add-input-wrap .input{padding:10px 72px 10px calc(18px + 17px*var(--sc));border-radius:11px;font-size:calc(16px + var(--fa))}
+.add-input-wrap>span[data-ic]{position:absolute;left:11px;display:inline-flex;color:var(--faint);pointer-events:none}
+.add-input-wrap>span[data-ic] .ic{width:calc(17px*var(--sc));height:calc(17px*var(--sc))}
+.add-input-wrap .input{padding:10px 12px 10px calc(18px + 17px*var(--sc));border-radius:11px;font-size:calc(16px + var(--fa))}
+.add-input-wrap:has(#add-clear:not([hidden])) .input{padding-right:44px}
+.add-input-wrap:has(#add-paste:not([hidden])) .input{padding-right:76px}
 .add-clear{position:absolute;right:4px;top:50%;transform:translateY(-50%);width:32px;height:32px;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;color:var(--muted)}
 .add-clear:hover{background:var(--bg3);color:var(--text)}
 .add-clear .ic{width:16px;height:16px}
@@ -668,19 +672,21 @@ select.input{width:auto;padding:6px 10px}
 .m-gmore{display:inline-flex;align-items:center;gap:4px;min-height:44px;padding:0 6px 0 10px;color:var(--accent);font-size:calc(13.5px + var(--fa));font-weight:500}
 .m-gmore .ic{width:calc(18px*var(--sc));height:calc(18px*var(--sc))}
 .m-group{padding:0 0 0 12px;margin-top:2px}
-.mrow{display:flex;align-items:center;gap:12px;width:100%;min-height:58px;padding:8px 12px 8px 0;text-align:left;border-bottom:1px solid var(--border)}
-.mrow:last-child{border-bottom:0}
-.mrow:hover .mrow-t b{color:var(--accent)}
-.mrow-ic{flex:none;width:calc(34px*var(--sc));height:calc(34px*var(--sc));display:inline-flex;align-items:center;justify-content:center}
-.mrow-ic>:is(.fav,.fav-l,img){width:100%;height:100%;border-radius:8px;object-fit:cover;font-size:calc(14px*var(--sc))}
-.mrow-ic.yt>*{border-radius:50%}
-.mrow-t{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
-.mrow-t b{font-size:calc(15.5px + var(--fa));font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.mrow-t small{display:flex;align-items:center;gap:6px;min-width:0;font-size:calc(12.5px + var(--fa));color:var(--muted);white-space:nowrap;overflow:hidden}
-.mrow-t small .ic{width:13px;height:13px;flex:none}
-.mrow-t .bad{color:var(--warn);overflow:hidden;text-overflow:ellipsis}
-.mrow-n{flex:none;font-size:calc(14px + var(--fa));color:var(--muted);font-variant-numeric:tabular-nums}
-.mrow>.ic:last-child,.md-val>.ic{flex:none;color:var(--faint);width:calc(16px*var(--sc));height:calc(16px*var(--sc))}
+/* prefixed mf-* so it never collides with #mini .mrow */
+.mf-row{scroll-margin:calc(64px*var(--sc)) 0 12px;display:flex;align-items:center;gap:12px;width:100%;min-height:58px;padding:8px 12px 8px 0;text-align:left;border-bottom:1px solid var(--border)}
+.mf-row:last-child{border-bottom:0}
+@media (hover:hover){.mf-row:hover .mf-t b{color:var(--accent)}}
+@media (hover:none){#dlg-manage .srow-btn:hover,#dlg-add .srow-btn:hover{color:inherit}#dlg-manage .md-danger:hover{color:var(--danger)}}
+.mf-ic{flex:none;width:calc(34px*var(--sc));height:calc(34px*var(--sc));display:inline-flex;align-items:center;justify-content:center}
+.mf-ic>:is(.fav,.fav-l,img){width:100%;height:100%;border-radius:8px;object-fit:cover;font-size:calc(14px*var(--sc))}
+.mf-ic.yt>*{border-radius:50%}
+.mf-t{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.mf-t b{font-size:calc(15.5px + var(--fa));font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mf-t small{display:flex;align-items:center;gap:6px;min-width:0;font-size:calc(12.5px + var(--fa));color:var(--muted);white-space:nowrap;overflow:hidden}
+.mf-t small .ic{width:13px;height:13px;flex:none}
+.mf-t .bad{display:inline-flex;align-items:center;gap:3px;min-width:0;color:var(--warn);overflow:hidden;text-overflow:ellipsis}
+.mf-n{flex:none;font-size:calc(14px + var(--fa));color:var(--muted);font-variant-numeric:tabular-nums}
+.mf-row>.ic:last-child,.md-val>.ic{flex:none;color:var(--faint);width:calc(16px*var(--sc));height:calc(16px*var(--sc))}
 .m-empty{text-align:center;color:var(--muted);padding:30px 10px;font-size:calc(14.5px + var(--fa))}
 .m-empty .btn{margin-top:12px}
 #m-sugs .pair-banner{margin:6px 0 4px}
@@ -688,9 +694,9 @@ select.input{width:auto;padding:6px 10px}
 @media (prefers-reduced-motion:no-preference){.m-pushed{animation:m-push .26s cubic-bezier(.2,.8,.2,1)}}
 @keyframes m-push{from{transform:translateX(24%);opacity:0}}
 .md-head{display:flex;flex-direction:column;align-items:center;text-align:center;gap:6px;padding:10px 8px 4px}
-.md-head .mrow-ic{width:calc(64px*var(--sc));height:calc(64px*var(--sc))}
-.md-head .mrow-ic>*{border-radius:14px;font-size:calc(26px*var(--sc))}
-.md-head .mrow-ic.yt>*{border-radius:50%}
+.md-head .mf-ic{width:calc(64px*var(--sc));height:calc(64px*var(--sc))}
+.md-head .mf-ic>*{border-radius:14px;font-size:calc(26px*var(--sc))}
+.md-head .mf-ic.yt>*{border-radius:50%}
 .md-head h3{margin:4px 0 0;font-size:calc(20px + var(--fa));letter-spacing:-.01em;overflow-wrap:anywhere}
 .md-head .add-meta{justify-content:center;font-size:calc(13px + var(--fa))}
 .md-val{display:inline-flex;align-items:center;gap:6px;min-width:0;color:var(--muted);text-align:right;overflow-wrap:anywhere}
@@ -806,7 +812,9 @@ dialog.fmenu.at{position:fixed;margin:0;right:auto;bottom:auto}
 .app input[type=checkbox]:focus-visible::before{outline:2px solid var(--accent);outline-offset:2px}
 .app .np-row button{min-height:44px}
 .app .vctl .btn,.app .vpair .btn,.app .vplat .btn,.app .vsync .btn,.app .pair-item,.app .pair-cand .btn,.app .add-chip,.app .add-card .btn,.app .add-clear{min-height:44px;min-width:44px}
-.app .add-input-wrap .input{padding-right:48px}
+.app .add-input-wrap:has(#add-clear:not([hidden])) .input{padding-right:48px}
+.app .add-input-wrap:has(#add-paste:not([hidden])) .input{padding-right:78px}
+.app .add-paste{min-height:44px;right:0;padding:0 12px;background:none}
 .app #dlg-pair .linkbtn{min-height:44px;min-width:44px;display:inline-flex;align-items:center}
 .app .setrow{flex-wrap:wrap}
 .dt-xl .setrow .seg{flex-wrap:wrap}
@@ -942,7 +950,7 @@ dialog.fmenu.at{position:fixed;margin:0;right:auto;bottom:auto}
       <div class="add-bar">
         <div class="add-input-wrap">
           <span data-ic="search"></span>
-          <input class="input" id="add-url" type="text" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Site, podcast, YouTube channel or link" autocomplete="off" enterkeyhint="go" aria-label="Search or paste a web address">
+          <input class="input" id="add-url" type="text" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Search or paste a link" autocomplete="off" enterkeyhint="go" aria-label="Search or paste a web address">
           <button type="button" class="add-clear" id="add-clear" data-ic="x" aria-label="Clear" hidden></button>
           <button type="button" class="add-paste" id="add-paste" hidden>Paste</button>
         </div>
@@ -4526,6 +4534,7 @@ function handleOpmlText(text) {
   try {
     const n = /^\uFEFF?\s*"?channel\s*id"?\s*,/i.test(text) ? importYouTubeCSV(text) : importOPML(text);
     render();
+    if ($('#dlg-manage').open) renderManage();
     const oc = importOPML.last?.overcast; importOPML.last = null;
     toast(n ? `Imported ${n} ${oc ? 'podcast' : 'feed'}${n === 1 ? '' : 's'}${oc ? ' from Overcast' : ''}` : `No new ${oc ? 'podcasts' : 'feeds'} in that file`);
     if (n) refreshAll(S.feeds.filter(f => !f.lastFetched), { quiet: true });
@@ -5358,7 +5367,9 @@ function addPreviewSkeleton(what) {
 // what went wrong, in words, and what to try next
 function showAddError(err, raw) {
   const m = err?.message || 'Something went wrong', u = /^https?:\/\//i.test(raw) ? raw : 'https://' + raw;
-  const h = host(u), name = h.split('.').slice(-2, -1)[0] || raw;
+  const h = host(u);
+  const isLocal = !h || /^(\d+\.){3}\d+$|^\[[\da-f:]+\]$|^localhost$/i.test(h);
+  const name = isLocal ? '' : (h.includes('.') ? h.split('.').slice(-2, -1)[0] : h);
   let title = "Couldn't add that", msg = m, tries = [];
   const acts = [];
   if (/already subscribed/i.test(m)) {
@@ -5749,13 +5760,13 @@ function feedFacts() {
 const factKind = (f, x) => /^https:\/\/www\.youtube\.com\/feeds\//.test(f.url || '') || x?.video ? 'youtube' : x?.audio ? 'podcast' : 'site';
 function feedIcon(f, kind, x) {
   const art = kind === 'podcast' && x?.art ? toHttps(safeUrl(x.art)) : '';
-  return `<span class="mrow-ic${kind === 'youtube' ? ' yt' : ''}" aria-hidden="true">${art ? `<img class="add-art" data-k="podcast" src="${esc(art)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : favicon(f)}</span>`;
+  return `<span class="mf-ic${kind === 'youtube' ? ' yt' : ''}" aria-hidden="true">${art ? `<img class="add-art" data-k="podcast" src="${esc(art)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : favicon(f)}</span>`;
 }
 function manageRow(f, x) {
   const kind = factKind(f, x), pair = pairedFeed(f), n = x?.unread || 0;
   const state = f.error ? `<span class="bad">${ic('alert')}Couldn't update</span>` : f.lastFetched ? `<span>Updated ${ago(f.lastFetched)}</span>` : '<span>Not checked yet</span>';
   const label = `${f.title}, ${kindName(kind)}, ${n ? n + ' unread' : 'nothing unread'}${pair ? ', paired with ' + pair.title : ''}${f.error ? ", couldn't update" : ''}`;
-  return `<button type="button" class="mrow" data-mfeed="${esc(f.id)}" aria-label="${esc(label)}">${feedIcon(f, kind, x)}<span class="mrow-t"><b>${esc(f.title)}</b><small>${kindPill(kind)}${pair ? ic('link') : ''}${state}</small></span><span class="mrow-n">${n > 999 ? '999+' : n || ''}</span>${ic('chev')}</button>`;
+  return `<button type="button" class="mf-row" data-mfeed="${esc(f.id)}" aria-label="${esc(label)}">${feedIcon(f, kind, x)}<span class="mf-t"><b>${esc(f.title)}</b><small>${kindPill(kind)}${pair ? ic('link') : ''}${state}</small></span><span class="mf-n">${n > 999 ? '999+' : n || ''}</span>${ic('chev')}</button>`;
 }
 const M = { id: '', q: '', top: 0 };
 function renderManage() {
@@ -5788,19 +5799,20 @@ function renderFeedDetail() {
   const f = S.feedMap.get(M.id), d = $('#m-detail');
   if (!f) { closeFeedDetail(); return; }
   if (d.contains(document.activeElement) && document.activeElement.id === 'md-name') return; // mid-edit: leave it
-  const x = feedFacts().get(f.id), kind = factKind(f, x), pair = pairedFeed(f), media = kind !== 'site';
-  const other = kind === 'youtube' ? 'podcast' : 'YouTube channel', site = safeUrl(f.siteUrl || '');
+  const x = feedFacts().get(f.id), kind = factKind(f, x), pair = pairedFeed(f);
+  const canPair = isYtFeed(f) || isPodFeed(f) || !!f.pair;
+  const other = isYtFeed(f) ? 'podcast' : 'YouTube channel', site = safeUrl(f.siteUrl || '');
   const via = f.via && f.via !== 'direct' && f.via !== 'app' ? ' via ' + host(f.via) : '';
   $('#m-title').textContent = f.title;
   d.innerHTML = `<div class="md-head">${feedIcon(f, kind, x)}<h3 tabindex="-1">${esc(f.title)}</h3><span class="add-meta">${kindPill(kind)}<span>${x?.unread || 0} unread · ${x?.n || 0} saved</span></span></div>`
     + `<div class="sgroup">`
     + `<label class="setrow md-name"><span>Name</span><input class="input" id="md-name" value="${esc(f.title)}" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="done" aria-label="Name"></label>`
     + `<button type="button" class="setrow srow-btn" data-md="folder" aria-label="${esc(`Folder, ${f.folder || 'none'}. Change`)}"><span>Folder</span><span class="md-val">${esc(f.folder || 'None')}${ic('chev')}</span></button>`
-    + (media ? `<button type="button" class="setrow srow-btn" data-md="pair" aria-label="${esc(`Paired ${other}, ${pair ? pair.title : 'none'}. Change`)}"><span>Paired ${other}</span><span class="md-val">${esc(pair ? pair.title : 'None')}${ic('chev')}</span></button>` : '')
+    + (canPair ? `<button type="button" class="setrow srow-btn" data-md="pair" aria-label="${esc(`Paired ${other}, ${pair ? pair.title : 'none'}. Change`)}"><span>Paired ${other}</span><span class="md-val">${esc(pair ? pair.title : 'None')}${ic('chev')}</span></button>` : '')
     // Workstream E: the Priority switch (feed.priority, podcast and YouTube feeds only) fills this slot
     + `<div class="setrow" data-md-slot="priority" hidden></div>`
     + `</div>`
-    + (media ? `<p class="scaption">Pair a YouTube channel with the same show's podcast, and a video carries on as audio when you lock your phone.</p>` : '')
+    + (canPair ? `<p class="scaption">Pair a YouTube channel with the same show's podcast, and a video carries on as audio when you lock your phone.</p>` : '')
     + `<div class="sect">Updates</div><div class="sgroup">`
     + `<div class="setrow"><span>Last checked</span><span class="md-val">${f.lastFetched ? esc(agoSpoken(f.lastFetched) + via) : 'Not yet'}</span></div>`
     + (f.error ? `<div class="setrow md-err"><span>Couldn't update</span><span>${esc(f.error)}</span></div>` : '')
