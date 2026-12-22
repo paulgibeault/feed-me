@@ -49,7 +49,7 @@ try {
       }));
     }
     // fetches answered here, after DELAY ms: the same parsed result every time
-    fetchVia = async url => { await new Promise(r => setTimeout(r, DELAY)); return { via: 'direct', result: { title: '', link: '', items: items.get(url).map(x => ({ ...x })) } }; };
+    fetchText = async url => { await new Promise(r => setTimeout(r, DELAY)); return { title: '', link: '', items: items.get(url).map(x => ({ ...x })) }; };
     toast = () => {};
     // counters
     const C = { puts: 0, bytes: 0, writes: 0, nav: 0, list: 0, navMs: 0, listMs: 0, counts: 0, countsMs: 0 };
