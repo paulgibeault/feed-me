@@ -36,6 +36,9 @@ final class AppScheme: NSObject, WKURLSchemeHandler {
         respond(task, url, 200, mime, data, extra: extra)
     }
 
+    /// Nothing to stop: `start` answers every task in full before it returns, so WebKit can't stop one that's still
+    /// running. Safe only while that holds; a `start` that answers later (a file read off the main thread, say) must
+    /// remember its tasks and stop answering one that is stopped here (WebKit raises on a stopped task).
     func webView(_ webView: WKWebView, stop task: any WKURLSchemeTask) {}
 
     private func respond(_ task: any WKURLSchemeTask, _ url: URL, _ status: Int, _ mime: String, _ data: Data, extra: [String: String] = [:]) {

@@ -261,7 +261,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
     static func bridgeScript() -> String {
         let url = Bundle.main.url(forResource: "bridge", withExtension: "js")!
         var info: [String: Any] = [
-            "caps": ["audio", "video", "doctor", "openApp", "fetch", "download", "net", "images", "auth", "icons", "share", "haptics", "announce", "theme", "keepAlive"],
+            "caps": ["audio", "video", "doctor", "openApp", "fetch", "download", "images", "auth", "icons", "share", "haptics", "announce", "theme", "keepAlive"],
             "ha": HAAuth.shared.haURL ?? NSNull(), // Home Assistant's address, null until it's connected (Auth.swift)
             "bridge": 1,
             "app": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "",
