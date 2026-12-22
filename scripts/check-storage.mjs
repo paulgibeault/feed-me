@@ -12,6 +12,8 @@
 //  - feeds asked for during a refresh (Try again, Refresh this feed) run when it ends; Try again doesn't stay disabled
 //  - a bad date in a synced star doesn't break the list; NativeAudio.play() only unpauses once the app has played;
 //    the skipped-downloads list is capped at 1,000 in memory and in storage alike
+//  - refresh at scale (#48): unchanged articles aren't written again (until lastSeen is a day old), prune allows for
+//    that day, renders during a refresh are spaced out, and Manage, Shows and pairing agree on a feed's kind
 //
 //   NODE_PATH=<a node_modules with playwright> node scripts/check-storage.mjs
 //
@@ -298,6 +300,61 @@ try {
     check('a bad article date does not break the list', !t.err && t.rows === 1 && t.rows2 === 3, t.err || `${t.rows} then ${t.rows2} rows`);
     check('applySync: a synced star with a bad date gets a real one', typeof t.d1 === 'number' && t.d1 > 1.7e12 && t.d2 === 1700000000000, `${t.d1} / ${t.d2}`);
     check('no page errors (queue, dates)', errors.length === 0, errors.join(' | '));
+    await ctx.close();
+  }
+
+  // 9. refresh at scale (#48): an article is written again only when it changed or its lastSeen is a day old; prune
+  //    allows lastSeen that day; renders during a refresh are spaced out; one rule for a feed's kind
+  {
+    const { ctx, page, errors } = await open();
+    await page.waitForFunction(() => typeof S !== 'undefined' && S.ready);
+    const r = await page.evaluate(async () => {
+      const day = 864e5, now = Date.now();
+      S.articles.clear(); invalidateDups(); S.dirty.clear();
+      const feed = { id: 'w', url: 'https://example.com/w.xml', title: 'W', folder: '', error: '' };
+      const pod = { id: 'p', url: 'https://example.com/p.xml', title: 'P', folder: '', error: '' };
+      const vid = { id: 'v', url: 'https://example.com/v.xml', title: 'V', folder: '', error: '' };
+      S.feeds = [feed, pod, vid]; buildFeedMap();
+      const item = (j, o = {}) => ({ guid: 'g' + j, link: 'https://example.com/' + j, title: 'T' + j, date: now - j * 36e5, html: '<p>x' + j + '</p>', ...o });
+      mergeItems(feed, [item(1), item(2), item(3)]);
+      S.dirty.clear();
+      mergeItems(feed, [item(1), item(2), item(3)]);
+      const same = S.dirty.size;
+      mergeItems(feed, [item(1, { title: 'T1 new' }), item(2), item(3)]);
+      const changed = [...S.dirty]; S.dirty.clear();
+      const a3 = [...S.articles.values()].find(a => a.title === 'T3');
+      a3.lastSeen = now - day - 1000;
+      mergeItems(feed, [item(1, { title: 'T1 new' }), item(2), item(3)]);
+      const stale = [...S.dirty]; S.dirty.clear();
+      // prune: keepDays 7; dated and last seen 7½ days ago is kept (the day's grace), 8½ days ago is not
+      S.settings.keepDays = 7;
+      const old = (id, seen) => S.articles.set(id, { id, feedId: 'w', title: id, link: 'https://example.com/' + id, date: now - 30 * day, read: true, added: now - 30 * day, lastSeen: now - seen * day, html: '', text: '', raw: '' });
+      old('w:graced', 7.5); old('w:gone', 8.5);
+      prune();
+      const kept = S.articles.has('w:graced'), gone = !S.articles.has('w:gone');
+      // kinds: audio episodes → podcast; only video files (mediaVideo) → site, in Manage as everywhere else
+      mergeItems(pod, [item(1, { audio: 'https://example.com/1.mp3' })]);
+      mergeItems(vid, [item(1, { audio: 'https://example.com/1.mp4', mediaVideo: true })]);
+      const kinds = [feed, pod, vid].map(f => [factKind(f), isYtFeed(f), isPodFeed(f), showList().some(s => s.id === f.id)]);
+      // renders during a 12-feed refresh with 60 ms fetches: spaced 500 ms apart, not every 3 feeds
+      const many = Array.from({ length: 12 }, (_, i) => ({ id: 'm' + i, url: `https://example.com/m${i}.xml`, title: 'M' + i, folder: '', error: '' }));
+      S.feeds = many; saveFeeds();
+      const realFetch = refreshFeed, realNav = renderNav;
+      let navs = 0;
+      refreshFeed = async f => { await new Promise(r => setTimeout(r, 60)); f.lastFetched = Date.now(); return 0; };
+      renderNav = (...a) => { navs++; return realNav(...a); };
+      await refreshAll(S.feeds, { quiet: true });
+      refreshFeed = realFetch; renderNav = realNav;
+      return { same, changed: changed.length, stale: stale.length, a3: stale[0] === a3.id, kept, gone, kinds, navs };
+    });
+    check('mergeItems: refetched unchanged articles are not written again', r.same === 0, `${r.same} dirty`);
+    check('mergeItems: a changed article is written', r.changed === 1, `${r.changed} dirty`);
+    check('mergeItems: an article last seen over a day ago is written (lastSeen moves on)', r.stale === 1 && r.a3, `${r.stale} dirty`);
+    check('prune: a day of grace on lastSeen', r.kept && r.gone, JSON.stringify({ kept: r.kept, gone: r.gone }));
+    check('feed kinds agree (Manage, isYtFeed/isPodFeed, Shows): site, podcast, video files only = site',
+      JSON.stringify(r.kinds) === JSON.stringify([['site', false, false, false], ['podcast', false, true, true], ['site', false, false, false]]), JSON.stringify(r.kinds));
+    check('refresh: renders spaced out (12 feeds in ~180 ms: at most 1 during, 1 after)', r.navs >= 1 && r.navs <= 2, `${r.navs} renderNav calls`);
+    check('no page errors (refresh at scale)', errors.length === 0, errors.join(' | '));
     await ctx.close();
   }
 
