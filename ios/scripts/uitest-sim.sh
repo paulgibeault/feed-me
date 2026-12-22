@@ -9,6 +9,10 @@ cd "$(dirname "$0")/../.."
 SIM=${1:-iPhone 16 Pro}
 # the simulator's id (a name or an id may be given; a name can belong to several simulators, on several iOS versions)
 UDID=$(xcrun simctl list devices available -j | python3 -c 'import json, sys; a = sys.argv[1]; print(next(d["udid"] for r in json.load(sys.stdin)["devices"].values() for d in r if a in (d["name"], d["udid"])))' "$SIM")
+# the app's bundle ID, from the project (not hard-coded), as in selftest-sim.sh; BUNDLE_ID overrides it
+BUNDLE_ID=${BUNDLE_ID:-$(xcodebuild -project ios/FeedMe.xcodeproj -scheme FeedMe -showBuildSettings -json 2>/dev/null \
+  | python3 -c 'import json, sys; print(next(t["buildSettings"]["PRODUCT_BUNDLE_IDENTIFIER"] for t in json.load(sys.stdin) if t["target"] == "FeedMe"))')} ||
+  { echo "couldn't read PRODUCT_BUNDLE_IDENTIFIER (xcodebuild -showBuildSettings failed); set BUNDLE_ID" >&2; exit 1; }
 WORK=${WORK:-${TMPDIR:-/tmp}/feedme-uitest}; FIX="$WORK/fixtures"; SHOTS="$WORK/shots"; mkdir -p "$FIX" "$SHOTS"
 MEDIA_PORT=${MEDIA_PORT:-8099}
 SIZES=${SIZES:-large accessibility-extra-extra-extra-large}
@@ -68,7 +72,7 @@ category() {
 }
 status=0
 for size in $SIZES; do
-  xcrun simctl uninstall "$UDID" dev.garage.feedme 2>/dev/null || true # a fresh install: the first-launch picker
+  xcrun simctl uninstall "$UDID" "$BUNDLE_ID" 2>/dev/null || true # a fresh install: the first-launch picker
   cat_name=$(category "$size")
   xcrun simctl ui "$UDID" content_size "$size"
   echo "== $size"

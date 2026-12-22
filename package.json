@@ -8,9 +8,10 @@
     "check:extract": "node scripts/check-extract.mjs",
     "check:sanitize": "node scripts/check-sanitize.mjs",
     "check:parse": "node scripts/check-parse.mjs",
+    "check:storage": "node scripts/check-storage.mjs",
     "check:sync": "node scripts/check-sync.mjs",
     "check:home": "node scripts/check-home.mjs",
-    "check": "npm run check:sanitize && npm run check:parse && npm run check:dedup && npm run check:extract"
+    "check": "npm run check:sanitize && npm run check:parse && npm run check:dedup && npm run check:extract && npm run check:storage && npm run check:sync && npm run check:home"
   },
   "devDependencies": {
     "playwright": "1.59.1"
