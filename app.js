@@ -732,7 +732,7 @@ function playerInit() {
           if (f) f.state = 2;
           updateVideoUI();
         } else if (s.pip) {
-          // Entering fullscreen/PiP: save position only—never force-pause or steal remote commands from PiP!
+          // Entering fullscreen: save position only—never force-pause or steal its remote commands!
           if (f && f.t > 0) ytSavePos(vid, false);
         } else {
           // Unpaired inline video: save position cleanly; don't clobber audio session / remote commands.

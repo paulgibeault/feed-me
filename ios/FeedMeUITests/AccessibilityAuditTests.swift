@@ -119,8 +119,7 @@ final class AccessibilityAuditTests: XCTestCase {
         // at Accessibility XXXL the title and 16:9 player push the video bar behind the bottom reader bar; scroll from above the iframe
         let barTop = web.buttons["Star"].frame.minY
         for _ in 0..<6 where !ytAd.isHittable || ytAd.frame.maxY > barTop - 8 {
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
-                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.10)))
+            scroll(from: 0.35, to: 0.10)
         }
         tap(ytAd)
         XCTAssertTrue(web.buttons["Undo skipping"].waitForExistence(timeout: 5), "Undo appears after Skip ad")
@@ -132,22 +131,19 @@ final class AccessibilityAuditTests: XCTestCase {
         // scroll so the full video bar (including Next and Continue in YouTube) sits cleanly above the bottom bar
         let ytOpen = web.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Continue in YouTube'")).firstMatch
         for _ in 0..<4 where !ytOpen.isHittable || ytOpen.frame.maxY > barTop - 8 {
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
-                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)))
+            scroll(from: 0.35, to: 0.15)
         }
         // and no line of the article's header left half under the status bar (the audit reads that as text drawn
         // outside the accessibility API); where the scroll stops depends on the header's height (its icon, offline)
         let date = web.staticTexts.matching(NSPredicate(format: "label CONTAINS ' at 8:00'")).firstMatch
         let top: CGFloat = 62 // the status bar (Dynamic Island iPhones)
         for _ in 0..<4 where date.exists && date.frame.maxY > 0 && date.frame.minY < top + 4 && ytOpen.frame.minY > top + 200 {
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
-                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.28)))
+            scroll(from: 0.35, to: 0.28)
         }
         try audit("video")
         let ytNext = web.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Next video:'")).firstMatch
         for _ in 0..<6 where !ytNext.isHittable || ytNext.frame.maxY > barTop - 8 {
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
-                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.10)))
+            scroll(from: 0.35, to: 0.10)
         }
         tap(ytNext)
         XCTAssertTrue(web.staticTexts["Second fixture video"].waitForExistence(timeout: 10), "Next advances to the second video")
@@ -239,10 +235,19 @@ final class AccessibilityAuditTests: XCTestCase {
             if f.minY >= top && f.maxY <= barTop - 8 { break }
             if f.height > barTop - 8 - top && f.midY > top && f.midY < barTop - 8 { break } // too tall to fit: its middle will do
             let up = f.maxY > barTop - 8 // below the space (or taller than it): scroll the page up
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: up ? 0.4 : 0.2))
-                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: up ? 0.2 : 0.4)))
+            scroll(from: up ? 0.4 : 0.2, to: up ? 0.2 : 0.4)
         }
         XCTAssertLessThan(e.frame.midY, barTop - 8, "\(e) scrolled above the bottom bar", file: file, line: line)
+    }
+
+    /// Drags the page from one height to another (fractions of the screen, from the middle column) and holds still
+    /// before letting go, so the page moves by exactly the drag and doesn't coast. A flick's coasting depends on how
+    /// fast the simulator delivered the drag, so where the page stopped varied from run to run (and on a busy Mac
+    /// left the video screen at a spot the audit flagged).
+    private func scroll(from: CGFloat, to: CGFloat) {
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: from))
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: to)),
+                   withVelocity: .default, thenHoldForDuration: 0.3)
     }
 
     private func subscribe(_ web: XCUIElement, _ url: String) {
