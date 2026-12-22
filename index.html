@@ -7641,7 +7641,7 @@ function onKey(e) {
 // profile (frontend user data, key feed_me). Read state, settings and the article cache stay on this device.
 // Merging: every feed and star carries the time it last changed, removed feeds and unstars leave a dated tombstone,
 // and the newest change wins, so two devices never undo each other. Each write reads the profile first.
-const AC = { auth: null, user: null, starter: null, sig: null, applying: false, busy: null, again: false, last: 0, err: '', welcome: null };
+const AC = { auth: null, user: null, starter: null, sig: null, applying: false, busy: null, again: false, last: 0, err: '', welcome: null, newer: 0, size: 0 };
 const SYNC_KEY = 'feed_me';
 const haBase = () => window.native?.ha || location.origin;
 const haHosted = () => !!window.native?.ha;
@@ -7696,7 +7696,7 @@ async function haNativeSignIn() {
   try {
     const t = await nCall('auth.signIn', { ha: haBase() });
     localStorage.removeItem('feedme.local'); // signing in here means syncing here
-    wsReset(); AC.user = null; AC.last = 0; AC.err = '';
+    wsReset(); AC.user = null; AC.last = 0; AC.err = ''; AC.newer = 0;
     haSave({ native: 1, access_token: t.access_token, expires: t.expires });
     renderAccount(); render(); sync();
   } catch (e) { toast(e.message); renderAccount(); }
@@ -7756,8 +7756,32 @@ async function haCall(msg) {
 }
 
 // --- what follows the person ---
+// The profile (user data key feed_me) is { v, at, feeds, gone, stars }. Its format only ever grows:
+//  - Fields are added, never renamed or given a new meaning, so v stays 1 for additions. v goes up only for a change
+//    an older build would get wrong if it went on merging feeds and stars as it does.
+//  - Whatever this build doesn't know (a top-level key, a field of a feed) is kept and written back as it came.
+//  - A profile with a higher v than SYNC_V is never overwritten wholesale: feeds and stars still merge, its v and
+//    everything else stay, and Settings asks for an update (AC.newer).
+// Stars still live inline, in `stars`; see the PR for #58 for how they move to chunked keys later.
+const SYNC_V = 1;
+const SYNC_KEYS = new Set(['v', 'at', 'feeds', 'gone', 'stars']);
+const syncV = r => Number.isInteger(r?.v) && r.v > 0 ? r.v : 0;
+const isObj = x => !!x && typeof x === 'object' && !Array.isArray(x);
+// a time from the profile: a number in ms, through #44's validTime; anything else is 0 ("never")
+const syncTime = t => typeof t === 'number' ? validTime(t) : 0;
+const syncStr = x => typeof x === 'string' ? x : '';
+// When each field of a feed last changed (G10): folder, pair and priority have their own times (fat, pat, prat);
+// title, url and siteUrl have theirs in ft. A field a later build adds gets its time in ft under its own name, so this
+// build merges it by time without knowing it. A feed without ft (from before it, or written back by an older build,
+// which drops ft) dates those fields from its at.
+const FEED_FIELDS = ['url', 'title', 'folder', 'siteUrl', 'pair', 'priority'];
+const FEED_META = new Set(['id', 'at', 'fat', 'pat', 'prat', 'ft']);
+const FT_OWN = { folder: f => folderAt(f), pair: f => pairAt(f), priority: f => priorityAt(f) };
+const FT_KEY = { folder: 'fat', pair: 'pat', priority: 'prat' };
+const fieldAt = (f, k) => FT_OWN[k] ? FT_OWN[k](f) : f.ft?.[k] ?? f.at ?? 0;
+const ftOf = f => ({ title: fieldAt(f, 'title'), url: fieldAt(f, 'url'), siteUrl: fieldAt(f, 'siteUrl') });
 const syncSig = f => JSON.stringify([f.url, f.title, f.folder || '', f.siteUrl || '', f.pair || '', f.priority ? 1 : 0]);
-const pubFeed = f => ({ id: f.id, url: f.url, title: f.title, folder: f.folder || '', siteUrl: f.siteUrl || '', ...(f.pair ? { pair: f.pair } : {}), ...(f.priority ? { priority: true } : {}), at: f.at || 0, fat: folderAt(f), pat: pairAt(f), prat: priorityAt(f) });
+const pubFeed = f => ({ id: f.id, url: f.url, title: f.title, folder: f.folder || '', siteUrl: f.siteUrl || '', ...(f.pair ? { pair: f.pair } : {}), ...(f.priority ? { priority: true } : {}), at: f.at || 0, fat: folderAt(f), pat: pairAt(f), prat: priorityAt(f), ft: ftOf(f) });
 // when a feed's folder, pair or priority last changed (older feeds without pat/prat never set them)
 const folderAt = f => f.fat ?? f.at ?? 0;
 const pairAt = f => f.pat ?? 0;
@@ -7769,10 +7793,14 @@ function trackFeeds() {
   const gone = lsGet('feedme.gone', {}), now = Date.now(); let changed = false;
   for (const f of S.feeds) {
     const was = prev.get(f.id);
-    if (was === AC.sig.get(f.id)) { f.fat ??= f.at || 0; f.pat ??= f.at || 0; f.prat ??= 0; continue; }
+    if (was === AC.sig.get(f.id)) { f.fat ??= f.at || 0; f.pat ??= f.at || 0; f.prat ??= 0; f.ft ??= ftOf(f); continue; }
     const old = f.at; // a feed saved before folder/pair/priority times: dates from its last change
     const prevArr = was ? JSON.parse(was) : null;
+    f.ft = { title: old || 0, url: old || 0, siteUrl: old || 0, ...f.ft }; // a feed from before ft: its fields date from its last change
     f.at = now; delete gone[f.id]; changed = true;
+    if (!prevArr || prevArr[0] !== f.url) f.ft.url = now;
+    if (!prevArr || prevArr[1] !== f.title) f.ft.title = now;
+    if (!prevArr || prevArr[3] !== (f.siteUrl || '')) f.ft.siteUrl = now;
     if (!prevArr || prevArr[2] !== (f.folder || '')) f.fat = now; else f.fat ??= old || 0;
     if (!prevArr || (prevArr[4] || '') !== (f.pair || '')) f.pat = now; else f.pat ??= old || 0;
     if (!prevArr ? !!f.priority : !!prevArr[5] !== !!f.priority) f.prat = now; else f.prat ??= 0;
@@ -7794,25 +7822,59 @@ function starChanged(a) {
   st[a.id] = a.starred ? { on: 1, at: Date.now(), a: starSnap(a) } : { on: 0, at: Date.now() };
   lsSet('feedme.stars', st); syncSoon();
 }
+
+// --- what comes from the profile: every field checked for its type (fields this build doesn't know pass as they are) ---
+function inFeed(f) {
+  if (!isObj(f) || typeof f.id !== 'string' || !f.id || typeof f.url !== 'string' || !f.url) return null;
+  const o = { ...f, title: syncStr(f.title), folder: syncStr(f.folder), siteUrl: syncStr(f.siteUrl), at: syncTime(f.at) };
+  for (const k of ['fat', 'pat', 'prat']) if (k in f) o[k] = syncTime(f[k]);
+  if ('pair' in f) o.pair = syncStr(f.pair);
+  if (f.priority !== true) delete o.priority;
+  if (isObj(f.ft)) o.ft = Object.fromEntries(Object.entries(f.ft).map(([k, t]) => [k, syncTime(t)])); else delete o.ft;
+  return o;
+}
+function inSnap(x) {
+  const o = { ...x }, s = k => { if (k in x) o[k] = syncStr(x[k]); };
+  ['feedId', 'title', 'link', 'author', 'image', 'text', 'html', 'video', 'audio'].forEach(s);
+  o.date = validTime(x.date);
+  if ('dur' in x) o.dur = typeof x.dur === 'number' && Number.isFinite(x.dur) && x.dur > 0 ? x.dur : 0;
+  return o;
+}
+function inStar(s) {
+  if (!isObj(s)) return null;
+  const o = { ...s, on: s.on ? 1 : 0, at: syncTime(s.at) };
+  if (o.on && isObj(s.a)) o.a = inSnap(s.a); else delete o.a;
+  return o;
+}
+const inGone = g => isObj(g) ? Object.fromEntries(Object.entries(g).map(([id, t]) => [id, syncTime(t)]).filter(([, t]) => t)) : {};
+const inStars = st => isObj(st) ? Object.fromEntries(Object.entries(st).map(([id, s]) => [id, inStar(s)]).filter(([, s]) => s)) : {};
+
 const newer = (a, b) => a && b ? ((a.at || 0) > (b.at || 0) ? a : b) : a || b;
+// One feed from both sides, field by field: each field from the side that changed it last (ties: the newer feed).
+// Fields only the profile has (from a newer build) are kept.
+function mergeFeed(l, r) {
+  if (!l || !r) return { ...(l || r) };
+  const base = newer(l, r), f = { id: l.id }, ft = {};
+  const keys = [...FEED_FIELDS, ...Object.keys(r).filter(k => !FEED_META.has(k) && !FEED_FIELDS.includes(k))];
+  for (const k of keys) {
+    const known = FEED_FIELDS.includes(k), tl = fieldAt(l, k), tr = fieldAt(r, k);
+    const src = !known && !(k in l) ? r : tl > tr ? l : tr > tl ? r : base;
+    if (k in src) f[k] = src[k];
+    if (FT_KEY[k]) f[FT_KEY[k]] = fieldAt(src, k); else if (known || src.ft && k in src.ft) ft[k] = fieldAt(src, k);
+  }
+  for (const [k, t] of Object.entries(r.ft || {})) if (!(k in ft)) ft[k] = t; // a time a newer build keeps for a field it removed
+  if (!f.pair) delete f.pair;
+  f.at = Math.max(l.at || 0, r.at || 0); f.ft = ft;
+  return f;
+}
 function mergeSync(r) {
-  r = r && typeof r === 'object' ? r : {};
+  r = isObj(r) ? r : {};
   const now = Date.now(), lf = new Map(S.feeds.map(f => [f.id, pubFeed(f)]));
-  const rf = new Map((Array.isArray(r.feeds) ? r.feeds : []).filter(f => f?.id && f.url).map(f => [f.id, f]));
-  const lg = lsGet('feedme.gone', {}), rg = r.gone || {}, feeds = [], gone = {};
+  const rf = new Map((Array.isArray(r.feeds) ? r.feeds : []).map(inFeed).filter(Boolean).map(f => [f.id, f]));
+  const lg = lsGet('feedme.gone', {}), rg = inGone(r.gone), feeds = [], gone = {};
   for (const id of new Set([...lf.keys(), ...rf.keys(), ...Object.keys(lg), ...Object.keys(rg)])) {
     const l = lf.get(id), r2 = rf.get(id), g = Math.max(lg[id] || 0, rg[id] || 0);
-    let f = newer(l, r2);
-    // the folder and pair from whichever side moved/changed them last
-    if (l && r2) {
-      const o = f === l ? r2 : l;
-      if (folderAt(o) > folderAt(f)) f = { ...f, folder: o.folder || '', fat: folderAt(o) };
-      if (pairAt(o) > pairAt(f)) f = { ...f, pair: o.pair || '', pat: pairAt(o) };
-      if (priorityAt(o) > priorityAt(f)) {
-        if (o.priority) f = { ...f, priority: true, prat: priorityAt(o) };
-        else { const { priority, ...rest } = f; f = { ...rest, prat: priorityAt(o) }; }
-      }
-    }
+    const f = l || r2 ? mergeFeed(l, r2) : null;
     if (f && (f.at || 0) >= g) feeds.push(f);
     else if (g && now - g < 180 * 864e5) gone[id] = g;
   }
@@ -7821,53 +7883,59 @@ function mergeSync(r) {
   for (const f of feeds) {
     if (!f.pair) continue;
     const o = byMerged.get(f.pair);
-    if (!o || o.pair !== f.id) f.pair = '';
+    if (!o || o.pair !== f.id) delete f.pair;
   }
-  const ls = lsGet('feedme.stars', {}), rs = r.stars || {}, stars = {};
+  const ls = lsGet('feedme.stars', {}), rs = inStars(r.stars), stars = {};
   for (const a of S.articles.values()) if (a.starred && !ls[a.id]) ls[a.id] = { on: 1, at: 1, a: starSnap(a) }; // starred before accounts
   for (const id of new Set([...Object.keys(ls), ...Object.keys(rs)])) {
     const s = newer(ls[id], rs[id]);
     if (s && (s.on || now - (s.at || 0) < 90 * 864e5)) stars[id] = s;
   }
-  return { v: 1, feeds, gone, stars };
+  // the keys a newer build added, as they came; and its v, so it isn't overwritten wholesale
+  const rest = Object.fromEntries(Object.entries(r).filter(([k]) => !SYNC_KEYS.has(k)));
+  return { v: Math.max(SYNC_V, syncV(r)), feeds, gone, stars, ...rest };
 }
 function applySync(v) {
-  const want = new Map(v.feeds.map(f => [f.id, f])), added = [];
+  const feeds = (Array.isArray(v.feeds) ? v.feeds : []).map(inFeed).filter(Boolean), stars = inStars(v.stars);
+  const want = new Map(feeds.map(f => [f.id, f])), added = [];
   const before = new Map(); for (const f of S.feeds) if (f.folder) (before.get(f.folder) || before.set(f.folder, []).get(f.folder)).push(f.id);
   AC.applying = true;
   try {
     for (const f of [...S.feeds]) if (!want.has(f.id)) removeFeed(f.id);
-    for (const w of v.feeds) {
+    for (const w of feeds) {
       const furl = safeUrl(w.url), fsite = safeUrl(w.siteUrl || '');
       if (!furl) continue;
       const f = S.feedMap.get(w.id);
-      const partner = typeof w.pair === 'string' ? want.get(w.pair) : null;
+      const partner = w.pair ? want.get(w.pair) : null;
       const pair = partner && partner.pair === w.id ? w.pair : '';
-      const prio = !!w.priority;
+      const prio = w.priority === true;
+      const times = { at: w.at, fat: folderAt(w), pat: pairAt(w), prat: priorityAt(w), ft: ftOf(w) };
       if (f) {
-        Object.assign(f, { url: furl, title: w.title, folder: w.folder || '', siteUrl: fsite, pair, at: w.at || 0, fat: folderAt(w), pat: pairAt(w), prat: priorityAt(w) });
+        Object.assign(f, { url: furl, title: w.title, folder: w.folder, siteUrl: fsite, pair, ...times });
         if (prio) f.priority = true; else delete f.priority;
       } else {
-        const nf = { id: w.id, url: furl, title: w.title, folder: w.folder || '', siteUrl: fsite, pair, ...(prio ? { priority: true } : {}), at: w.at || 0, fat: folderAt(w), pat: pairAt(w), prat: priorityAt(w), error: '' };
+        const nf = { id: w.id, url: furl, title: w.title, folder: w.folder, siteUrl: fsite, pair, ...(prio ? { priority: true } : {}), ...times, error: '' };
         S.feeds.push(nf); added.push(nf);
       }
     }
     saveFeeds();
   } finally { AC.applying = false; }
   followFolders(before);
-  lsSet('feedme.gone', v.gone);
-  for (const [id, s] of Object.entries(v.stars)) {
+  lsSet('feedme.gone', inGone(v.gone));
+  for (const [id, s] of Object.entries(stars)) {
     const a = S.articles.get(id);
     if (a) { if (!!a.starred !== !!s.on) { a.starred = !!s.on; markDirty(a); } continue; }
     if (!s.on || !s.a) continue;
     const x = s.a, xlink = safeUrl(x.link || ''), clean = sanitize(x.html || (x.text ? `<p>${esc(x.text)}</p>` : ''), xlink);
-    const art = { id, feedId: x.feedId, title: x.title || '(untitled)', link: xlink, author: x.author || '', date: validTime(x.date) || Date.now(), raw: '', html: clean.html, text: (x.text || clean.text).slice(0, 400), words: clean.words,
+    const art = { id, feedId: x.feedId, title: x.title || '(untitled)', link: xlink, author: x.author || '', date: x.date || Date.now(), raw: '', html: clean.html, text: (x.text || clean.text).slice(0, 400), words: clean.words,
       image: safeUrl(x.image || '', xlink, { localImg: true }), read: true, starred: true, added: Date.now(), lastSeen: Date.now(), video: ytValid(x.video), audio: safeUrl(x.audio || '', xlink), dur: x.dur || 0 };
     S.articles.set(id, art); invalidateDups(); markDirty(art);
   }
-  lsSet('feedme.stars', v.stars);
+  lsSet('feedme.stars', stars);
   return added;
 }
+// Two profiles hold the same thing whatever order their keys are in (HA keeps the order; a build's own may differ).
+const syncCanon = x => JSON.stringify(x, (k, v) => isObj(v) ? Object.fromEntries(Object.keys(v).sort().map(k => [k, v[k]])) : v);
 // The subscriptions a device had before accounts (or that someone set up by hand) count as theirs.
 function customized() {
   if (!S.feeds.length) return false;
@@ -7891,6 +7959,11 @@ async function offerStarter() {
   const value = { starter: S.feeds.map(({ url, title, folder, siteUrl }) => ({ url, title, folder: folder || '', siteUrl: siteUrl || '' })), by: AC.user?.name || '', at: Date.now() };
   await haCall({ type: 'frontend/set_system_data', key: SYNC_KEY, value });
   AC.starter = value;
+}
+// a debug line (Safari's Web Inspector) with the profile's size, as HA's 4 MiB message cap counts it (#58)
+function syncSize(doc, v) {
+  AC.size = new TextEncoder().encode(doc).length;
+  console.info(`Feed Me sync: profile ${(AC.size / 1024).toFixed(1)} KB, ${v.feeds.length} feeds, ${Object.keys(v.stars).length} stars, v${v.v}${AC.newer ? ` (from a newer Feed Me; this build knows v${SYNC_V})` : ''}`);
 }
 const pushSync = v => haCall({ type: 'frontend/set_user_data', key: SYNC_KEY, value: { ...v, at: Date.now() } });
 
@@ -7918,12 +7991,18 @@ async function sync() {
           return;
         }
         lsSet('feedme.acct', me);
-        await pushSync(mergeSync(null));
+        AC.newer = 0;
+        const v = mergeSync(null); syncSize(syncCanon(v), v);
+        await pushSync(v);
         if (AC.user.is_admin && S.feeds.length) { await loadStarter(); if (!AC.starter) await offerStarter().catch(() => {}); }
       } else {
+        // a profile from a newer Feed Me: what this build knows merges, the rest is kept (mergeSync), Settings asks for an update
+        AC.newer = syncV(value) > SYNC_V ? syncV(value) : 0;
         const v = mergeSync(value), added = applySync(v);
         lsSet('feedme.acct', me);
-        if (JSON.stringify([v.feeds, v.gone, v.stars]) !== JSON.stringify([value.feeds, value.gone || {}, value.stars || {}])) await pushSync(v);
+        const { at, ...was } = value, doc = syncCanon(v);
+        syncSize(doc, v);
+        if (doc !== syncCanon(was)) await pushSync(v);
         render();
         if (added.length) refreshAll(added, { quiet: true });
       }
@@ -8016,7 +8095,7 @@ function renderAppAccount(el) {
       <div class="setrow"><input class="input" id="s-ha-url" type="url" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Your Home Assistant address" aria-label="Home Assistant address" style="flex:1;min-width:0"><button class="btn primary" data-acct="connect">Connect</button></div></div>`;
   } else {
     el.innerHTML = sect + `<div class="sgroup">` + (AC.auth
-      ? `<div class="setrow"><span>${u ? `Signed in as <b>${esc(u.name)}</b>` : 'Signed in'}<br><span class="hint">${off ? 'Not syncing on this phone' : AC.err ? `Couldn't sync: ${esc(AC.err)}` : AC.last ? `Synced ${AC.last > Date.now() - 60e3 ? 'just now' : ago(AC.last) + ' ago'}` : 'Syncing…'}</span></span><button class="btn" data-acct="signout">Sign out</button></div>`
+      ? `<div class="setrow"><span>${u ? `Signed in as <b>${esc(u.name)}</b>` : 'Signed in'}<br><span class="hint">${off ? 'Not syncing on this phone' : AC.err ? `Couldn't sync: ${esc(AC.err)}` : AC.newer ? 'Update Feed Me to sync everything: a newer version saved this profile. Feeds and stars still sync.' : AC.last ? `Synced ${AC.last > Date.now() - 60e3 ? 'just now' : ago(AC.last) + ' ago'}` : 'Syncing…'}</span></span><button class="btn" data-acct="signout">Sign out</button></div>`
         + (u?.is_admin ? `<div class="setrow"><span>Starter feeds for new accounts<br><span class="hint">${AC.starter ? `${AC.starter.starter.length} feeds from ${esc(AC.starter.by || 'an admin')}` : 'Not set (using built-in list)'}</span></span><button class="btn" data-acct="starter">Use my ${S.feeds.length}</button></div>` : '')
       : `<div class="setrow"><span>Not signed in<br><span class="hint">Sign in with Home Assistant to sync feeds and stars across devices.</span></span><button class="btn primary" data-acct="signin">Sign in</button></div>`)
       + `<div class="setrow"><label for="s-ha-nosync">Don't sync on this phone<br><span class="hint">Subscriptions and stars stay on this phone only.</span></label><input type="checkbox" id="s-ha-nosync" data-acct="nosync"${off ? ' checked' : ''}></div>`
@@ -8045,7 +8124,7 @@ async function accountAction(act) {
   }
   if (act === 'signout') {
     if (!await askConfirm({ title: 'Sign out of Feed Me?', body: 'Your feeds stay on this device, and stay in your Home Assistant profile.', confirmLabel: 'Sign out', danger: true })) return;
-    haSave(null); wsReset(); AC.user = null; AC.last = 0; lsPut('feedme.signedout', '1');
+    haSave(null); wsReset(); AC.user = null; AC.last = 0; AC.newer = 0; lsPut('feedme.signedout', '1');
     if (NAUTH) nCall('auth.signOut').catch(() => {});
     return renderAccount();
   }
