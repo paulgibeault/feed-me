@@ -173,9 +173,14 @@ enum SelfTest {
             S.settings.dlAuto = 1; S.settings.offlineDays = 3;
             await curate();
             for (let i = 0; i < 40 && DL.get('st-new')?.state !== 'done'; i++) await new Promise(r => setTimeout(r, 250));
+            // saving articles runs after curate, on its own lock: a run still busy with the starter feeds' articles
+            // (from the fetch step) has its list already and won't reach this one, so wait for it, then save
+            const busy = saving;
+            for (let i = 0; i < 240 && saving; i++) await new Promise(r => setTimeout(r, 250));
+            await saveRecent();
             const art = S.articles.get('st-art');
             const out = { newest: DL.get('st-new')?.state || null, older: DL.get('st-old')?.state || null,
-              saved: { offline: !!art.offline, words: art.fullWords, pictures: (art.full || '').split('src="feedme-img://').length - 1, shown: fullShown(art) } };
+              saved: { offline: !!art.offline, words: art.fullWords, pictures: (art.full || '').split('src="feedme-img://').length - 1, shown: fullShown(art), busy, tried: !!art.fullTried } };
             selectArticle('st-art'); await new Promise(r => setTimeout(r, 800));
             const shown = document.querySelector('#rbody img[src^="feedme-img:"]');
             out.pictureDisplays = shown ? shown.complete && shown.naturalWidth : 'no img';

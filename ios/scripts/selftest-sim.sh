@@ -1,8 +1,8 @@
 #!/bin/bash
 # Build the app for the simulator, serve this checkout's index.html with range_serve.py, and run the native-audio
 # self-test (FeedMe/SelfTest.swift) on it; then check the bundled page: storage across relaunches and the one-time
-# move of data from the HA origin; then the native features (scripts/nativetest-sim.sh). Prints the SELFTEST lines;
-# exits non-zero if a run doesn't finish or a check fails.
+# move of data from the HA origin; then the native features (scripts/nativetest-sim.sh). Prints the SELFTEST lines and
+# asserts them (the audio steps with scripts/check-selftest.py); exits non-zero if a run doesn't finish or a check fails.
 # Usage: ios/scripts/selftest-sim.sh ["iPhone 16 Pro"]   (EXTENSIONS=NO: build as the free team does, no widgets)
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -33,14 +33,17 @@ trap 'kill $P1 $P2 2>/dev/null || true' EXIT
 EXTENSIONS=${EXTENSIONS:-YES}
 # by its id: a name alone means the newest iOS, and some simulators (iPhone 15 Pro here) only have an older one
 UDID=$(xcrun simctl list devices available -j | python3 -c 'import json, sys; print(next(d["udid"] for r in json.load(sys.stdin)["devices"].values() for d in r if d["name"] == sys.argv[1]))' "$SIM")
+# the app's bundle ID, from the project (not hard-coded); passed on to nativetest-sim.sh
+BUNDLE_ID=${BUNDLE_ID:-$(xcodebuild -project ios/FeedMe.xcodeproj -scheme FeedMe -showBuildSettings -json 2>/dev/null \
+  | python3 -c 'import json, sys; print(next(t["buildSettings"]["PRODUCT_BUNDLE_IDENTIFIER"] for t in json.load(sys.stdin) if t["target"] == "FeedMe"))')}
 xcodebuild -project ios/FeedMe.xcodeproj -scheme FeedMe -destination "id=$UDID" \
   -derivedDataPath "$WORK/dd" FEEDME_EXTENSIONS="$EXTENSIONS" build -quiet
 xcrun simctl boot "$SIM" 2>/dev/null || true
 xcrun simctl bootstatus "$SIM" -b >/dev/null
 xcrun simctl install "$SIM" "$WORK/dd/Build/Products/Debug-iphonesimulator/FeedMe.app"
-xcrun simctl terminate "$SIM" dev.garage.feedme 2>/dev/null || true
+xcrun simctl terminate "$SIM" "$BUNDLE_ID" 2>/dev/null || true
 
-xcrun simctl launch --console-pty --terminate-running-process "$SIM" dev.garage.feedme \
+xcrun simctl launch --console-pty --terminate-running-process "$SIM" "$BUNDLE_ID" \
   -FeedMeURL "http://localhost:$APP_PORT/index.html" -FeedMeSelfTest "http://127.0.0.1:$MEDIA_PORT/episode.m4a" \
   > "$WORK/console.log" 2>&1 &
 L=$!
@@ -50,18 +53,20 @@ kill $L 2>/dev/null || true
 grep -o "SELFTEST.*" "$WORK/console.log" || { echo "no SELFTEST output; see $WORK/console.log"; exit 1; }
 grep -q "SELFTEST done" "$WORK/console.log" || { echo "self-test did not finish"; exit 1; }
 echo "screenshot: $WORK/screen.png"
+# assert the audio steps (not just that they finished); the bundle and native checks still run, the exit code says
+AUDIO=0; python3 ios/scripts/check-selftest.py "$WORK/console.log" || AUDIO=1
 
 # The bundled page (feedme-app://app/, no -FeedMeURL): a new install, then one moving data over from the HA origin.
 # Each phase is a separate launch, so localStorage and IndexedDB must survive the app quitting.
 phase() { # phase <name> [launch args…]
   local p=$1; shift
-  xcrun simctl launch --console-pty --terminate-running-process "$SIM" dev.garage.feedme -FeedMeBundleTest "$p" -FeedMeSelfTestImage "http://127.0.0.1:$MEDIA_PORT/pic.png" "$@" > "$WORK/bundle-$p.log" 2>&1 &
+  xcrun simctl launch --console-pty --terminate-running-process "$SIM" "$BUNDLE_ID" -FeedMeBundleTest "$p" -FeedMeSelfTestImage "http://127.0.0.1:$MEDIA_PORT/pic.png" "$@" > "$WORK/bundle-$p.log" 2>&1 &
   local l=$!
   for _ in $(seq 1 60); do grep -q "SELFTEST bundle-done" "$WORK/bundle-$p.log" && break; sleep 1; done
-  kill $l 2>/dev/null || true; xcrun simctl terminate "$SIM" dev.garage.feedme 2>/dev/null || true
+  kill $l 2>/dev/null || true; xcrun simctl terminate "$SIM" "$BUNDLE_ID" 2>/dev/null || true
   grep -o "SELFTEST bundle.*\|FeedMe migration.*\|FeedMe: dropping.*" "$WORK/bundle-$p.log" | tee -a "$WORK/bundle.log" || true
 }
-fresh_install() { xcrun simctl uninstall "$SIM" dev.garage.feedme; xcrun simctl install "$SIM" "$WORK/dd/Build/Products/Debug-iphonesimulator/FeedMe.app"; }
+fresh_install() { xcrun simctl uninstall "$SIM" "$BUNDLE_ID"; xcrun simctl install "$SIM" "$WORK/dd/Build/Products/Debug-iphonesimulator/FeedMe.app"; }
 : > "$WORK/bundle.log"
 fresh_install; phase fresh; phase relaunch
 # small odd-sized export chunks (64 KB + 1): some boundaries fall inside an emoji and must move off it
@@ -70,7 +75,7 @@ fresh_install; phase migrated -FeedMeSeedHA YES -FeedMeMigrationChunk 65537; pha
 # launch moves the data in (the old data winning over the starter feeds the skipped launch wrote, and over the fresh
 # copies of two old articles it wrote)
 fresh_install; phase slow -FeedMeSeedHA YES -FeedMeMigrationDelay 25 -FeedMeMigrationTimeout 15 -FeedMeMigrationContinue YES; phase retried
-python3 - "$WORK/bundle.log" <<'PY'
+BUNDLE=0; python3 - "$WORK/bundle.log" <<'PY' || BUNDLE=1
 import json, re, sys
 log = open(sys.argv[1]).read(); r = {}; bad = []
 for m in re.finditer(r'SELFTEST bundle (\{.*\}) migration=(.*)', log):
@@ -116,4 +121,6 @@ PY
 
 # Siri and Shortcuts, feedme:// links, "Add to Feed Me" and the widgets: their own script, on this simulator and build
 kill $P1 $P2 2>/dev/null || true; sleep 1
-WORK="$WORK" MEDIA_PORT="$MEDIA_PORT" EXTENSIONS="$EXTENSIONS" ios/scripts/nativetest-sim.sh "$SIM"
+WORK="$WORK" MEDIA_PORT="$MEDIA_PORT" EXTENSIONS="$EXTENSIONS" BUNDLE_ID="$BUNDLE_ID" ios/scripts/nativetest-sim.sh "$SIM"
+[ "$AUDIO$BUNDLE" = 00 ] || { echo "self-test FAILED: $([ $AUDIO = 1 ] && echo 'audio checks ')$([ $BUNDLE = 1 ] && echo 'bundle checks')"; exit 1; }
+echo "self-test: all checks passed"
