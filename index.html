@@ -8622,7 +8622,7 @@ async function sync() {
   if (!AC.auth || welcoming() || noSync()) return;
   if (AC.busy) { AC.again = true; return AC.busy; }
   const t0 = AC.tried = Date.now();
-  if (!syncLog().since) syncLogSet({ since: t0 });
+  if (!syncLog().since && !syncLog().ok) syncLogSet({ since: t0 }); // the first try on this device
   AC.busy = (async () => {
     try {
       if (!AC.user) { AC.user = await haCall({ type: 'auth/current_user' }); if (AC.user.is_admin) await loadStarter(); }
