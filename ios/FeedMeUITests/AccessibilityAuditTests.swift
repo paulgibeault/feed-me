@@ -42,10 +42,30 @@ final class AccessibilityAuditTests: XCTestCase {
         RunLoop.current.run(until: Date().addingTimeInterval(4)) // the "Subscribed" toast goes (mid-audit it can't be named)
         try audit("list")
 
+        // tapping the dimmed backdrop over an article closes the sheet and nothing else: WebKit's click from the same
+        // tap must not land on the article the closing sheet uncovers (the phone's list bar opens the Actions sheet)
+        let articleFrame = article.frame // (the list is inert, so unqueryable, while the sheet is open)
+        tap(web.buttons["More actions"])
+        let sheetItem = web.buttons["Refresh feeds"]
+        XCTAssertTrue(sheetItem.waitForExistence(timeout: 10), "the Actions sheet")
+        let sheetTop = web.staticTexts["Actions"].frame.minY
+        // at the accessibility sizes the sheet can reach up to the list's bar, so no list is left above it: tap the
+        // bar's empty middle there instead (the sheet still has to close, and nothing under it open)
+        let target = articleFrame.maxY < sheetTop - 24 ? articleFrame
+            : app.frame.height * 0.2 < sheetTop - 24 ? CGRect(x: 0, y: app.frame.height * 0.2, width: app.frame.width, height: 1)
+            : CGRect(x: app.frame.width * 0.45, y: sheetTop - 40, width: 0, height: 0) // ("Actions" sits below the sheet's top edge)
+        XCTAssertLessThan(target.midY, sheetTop - 6, "a spot on the backdrop, outside the sheet")
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: target.midX, dy: target.midY)).tap()
+        XCTAssertTrue(wait(5) { !sheetItem.exists }, "a backdrop tap closes the sheet")
+        RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+        XCTAssertFalse(web.buttons["Star"].exists, "the backdrop tap didn't also open the article underneath")
+
         // an article; the reader's buttons say what they do and what state they're in
         tap(article)
         let star = web.buttons["Star"]
         XCTAssertTrue(star.waitForExistence(timeout: 10), "the reader's Star button")
+        // the first article on a phone peeks the next page in and says "Swipe sideways…" (mid-audit, neither can be named)
+        RunLoop.current.run(until: Date().addingTimeInterval(4))
         try audit("article")
         tap(star)
         tap(web.buttons["Back"])
@@ -62,6 +82,8 @@ final class AccessibilityAuditTests: XCTestCase {
         tap(episode)
         let play = web.buttons.matching(NSPredicate(format: "label CONTAINS 'Play episode'")).firstMatch
         XCTAssertTrue(play.waitForExistence(timeout: 10), "Play episode")
+        // the "Subscribed to Fixture Podcast · Add another" toast stays 6 s (mid-audit it can't be named)
+        RunLoop.current.run(until: Date().addingTimeInterval(5))
         try audit("episode")
         tap(play)
         let close = web.buttons["Close player"]
@@ -96,7 +118,7 @@ final class AccessibilityAuditTests: XCTestCase {
         tap(ytAd)
         XCTAssertTrue(web.buttons["Undo skipping"].waitForExistence(timeout: 5), "Undo appears after Skip ad")
         XCTAssertTrue(web.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Continue in YouTube'")).firstMatch.exists, "Continue in YouTube shows timestamp")
-        XCTAssertTrue(web.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Queue 2 in YouTube'")).firstMatch.exists, "Queue in YouTube shows unread count")
+        XCTAssertTrue(web.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Queue 2 '")).firstMatch.exists, "Queue in YouTube shows unread count")
         tap(web.buttons["Undo skipping"])
         XCTAssertTrue(web.buttons["Open in YouTube"].waitForExistence(timeout: 5), "Undo restores the timestamp")
         tap(ytAd)
@@ -107,7 +129,7 @@ final class AccessibilityAuditTests: XCTestCase {
                 .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)))
         }
         try audit("video")
-        let ytNext = web.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Next:'")).firstMatch
+        let ytNext = web.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Next video:'")).firstMatch
         for _ in 0..<6 where !ytNext.isHittable || ytNext.frame.maxY > barTop - 8 {
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
                 .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.10)))
@@ -122,26 +144,39 @@ final class AccessibilityAuditTests: XCTestCase {
         XCTAssertTrue(web.staticTexts["Theme"].waitForExistence(timeout: 10), "settings")
         try audit("settings")
 
-        // folders: the podcast goes in a folder in Feeds (Return there is Done, and the keyboard goes), then the Feeds
-        // manager's Folders list (with its one-time tip) and the rename dialog, the way there that needs no long-press
+        // folders: in Manage feeds the podcast's page moves it to a new folder (Return there is Move), then the list
+        // groups it under the folder (with the one-time tip) and the folder's menu renames it, the way there that
+        // needs no long-press
         tap(web.buttons["Close"])
-        if !web.buttons["Feeds"].waitForExistence(timeout: 3) || !web.buttons["Feeds"].isHittable { tap(web.buttons["Show feeds"]) }
-        tap(web.buttons["Feeds"])
-        let folder = web.textFields["Folder for Fixture Podcast"]
+        if !web.buttons["Manage feeds"].waitForExistence(timeout: 3) || !web.buttons["Manage feeds"].isHittable { tap(web.buttons["Show feeds"]) }
+        tap(web.buttons["Manage feeds"])
+        tap(web.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Fixture Podcast,'")).firstMatch)
+        tap(web.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Folder, '")).firstMatch)
+        let folder = web.textFields["Or create a new folder"]
         tap(folder)
         folder.typeText("Shows\n")
-        let rename = web.buttons["Rename folder Shows"]
-        XCTAssertTrue(rename.waitForExistence(timeout: 10), "the Feeds manager lists the Shows folder")
+        XCTAssertTrue(wait(5) { !folder.exists }, "Return moves the feed and closes the Move sheet")
+        tap(web.buttons["Back to feeds"])
+        let folderMore = web.buttons["Folder options for Shows"]
+        XCTAssertTrue(folderMore.waitForExistence(timeout: 10), "Manage feeds lists the Shows folder")
         XCTAssertTrue(web.buttons["Dismiss tip"].exists, "the one-time tip about long-pressing a folder")
+        RunLoop.current.run(until: Date().addingTimeInterval(4)) // the "Moved" toast goes (mid-audit it can't be named)
         try audit("feeds")
         tap(web.buttons["Dismiss tip"]) // (at the largest text size the tip fills the screen)
-        tap(rename)
+        tap(folderMore)
+        tap(web.buttons["Rename folder…"])
         XCTAssertTrue(web.textFields["Folder name"].waitForExistence(timeout: 10), "the rename dialog")
         try audit("rename")
         // Return with the name unchanged closes the rename dialog (its buttons can be under the keyboard)
         web.textFields["Folder name"].typeText("\n")
         XCTAssertTrue(wait(5) { !web.textFields["Folder name"].exists }, "the rename dialog closes")
-        tap(web.buttons["Close"]) // Feeds
+        // close Manage feeds (and the folder's menu, if it's still open above it: both have a Close)
+        let manageSearch = web.descendants(matching: .any)["Search feeds"].firstMatch
+        for _ in 0..<3 where manageSearch.exists {
+            tap(web.buttons["Close"].firstMatch)
+            _ = wait(2) { !manageSearch.exists }
+        }
+        XCTAssertFalse(manageSearch.exists, "Manage feeds closes")
 
         // the long-press on a folder in the feed list opens its menu (iOS WebKit doesn't cancel the hold), and a tap
         // afterwards still opens the folder
@@ -174,7 +209,8 @@ final class AccessibilityAuditTests: XCTestCase {
     private func subscribe(_ web: XCUIElement, _ url: String) {
         let field = web.textFields["Search or paste a web address"]
         tap(field)
-        field.typeText(url + "\n") // Return subscribes (the button itself is under the keyboard)
+        field.typeText(url + "\n") // Return finds the feed and shows its preview card
+        tap(web.buttons["Subscribe"]) // the card's Subscribe (tap() scrolls to it at large text sizes)
     }
 
     private func wait(_ timeout: TimeInterval = 5, _ cond: () -> Bool) -> Bool {

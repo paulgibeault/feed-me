@@ -33,7 +33,7 @@ final class AppScheme: NSObject, WKURLSchemeHandler {
             data = Data(html.replacingOccurrences(of: "<script>", with: "<script nonce=\"\(nonce)\">").utf8)
             extra["Content-Security-Policy"] = Self.csp(nonce: nonce)
         }
-        respond(task, url, 200, file.pathExtension == "webmanifest" ? "application/manifest+json" : mime, data, extra: extra)
+        respond(task, url, 200, mime, data, extra: extra)
     }
 
     func webView(_ webView: WKWebView, stop task: any WKURLSchemeTask) {}

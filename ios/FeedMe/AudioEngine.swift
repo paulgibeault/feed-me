@@ -120,9 +120,12 @@ final class AudioEngine: NSObject {
             Podcasts.showInPage(pinned) // again: the first word may have gone to a page that's gone
             return ["kept": true, "pinned": pinned.id]
         }
-        // Protect a Pocket Handoff podcast from being clobbered by playerInit()'s restore load
-        // after a background WebContent process termination (reconcileNativeAudio / pendingForegroundPayload aligns the page next).
+        // Protect a Pocket Handoff podcast (playing or paused) from being clobbered by playerInit()'s restore load
+        // after a background WebContent process termination. While the handoff is still active, the foreground
+        // payload (WebViewController.pendingForegroundPayload) aligns the page; once it has ended, nothing else will,
+        // so tell the page which episode the app holds, or its mini player would show one episode and play another.
         if restore, handoffOwned, key != currentKey, player.currentItem != nil {
+            if !StreamDoctor.shared.checkpoint.handoffActive, let ep = currentEpisodeInfo() { Podcasts.showInPage(ep) }
             return ["kept": true, "handoffKey": currentKey ?? ""]
         }
         pinned = nil
@@ -668,6 +671,7 @@ final class AudioEngine: NSObject {
     }
 
     var isNativeGen: Bool { gen == Self.nativeGen }
+    var isHandoffOwned: Bool { handoffOwned }
 
     func currentEpisodeInfo() -> EpisodeInfo? {
         guard let key = currentKey, let url else { return nil }
@@ -751,7 +755,9 @@ final class AudioEngine: NSObject {
         updateNowPlaying()
         publish()
         emit(paused ? "pause" : "play")
-        if !paused, gen == Self.nativeGen, let ep = currentEpisodeInfo() {
+        // Remote play (AirPods, Lock Screen, Siri) of an episode the app started: show it in the page. Not for Pocket
+        // Handoff audio, which the foreground handoff payload aligns (a restore:false load here would clear handoffOwned).
+        if !paused, gen == Self.nativeGen, !handoffOwned, let ep = currentEpisodeInfo() {
             Podcasts.showInPage(ep)
         }
     }

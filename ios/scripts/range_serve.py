@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""Static file server with HTTP Range support (AVPlayer needs it to seek). Usage: range_serve.py DIR PORT"""
+"""Static file server with HTTP Range support (AVPlayer needs it to seek). Usage: range_serve.py DIR PORT [BIND]
+(BIND defaults to 127.0.0.1; pass 0.0.0.0 to reach it from an iPhone on the LAN)"""
 import http.server, os, re, sys
 
 ROOT, PORT = sys.argv[1], int(sys.argv[2])
+BIND = sys.argv[3] if len(sys.argv) > 3 else '127.0.0.1'
 
 class H(http.server.SimpleHTTPRequestHandler):
     def __init__(self, *a, **k): super().__init__(*a, directory=ROOT, **k)
@@ -40,4 +42,4 @@ class H(http.server.SimpleHTTPRequestHandler):
             if not b: break
             dst.write(b); n -= len(b)
 
-http.server.ThreadingHTTPServer(('127.0.0.1', PORT), H).serve_forever()
+http.server.ThreadingHTTPServer((BIND, PORT), H).serve_forever()
