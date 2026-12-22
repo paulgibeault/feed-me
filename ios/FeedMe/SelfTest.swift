@@ -149,6 +149,18 @@ enum SelfTest {
             AudioEngine.shared.toggle() // AirPods click: resume
             try? await Task.sleep(for: .seconds(3))
             await log(web, "resumed-by-remote")
+            // AVKit's and Picture in Picture's pause buttons pause the shared AVPlayer directly, past AudioEngine.pause():
+            // it must stay paused past StreamDoctor's 6 s stall watchdog (#42), and playing it again re-arms the watchdog
+            let engine = AudioEngine.shared
+            engine.avPlayer.pause()
+            try? await Task.sleep(for: .seconds(10))
+            await log(web, "paused-by-avkit")
+            NSLog("SELFTEST avkit-pause %@", engine.isPaused && StreamDoctor.shared.checkpoint.intent == "paused"
+                  ? "ok" : "FAILED paused=\(engine.isPaused) intent=\(StreamDoctor.shared.checkpoint.intent)")
+            engine.avPlayer.play()
+            try? await Task.sleep(for: .seconds(2))
+            NSLog("SELFTEST avkit-play %@", !engine.isPaused && StreamDoctor.shared.checkpoint.intent == "playing"
+                  ? "ok" : "FAILED paused=\(engine.isPaused) intent=\(StreamDoctor.shared.checkpoint.intent)")
             _ = try? await web.evaluateJavaScript("skip(30); true", contentWorld: .page)
             try? await Task.sleep(for: .seconds(2))
             await log(web, "skipped-30")

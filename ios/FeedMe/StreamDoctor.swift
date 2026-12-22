@@ -62,6 +62,10 @@ final class StreamDoctor: NSObject {
     private var nextRetryAt = Date.distantPast
     private var watchdogTimer: Timer?
     private var interrupted = false
+    /// An interruption (call, Siri) owns the pause: AudioEngine's AVKit-pause check leaves those to this class.
+    var isInterrupted: Bool { interrupted }
+    /// When the audio route last changed; iOS pauses the player for some route changes, which aren't the listener's.
+    private(set) var lastRouteChangeAt = Date.distantPast
     private(set) var handoffPrepared = false
     private var prepResumeWork: DispatchWorkItem?
     private var handoffInterruptRecovered = false
@@ -671,6 +675,7 @@ final class StreamDoctor: NSObject {
         let route = currentRouteSummary()
         let prev = checkpoint.lastRoute
         checkpoint.lastRoute = route
+        lastRouteChangeAt = Date()
         record("route", "reason=\(routeReasonName(reason)) \(prev) -> \(route)")
 
         switch reason {
