@@ -205,7 +205,7 @@ try {
   await scenario('lost update: two devices of one person sync at the same moment', async () => {
     await mock.reset({ users: { u1: profile([feed('f1', 'One')]) } });
     const [A, B] = [await device('A', {}), await device('B', {})];
-    await mock.config({ delay: 'frontend/get_user_data:600' }); // both read before either writes
+    await mock.config({ delay: 'frontend/get_user_data:800,frontend/set_user_data:500' }); // both read before either writes
     await A.ev(() => T.add('https://example.com/fa.xml', 'From A')); await B.ev(() => T.add('https://example.com/fb.xml', 'From B'));
     await Promise.all([A.sync(), B.sync()]);
     await mock.config({ delay: '' });
@@ -239,7 +239,7 @@ try {
     const switchTo = (d, user, closeWs) => d.ev(async () => { window.askConfirm = async () => true; await accountAction('signout'); }).then(() => d.stub({ user }))
       .then(() => d.ev(async closeWs => {
         window.__asked = 0; window.askConfirm = async () => { window.__asked++; return true; };
-        if (closeWs) { try { (await wsP)?.close(); } catch {} await new Promise(r => setTimeout(r, 100)); }
+        if (closeWs) { try { (await wsP)?.close(); } catch {} for (let i = 0; wsP && i < 100; i++) await new Promise(r => setTimeout(r, 20)); }
         await haNativeSignIn(); await T.sync();
         return { user: AC.user?.name, err: AC.err };
       }, closeWs));
