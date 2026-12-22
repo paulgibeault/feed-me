@@ -183,6 +183,11 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .item .meta time{margin-left:auto;flex:none;font-variant-numeric:tabular-nums}
 .item .meta .star{color:var(--star);display:inline-flex}
 .item .meta .star .ic{width:calc(13px*var(--sc));height:calc(13px*var(--sc))}
+.item .meta .prio{color:var(--accent);display:inline-flex;flex:none}
+.item .meta .prio .ic{width:calc(12.5px*var(--sc));height:calc(12.5px*var(--sc))}
+.item.read .meta .prio{color:var(--faint)}
+.item.hero .meta .prio{color:#f5a07a}
+.ghead.prio .gtoggle>.ic,.ghead.prio .gname{color:var(--accent)}
 .item .row{display:flex;gap:12px}
 .item .txt{flex:1;min-width:0}
 .item h3{margin:0 0 3px;font-size:calc(15px + var(--fa));line-height:1.3;font-weight:600;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
@@ -251,6 +256,44 @@ button{cursor:pointer;background:none;border:0;padding:0}
 @media (min-width:1181px){#s-menupos{display:none}}
 .list-empty{padding:60px 30px;text-align:center;color:var(--muted)}
 .list-empty .big{font-size:calc(40px + var(--fa));margin-bottom:8px}
+
+/* shows view: provider tile grid for podcasts and video channels */
+#listpane.shows :is(#btn-layout,#btn-view,#btn-markall,#btn-search,.subbar,#newpill){display:none!important}
+.shows-bar{display:flex;padding:2px 14px 12px;border-bottom:1px solid var(--border);background:var(--bg)}
+.shows-bar[hidden]{display:none}
+.shows-bar .seg{width:100%;display:flex}
+.shows-bar .seg button{flex:1;min-width:0}
+#list.shows-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px 12px;padding:18px 14px calc(40px + var(--sb));align-content:start;background:var(--bg)}
+#list.shows-grid>.list-empty{grid-column:1/-1}
+body.menu-br #list.shows-grid{padding-bottom:calc(84px + var(--sb))}
+.show-li{min-width:0}
+.show-tile{display:flex;flex-direction:column;width:100%;min-height:44px;text-align:left;border-radius:14px;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+.show-tile:active .show-pic{transform:scale(.97)}
+.show-art{position:relative;display:block;width:100%;aspect-ratio:1/1}
+.show-pic{display:block;width:100%;height:100%;border-radius:14px;overflow:hidden;background:var(--bg3);box-shadow:var(--cshadow);transition:transform .12s ease,opacity .2s}
+.show-img{display:block;width:100%;height:100%;object-fit:cover}
+.show-art-l{display:grid;place-items:center;width:100%;height:100%;background:linear-gradient(145deg,var(--bg3),var(--sel));color:var(--muted);font-size:calc(28px + var(--fc));font-weight:800;text-transform:uppercase;letter-spacing:-.02em}
+.show-art-l.yt{background:linear-gradient(145deg,var(--accent-soft),var(--bg3));color:var(--accent)}
+.show-badge{position:absolute;top:-6px;right:-6px;min-width:22px;height:22px;padding:0 6px;border-radius:999px;background:var(--accent);color:var(--on-accent);border:2px solid var(--bg);font:700 calc(11.5px + var(--fc))/1 var(--ui);display:inline-flex;align-items:center;justify-content:center;font-variant-numeric:tabular-nums;box-shadow:0 2px 6px rgba(0,0,0,.18)}
+.show-prio{position:absolute;top:6px;left:6px;width:22px;height:22px;border-radius:999px;background:var(--card);color:var(--accent);display:inline-flex;align-items:center;justify-content:center;box-shadow:0 1px 4px rgba(0,0,0,.22)}
+.show-prio .ic{width:calc(12px*var(--sc));height:calc(12px*var(--sc))}
+.show-kind{position:absolute;bottom:6px;left:6px;width:22px;height:22px;border-radius:7px;background:rgba(0,0,0,.64);color:#fff;backdrop-filter:blur(6px);display:inline-flex;align-items:center;justify-content:center}
+.show-kind .ic{width:calc(12px*var(--sc));height:calc(12px*var(--sc))}
+.show-title{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;margin-top:7px;font-size:calc(12.5px + var(--fa));font-weight:600;line-height:1.25;color:var(--text);word-break:break-word}
+.show-tile.zero .show-pic{opacity:.45;filter:saturate(.55)}
+.show-tile.zero .show-title{color:var(--muted)}
+@media (hover:hover){.show-tile:hover .show-pic{box-shadow:var(--cshadow),0 0 0 2px var(--border)}.show-tile.prio:hover .show-pic{box-shadow:var(--cshadow),0 0 0 2px var(--accent)}}
+@media (min-width:761px){
+  body.shows-view #app{grid-template-columns:252px 1fr}
+  body.shows-view #listpane{border-right:0;padding-right:var(--sr)}
+  body.shows-view #reader{display:none}
+  body.shows-view .shows-bar{padding:4px 24px 12px}
+  body.shows-view .shows-bar .seg{max-width:340px}
+  #list.shows-grid{grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:20px 18px;padding:20px 24px calc(40px + var(--sb))}
+}
+@media (min-width:761px) and (max-width:1180px){
+  body.shows-view #app{grid-template-columns:1fr}
+}
 
 /* reader */
 .rbar{display:flex;align-items:center;gap:2px;padding:calc(8px + var(--st)) 12px 8px;border-bottom:1px solid transparent;transition:border-color .2s}
@@ -848,6 +891,8 @@ dialog.fmenu.at{position:fixed;margin:0;right:auto;bottom:auto}
 .dt-ax .np-meta b{-webkit-line-clamp:3}
 .dt-ax .row2>.btn,.dt-ax .notice .btn,.dt-ax .vctl .btn,.dt-ax .vpair .btn,.dt-ax .vplat .btn{max-width:100%}
 .dt-ax .vctl .vtime{margin-left:0;flex-basis:100%}
+.dt-ax #list.shows-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+.dt-ax .show-title{-webkit-line-clamp:4}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
 </head>
@@ -876,6 +921,11 @@ dialog.fmenu.at{position:fixed;margin:0;right:auto;bottom:auto}
       <label class="search"><span data-ic="search"></span><input id="search" type="search" placeholder="Search" autocomplete="off" aria-label="Search articles"></label>
       <div class="seg" role="group" aria-label="Filter">
         <button data-filter="unread">Unread</button><button data-filter="all">All</button>
+      </div>
+    </div>
+    <div class="shows-bar" id="shows-bar" hidden>
+      <div class="seg" role="group" aria-label="Show type">
+        <button data-sk="all">All</button><button data-sk="podcast">Podcasts</button><button data-sk="video">Videos</button>
       </div>
     </div>
     <div id="progress"><i></i></div>
@@ -1045,6 +1095,7 @@ dialog.fmenu.at{position:fixed;margin:0;right:auto;bottom:auto}
     <button class="mitem" id="fm-read" data-ic="checks">Mark folder as read</button>
     <button class="mitem" id="fm-ungroup" data-ic="folder">Remove folder, keep its feeds</button>
     <button class="mitem" id="fm-refresh" data-ic="refresh" hidden>Refresh feed</button>
+    <button class="mitem" id="fm-priority" data-ic="pin" hidden>Prioritize</button>
     <button class="mitem" id="fm-move" data-ic="folder" hidden>Move to folder…</button>
     <button class="mitem" id="fm-pair" data-ic="link" hidden>Pair with podcast / YouTube…</button>
     <button class="mitem danger" id="fm-unsub" data-ic="trash" hidden>Unsubscribe</button>
@@ -1425,6 +1476,7 @@ const ICONS = {
   paste: '<rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/>',
   alert: '<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/>',
   more: '<circle cx="5" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.6" fill="currentColor" stroke="none"/>',
+  pin: '<path d="M9 4h6l-1 5 3 4H7l3-4z"/><path d="M12 13v9"/>',
 };
 const ic = (n, c = '') => `<svg class="ic ${c}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n] || ''}</svg>`;
 
@@ -1582,7 +1634,7 @@ const DB = {
 
 const S = {
   feeds: [], feedMap: new Map(), articles: new Map(), settings: {},
-  view: { type: 'all' }, selectedId: null, list: [], listLimit: 200, query: '',
+  view: { type: 'all' }, selectedId: null, list: [], listLimit: 200, query: '', showKind: 'all',
   sticky: new Set(), dirty: new Set(), collapsedGroups: new Set(), groups: new Map(), refreshing: false, lastRefresh: 0,
 };
 
@@ -1930,6 +1982,7 @@ const isPodFeed = f => {
   for (const a of S.articles.values()) if (a.feedId === f.id && a.audio && !a.mediaVideo) return true;
   return false;
 };
+const isShowFeed = f => isYtFeed(f) || isPodFeed(f);
 const pairedFeed = f => {
   const o = f?.pair ? S.feedMap.get(f.pair) : null;
   return o && o.pair === f.id ? o : null;
@@ -4564,6 +4617,7 @@ function removeFeed(id) {
   for (const a of S.articles.values()) if (a.feedId === id && !a.starred) dels.push(a.id);
   dels.forEach(d => S.articles.delete(d)); DB.write([], dels);
   if (S.view.type === 'feed' && S.view.id === id) setView({ type: 'all' });
+  if (S.view.type === 'shows' && !counts().hasShows) setView({ type: 'all' });
   if (S.selectedId && !S.articles.has(S.selectedId)) S.selectedId = null;
   render();
 }
@@ -4713,6 +4767,7 @@ function viewTitle(v = S.view) {
   if (v.type === 'all') return 'All';
   if (v.type === 'today') return 'Last 24 hours';
   if (v.type === 'starred') return 'Starred';
+  if (v.type === 'shows') return 'Shows';
   if (v.type === 'video') return 'Videos';
   if (v.type === 'audio') return 'Podcasts';
   if (v.type === 'folder') return v.name;
@@ -4732,7 +4787,21 @@ function inView(a, v = S.view) {
     default: return true;
   }
 }
+const prioView = () => ['all', 'today', 'folder', 'feed', 'video', 'audio'].includes(S.view.type);
+function isPrio(a) {
+  const f = S.feedMap.get(a.feedId);
+  if (f?.priority) return true;
+  if (['all', 'today', 'folder'].includes(S.view.type)) {
+    const pid = PAIR.byId.get(a.id), p = pid && S.articles.get(pid);
+    if (p && S.feedMap.get(p.feedId)?.priority) return true;
+  }
+  return false;
+}
+// Unread items from priority feeds lead ahead of normal sort; S.sticky keeps just-read ones in place until
+// sticky clears (view/filter change or mark-all), matching unreadOnly above so rows don't jump mid-scroll.
+const isPinned = a => prioView() && isPrio(a) && (!a.read || S.sticky.has(a.id));
 function visibleArticles() {
+  if (S.view.type === 'shows') return [];
   const q = S.query.toLowerCase().trim();
   const unreadOnly = S.settings.filter === 'unread' && S.view.type !== 'starred';
   const arr = [];
@@ -4758,7 +4827,14 @@ function visibleArticles() {
   }
   if (S.view.type !== 'feed') dropCrossDups(arr); // the same story in two feeds: one row
   const dir = S.settings.sort === 'oldest' ? 1 : -1;
-  arr.sort((a, b) => dir * (a.date - b.date) || (a.id < b.id ? -1 : 1));
+  const pin = prioView();
+  arr.sort((a, b) => {
+    if (pin) {
+      const pa = isPinned(a), pb = isPinned(b);
+      if (pa !== pb) return pa ? -1 : 1;
+    }
+    return dir * (a.date - b.date) || (a.id < b.id ? -1 : 1);
+  });
   return arr;
 }
 function ytClearActive(save = true) {
@@ -4776,6 +4852,8 @@ function ytClearActive(save = true) {
 function setView(v) {
   ytClearActive(true);
   S.view = v; S.sticky.clear(); S.collapsedGroups.clear(); S.listLimit = 200; S.selectedId = null;
+  if (v.type === 'shows') document.body.classList.remove('searching');
+  document.body.classList.toggle('shows-view', v.type === 'shows');
   saveSettings(); closeDrawer();
   renderNav(); renderList({ top: true }); renderReader();
   savePlace();
@@ -4799,8 +4877,10 @@ function groupMode() {
 }
 function groupArticles(arr, g) {
   if (g === 'none') return [{ key: 'all', type: 'none', items: arr }];
-  const m = new Map();
+  const m = new Map(), prio = [];
+  const pin = prioView();
   for (const a of arr) {
+    if (pin && isPinned(a)) { prio.push(a); continue; }
     let key, grp;
     if (g === 'feed') { key = 'f:' + a.feedId; grp = { type: 'feed', id: a.feedId }; }
     else if (g === 'folder') { const n = S.feedMap.get(a.feedId)?.folder || ''; key = 'o:' + n; grp = { type: 'folder', name: n }; }
@@ -4808,7 +4888,9 @@ function groupArticles(arr, g) {
     if (!m.has(key)) m.set(key, { key, ...grp, items: [] });
     m.get(key).items.push(a);
   }
-  return [...m.values()];
+  const out = [...m.values()];
+  if (prio.length) out.unshift({ key: 'p:priority', type: 'priority', items: prio });
+  return out;
 }
 
 /* ---------- rendering ---------- */
@@ -4902,29 +4984,33 @@ function render() { renderNav(); renderList(); renderReader(); }
 function counts() {
   ensurePairs();
   const byFeed = new Map(), byFolder = new Map();
-  let total = 0, today = 0, starred = 0, video = 0, audio = 0, hasVideo = false, hasAudio = false;
+  let total = 0, today = 0, starred = 0, video = 0, audio = 0, showUnread = 0, hasVideo = false, hasAudio = false, hasShow = false;
   const dayAgo = Date.now() - 864e5;
   for (const a of S.articles.values()) {
     if (a.starred) starred++;
     const feed = S.feedMap.get(a.feedId);
     if (!feed) continue;
-    hasVideo ||= !!a.video || !!a.mediaVideo; hasAudio ||= !!a.audio && !a.mediaVideo;
+    const isAud = !!a.audio && !a.mediaVideo;
+    hasVideo ||= !!a.video || !!a.mediaVideo; hasAudio ||= isAud;
+    hasShow ||= !!a.video || isAud;
     if (a.read) continue;
-    const partnerVid = a.audio && !a.mediaVideo ? (() => {
+    const partnerVid = isAud ? (() => {
       const pid = PAIR.byId.get(a.id), v = pid && S.articles.get(pid);
       return v && !v.read && S.feedMap.has(v.feedId) ? v : null;
     })() : null;
     const shadow = crossShadow(a); // the same story unread in another feed: counted there
     if (!partnerVid && !shadow) total++;
     if (a.date >= dayAgo && !shadow && !(partnerVid && partnerVid.date >= dayAgo)) today++;
-    if (a.video || a.mediaVideo) video++; if (a.audio && !a.mediaVideo) audio++;
+    if (a.video || a.mediaVideo) video++; if (isAud) audio++;
+    if ((a.video || isAud) && !partnerVid) showUnread++;
     byFeed.set(a.feedId, (byFeed.get(a.feedId) || 0) + 1);
     if (feed.folder) {
       const sameFolderDup = partnerVid && S.feedMap.get(partnerVid.feedId)?.folder === feed.folder;
       if (!sameFolderDup) byFolder.set(feed.folder, (byFolder.get(feed.folder) || 0) + 1);
     }
   }
-  return { byFeed, byFolder, total, today, starred, video, audio, hasVideo, hasAudio };
+  const hasShows = hasShow || S.feeds.some(f => /^https:\/\/www\.youtube\.com\/feeds\//.test(f.url || ''));
+  return { byFeed, byFolder, total, today, starred, video, audio, showUnread, hasVideo, hasAudio, hasShows };
 }
 
 function renderNav() {
@@ -4935,6 +5021,7 @@ function renderNav() {
     <button class="nav-item${act('all')}" data-view="all">${ic('inbox')}<span class="name">All</span>${num(c.total)}</button>
     <button class="nav-item${act('today')}" data-view="today">${ic('sun')}<span class="name">Last 24 hours</span>${num(c.today)}</button>
     <button class="nav-item${act('starred')}" data-view="starred">${ic('star')}<span class="name">Starred</span>${c.starred ? `<span class="count">${c.starred}${srText(' starred')}</span>` : ''}</button>
+    ${c.hasShows ? `<button class="nav-item${act('shows')}" data-view="shows">${ic('grid')}<span class="name">Shows</span>${num(c.showUnread)}</button>` : ''}
     ${c.hasVideo ? `<button class="nav-item${act('video')}" data-view="video">${ic('play')}<span class="name">Videos</span>${num(c.video)}</button>` : ''}
     ${c.hasAudio ? `<button class="nav-item${act('audio')}" data-view="audio">${ic('headphones')}<span class="name">Podcasts</span>${num(c.audio)}</button>` : ''}
     <div class="nav-head"><span class="nav-label">Subscriptions</span><span class="nav-acts"><button id="btn-manage" class="nav-act" title="Manage feeds" aria-label="Feeds">Manage</button><button id="btn-add" class="nav-act primary" title="Add a feed" aria-label="Add">${ic('plus')}Add</button></span></div>`;
@@ -4973,7 +5060,8 @@ function itemHtml(a, v = 'row') {
   const kind = paired ? `<span class="kind paired" title="Video & podcast episode">${ic('play', 'fill')}${ic('headphones')}${metaLeft}</span>`
     : a.video ? `<span class="kind" title="Video">${ic('play', 'fill')}</span>`
     : a.audio ? `<span class="kind" title="Podcast episode">${ic('headphones')}${metaLeft}</span>` : '';
-  const meta = `<div class="meta">${showSrc ? favicon(f) : ''}<span class="src">${esc(showSrc ? f?.title || '' : a.author || f?.title || '')}</span>${kind}${a.starred ? `<span class="star">${ic('star', 'fill')}</span>` : ''}<time datetime="${new Date(a.date).toISOString()}">${ago(a.date)}</time></div>`;
+  const pinned = isPinned(a);
+  const meta = `<div class="meta">${showSrc ? favicon(f) : ''}<span class="src">${esc(showSrc ? f?.title || '' : a.author || f?.title || '')}</span>${pinned ? `<span class="prio" title="Priority">${ic('pin', 'fill')}</span>` : ''}${kind}${a.starred ? `<span class="star">${ic('star', 'fill')}</span>` : ''}<time datetime="${new Date(a.date).toISOString()}">${ago(a.date)}</time></div>`;
   const title = `<h3>${esc(a.title)}</h3>`;
   const snip = a.text ? `<p>${esc(a.text.slice(0, 260))}</p>` : '';
   const img = c => a.image ? `<img class="${c}" src="${esc(a.image)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">` : '';
@@ -4981,7 +5069,7 @@ function itemHtml(a, v = 'row') {
   const spokenKind = paired
     ? ['Video and podcast episode', left.replace(/(\d+)h/, '$1 hours').replace(/(\d+)m\b/, '$1 minutes')].filter(Boolean).join(', ')
     : a.video ? 'Video' : a.audio ? ['Podcast episode', left.replace(/(\d+)h/, '$1 hours').replace(/(\d+)m\b/, '$1 minutes')].filter(Boolean).join(', ') : '';
-  const said = [a.title, f?.title, spokenKind, agoSpoken(a.date), a.read ? '' : 'Unread', a.starred ? 'Starred' : ''].filter(Boolean).join(', ');
+  const said = [a.title, f?.title, spokenKind, agoSpoken(a.date), a.read ? '' : 'Unread', pinned ? 'Prioritized' : '', a.starred ? 'Starred' : ''].filter(Boolean).join(', ');
   const inner = `<div class="inner" role="button" tabindex="0" aria-label="${esc(said)}">`;
   if (v === 'row') return `<li class="${cls}" data-id="${esc(a.id)}" data-v="row">${inner}${meta}<div class="row"><div class="txt">${title}${snip}</div>${img('thumb')}</div></div></li>`;
   const badge = paired ? `<span class="badge">${ic('play', 'fill')}${ic('headphones')}${left || 'Paired'}</span>`
@@ -4992,11 +5080,12 @@ function itemHtml(a, v = 'row') {
 
 function groupHead(g, collapsed) {
   const unread = g.items.reduce((n, a) => n + !a.read, 0);
-  let icon = '', label, big = g.type !== 'day', open = '';
-  if (g.type === 'feed') { const f = S.feedMap.get(g.id); icon = favicon(f); label = f?.title || 'Feed'; open = `<button class="iconbtn gopen" data-act="gopen" title="Open ${esc(label)}" aria-label="Open ${esc(label)}">${ic('chev')}</button>`; }
+  let icon = '', label, big = g.type !== 'day' && g.type !== 'priority', open = '';
+  if (g.type === 'priority') { icon = ic('pin', 'fill'); label = 'Priority'; }
+  else if (g.type === 'feed') { const f = S.feedMap.get(g.id); icon = favicon(f); label = f?.title || 'Feed'; open = `<button class="iconbtn gopen" data-act="gopen" title="Open ${esc(label)}" aria-label="Open ${esc(label)}">${ic('chev')}</button>`; }
   else if (g.type === 'folder') { icon = ic('folder'); label = g.name || 'Other feeds'; if (g.name) open = `<button class="iconbtn gopen" data-act="gopen" title="Open ${esc(label)}" aria-label="Open ${esc(label)}">${ic('chev')}</button>`; }
   else label = g.label;
-  return `<li class="ghead${big ? ' big' : ''}${collapsed ? ' collapsed' : ''}" data-g="${esc(g.key)}">
+  return `<li class="ghead${big ? ' big' : ''}${g.type === 'priority' ? ' prio' : ''}${collapsed ? ' collapsed' : ''}" data-g="${esc(g.key)}">
     <h2 class="gh"><button class="gtoggle" data-act="gtoggle" aria-expanded="${!collapsed}"><span class="chev">${ic('chev')}</span>${icon}<span class="gname">${esc(label)}</span>${unread ? `<span class="gn" title="${unread} unread">${unread}${srText(' unread')}</span>` : ''}</button></h2>
     ${unread ? `<button class="gread" data-act="gread" title="Mark these ${unread} as read" aria-label="Mark ${unread} in ${esc(label)} as read">${ic('check')}Mark read</button>` : ''}${open}</li>`;
 }
@@ -5005,6 +5094,8 @@ function groupHead(g, collapsed) {
 // top: a fresh list (new view or search) that starts at the top.
 function renderList({ bg = false, top = false } = {}) {
   const ul = $('#list');
+  const isShows = S.view.type === 'shows';
+  if (isShows) { buildList(); if (top) ul.scrollTop = 0; showNewPill(0); return; }
   const anchors = top || ul.scrollTop <= 0 && !bg ? [] : listAnchors();
   const before = new Set(S.list);
   buildList();
@@ -5016,9 +5107,41 @@ function renderList({ bg = false, top = false } = {}) {
     if (n) showNewPill(newAbove + n);
   }
 }
+function buildShows() {
+  const ul = $('#list');
+  S.list = []; S.groups = new Map();
+  showNewPill(0);
+  $$('#shows-bar [data-sk]').forEach(b => {
+    const on = b.dataset.sk === S.showKind;
+    b.classList.toggle('on', on); b.setAttribute('aria-pressed', on);
+  });
+  const shows = showList(counts().byFeed, { kind: S.showKind });
+  if (!shows.length) {
+    const what = S.showKind === 'podcast' ? 'podcasts' : S.showKind === 'video' ? 'video channels' : 'shows';
+    const act = S.showKind !== 'all' ? `<button class="btn" data-act="showallkinds">Show all</button>` : `<button class="btn primary" data-act="add">${ic('plus')} Add a feed</button>`;
+    patchHTML(ul, `<li class="list-empty"><div class="big" aria-hidden="true">${S.showKind === 'video' ? '📺' : '🎧'}</div><b>No ${what} here</b><p>${S.showKind === 'all' ? 'Subscribe to a podcast or YouTube channel to see it here.' : 'Try switching the filter above.'}</p>${act}</li>`);
+    return;
+  }
+  const h = shows.map(s => {
+    const letter = esc((s.title || '?').trim()[0] || '?');
+    const art = s.art
+      ? `<img class="show-img" src="${esc(s.art)}" data-l="${letter}" data-k="${s.kind}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">`
+      : `<span class="show-art-l${s.kind === 'video' ? ' yt' : ''}" aria-hidden="true">${letter}</span>`;
+    const badge = s.unread > 999 ? '999+' : s.unread;
+    const said = [s.title, s.kind, `${s.unread} unread`, s.priority ? 'prioritized' : ''].filter(Boolean).join(', ');
+    return `<li class="show-li"><button type="button" class="show-tile${s.unread ? '' : ' zero'}${s.priority ? ' prio' : ''}" data-feed="${esc(s.id)}" aria-label="${esc(said)}"><span class="show-art"><span class="show-pic">${art}</span>${s.unread ? `<span class="show-badge" aria-hidden="true">${badge}</span>` : ''}${s.priority ? `<span class="show-prio" aria-hidden="true">${ic('pin', 'fill')}</span>` : ''}<span class="show-kind" aria-hidden="true">${ic(s.kind === 'video' ? 'play' : 'headphones', s.kind === 'video' ? 'fill' : '')}</span></span><span class="show-title">${esc(s.title)}</span></button></li>`;
+  }).join('');
+  patchHTML(ul, h);
+}
 function buildList() {
+  const ul = $('#list'), isShows = S.view.type === 'shows';
+  document.body.classList.toggle('shows-view', isShows);
+  $('#listpane').classList.toggle('shows', isShows);
+  ul.classList.toggle('shows-grid', isShows);
+  $('#shows-bar').hidden = !isShows;
+  if (isShows) return buildShows();
   const arr = visibleArticles();
-  const ul = $('#list'), lay = layoutMode();
+  const lay = layoutMode();
   $('#listpane').classList.toggle('cards', lay === 'cards');
   const lb = $('#btn-layout');
   if (lb.dataset.l !== lay) {
@@ -5475,10 +5598,10 @@ function closeReader() {
 // phone, and whatever is behind the open drawer or the full-screen player are inert
 function a11yLayers() {
   const b = document.body.classList, narrow = isNarrow(), phone = isPhone(), np = b.contains('np-open');
-  const drawer = narrow && b.contains('drawer-open'), reading = phone && b.contains('reading');
+  const drawer = narrow && b.contains('drawer-open'), reading = phone && b.contains('reading'), shows = b.contains('shows-view');
   $('#sidebar').inert = np || (narrow && !drawer);
   $('#listpane').inert = np || drawer || reading;
-  $('#reader').inert = np || drawer || (phone && !reading);
+  $('#reader').inert = np || drawer || (phone && !reading) || (!phone && shows);
   $('#mini').inert = np || drawer;
 }
 function goBack() { const r = history.state?.reader; closeReader(); if (r) history.back(); }
@@ -6212,10 +6335,11 @@ function renderFeedDetail() {
     + `<label class="setrow md-name"><span>Name</span><input class="input" id="md-name" value="${esc(f.title)}" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="done" aria-label="Name"></label>`
     + `<button type="button" class="setrow srow-btn" data-md="folder" aria-label="${esc(`Folder, ${f.folder || 'none'}. Change`)}"><span>Folder</span><span class="md-val">${esc(f.folder || 'None')}${ic('chev')}</span></button>`
     + (canPair ? `<button type="button" class="setrow srow-btn" data-md="pair" aria-label="${esc(`Paired ${other}, ${pair ? pair.title : 'none'}. Change`)}"><span>Paired ${other}</span><span class="md-val">${esc(pair ? pair.title : 'None')}${ic('chev')}</span></button>` : '')
-    // Workstream E: the Priority switch (feed.priority, podcast and YouTube feeds only) fills this slot
-    + `<div class="setrow" data-md-slot="priority" hidden></div>`
+    // Priority: podcast and YouTube feeds only (or one already prioritized, so it can always be turned off)
+    + (isShowFeed(f) || f.priority ? `<div class="setrow"><label for="md-prio">Prioritize</label><input type="checkbox" id="md-prio"${f.priority ? ' checked' : ''}></div>` : '')
     + `</div>`
     + (canPair ? `<p class="scaption">Pair a YouTube channel with the same show's podcast, and a video carries on as audio when you lock your phone.</p>` : '')
+    + (isShowFeed(f) || f.priority ? `<p class="scaption">Unread episodes of a prioritized show lead the list until you've watched or heard them.</p>` : '')
     + `<div class="sect">Updates</div><div class="sgroup">`
     + `<div class="setrow"><span>Last checked</span><span class="md-val">${f.lastFetched ? esc(agoSpoken(f.lastFetched) + via) : 'Not yet'}</span></div>`
     + (f.error ? `<div class="setrow md-err"><span>Couldn't update</span><span>${esc(f.error)}</span></div>` : '')
@@ -6353,7 +6477,7 @@ function folderMenu(name, from, pt) {
   fmName = name; fmFeedId = ''; fmFrom = from;
   $('#fm-title').textContent = name;
   $('#fm-rename').hidden = false; $('#fm-read').hidden = false; $('#fm-ungroup').hidden = false;
-  $('#fm-refresh').hidden = true; $('#fm-move').hidden = true; $('#fm-pair').hidden = true; $('#fm-unsub').hidden = true;
+  $('#fm-refresh').hidden = true; $('#fm-priority').hidden = true; $('#fm-move').hidden = true; $('#fm-pair').hidden = true; $('#fm-unsub').hidden = true;
   positionMenu(d, pt);
   $('#fm-rename').focus();
 }
@@ -6365,15 +6489,33 @@ function feedMenu(feedId, from, pt) {
   $('#fm-title').textContent = f.title;
   $('#fm-rename').hidden = true; $('#fm-read').hidden = true; $('#fm-ungroup').hidden = true;
   $('#fm-refresh').hidden = false; $('#fm-move').hidden = false; $('#fm-unsub').hidden = false;
-  const canPair = isYtFeed(f) || isPodFeed(f);
+  const canShow = isShowFeed(f);
+  const prb = $('#fm-priority');
+  prb.hidden = !canShow && !f.priority;
+  if (!prb.hidden) prb.innerHTML = ic('pin', f.priority ? 'fill' : '') + (f.priority ? 'Stop prioritizing' : 'Prioritize');
   const pb = $('#fm-pair');
-  pb.hidden = !canPair;
-  if (canPair) {
+  pb.hidden = !canShow;
+  if (canShow) {
     const target = isYtFeed(f) ? 'podcast' : 'YouTube';
     pb.innerHTML = ic('link') + (f.pair ? `Manage paired ${target}…` : `Pair with ${target}…`);
   }
   positionMenu(d, pt);
   $('#fm-refresh').focus();
+}
+function togglePriority(feedId) {
+  const f = S.feedMap.get(feedId);
+  if (!f || (!isShowFeed(f) && !f.priority)) return;
+  const prev = !!f.priority, next = !prev;
+  if (next) f.priority = true; else delete f.priority;
+  saveFeeds(); renderNav(); renderList();
+  if ($('#dlg-manage').open) renderManage();
+  haptic(next ? 'medium' : 'light');
+  toast(next ? `Prioritized ${f.title}` : `Stopped prioritizing ${f.title}`, 'Undo', () => {
+    const curF = S.feedMap.get(feedId); if (!curF) return;
+    if (prev) curF.priority = true; else delete curF.priority;
+    saveFeeds(); renderNav(); renderList();
+    if ($('#dlg-manage').open) renderManage();
+  });
 }
 let mvFeedId = '';
 function openMoveFeed(feedId) {
@@ -6430,8 +6572,10 @@ function askConfirm({ title = 'Confirm', body = '', confirmLabel = 'Confirm', ca
 let pressed = 0; // when a long-press opened the menu: the finger lifting isn't also a tap
 function folderPress(root) {
   let timer = null, sx = 0, sy = 0;
-  const hit = e => e.target.closest?.('.nav-item.folder, .nav-item.feed') || null;
-  const openFor = (b, pt) => b.matches('.nav-item.feed') ? feedMenu(b.dataset.id, b, pt) : folderMenu(b.dataset.name, b, pt);
+  const hit = e => e.target.closest?.('.nav-item.folder, .nav-item.feed, .show-tile') || null;
+  const openFor = (b, pt) => b.matches('.show-tile') ? feedMenu(b.dataset.feed, b, pt)
+    : b.matches('.nav-item.feed') ? feedMenu(b.dataset.id, b, pt)
+    : folderMenu(b.dataset.name, b, pt);
   const cancel = () => { clearTimeout(timer); timer = null; };
   root.addEventListener('pointerdown', e => {
     cancel();
@@ -6608,6 +6752,8 @@ function bind() {
     }
     if (act === 'refreshall') { refreshAll(S.feeds); return; }
     if (act === 'showall') { S.settings.filter = 'all'; saveSettings(); render(); return; }
+    if (act === 'showallkinds') { S.showKind = 'all'; buildShows(); return; }
+    const tile = e.target.closest('.show-tile'); if (tile) return setView({ type: 'feed', id: tile.dataset.feed });
     const grp = S.groups.get(e.target.closest('[data-g]')?.dataset.g);
     if (grp && act === 'gtoggle') { S.collapsedGroups.has(grp.key) ? S.collapsedGroups.delete(grp.key) : S.collapsedGroups.add(grp.key); renderList(); return; }
     if (grp && act === 'gread') return markRead(grp.items);
@@ -6634,6 +6780,9 @@ function bind() {
       const k = el.dataset.k || 'site';
       const sym = k === 'podcast' ? ic('headphones') : k === 'youtube' ? ic('tv') : ic('doc');
       el.outerHTML = `<span class="add-art-l${el.classList.contains('yt') ? ' yt' : ''}" aria-hidden="true">${sym}</span>`;
+    }
+    else if (el.classList.contains('show-img')) {
+      el.outerHTML = `<span class="show-art-l${el.dataset.k === 'video' ? ' yt' : ''}" aria-hidden="true">${esc(el.dataset.l || '?')}</span>`;
     }
     else if (el.classList.contains('cimg')) { const it = el.closest('.item'); el.closest('.media')?.remove(); it?.classList.remove('hero'); it?.classList.add('noimg'); }
     else if (el.classList.contains('thumb') || el.closest('figure.hero')) (el.closest('figure.hero') || el).remove();
@@ -6707,10 +6856,15 @@ function bind() {
   $('#btn-markall').onclick = () => markAllRead();
   $('#btn-layout').onclick = () => toggleLayout();
   $('#btn-lmore').onclick = () => {
-    const uo = S.settings.filter === 'unread';
+    const shows = S.view.type === 'shows', uo = S.settings.filter === 'unread';
+    $('#lm-view').hidden = shows; $('#lm-filter').hidden = shows;
     $('#lm-filter').innerHTML = ic(uo ? 'list' : 'dot') + (uo ? 'Show read articles too' : 'Show unread only');
     $('#dlg-lmore').showModal();
   };
+  $('#shows-bar').addEventListener('click', e => {
+    const b = e.target.closest('[data-sk]'); if (!b) return;
+    S.showKind = b.dataset.sk; haptic('selection'); buildShows(); $('#list').scrollTop = 0;
+  });
   $('#lm-view').onclick = () => { $('#dlg-lmore').close(); openView(); };
   $('#lm-filter').onclick = () => { $('#dlg-lmore').close(); setFilter(S.settings.filter === 'unread' ? 'all' : 'unread'); };
   $('#lm-refresh').onclick = () => { $('#dlg-lmore').close(); refreshAll(); };
@@ -6901,7 +7055,10 @@ function bind() {
   });
   // the feed's name saves when the field is left, or on Return (which also puts the keyboard away)
   $('#m-detail').addEventListener('change', e => {
-    const f = S.feedMap.get(M.id); if (!f || e.target.id !== 'md-name') return;
+    const f = S.feedMap.get(M.id); if (!f) return;
+    // the detail re-renders under the switch: keep the focus on it (keyboard, VoiceOver)
+    if (e.target.id === 'md-prio') { if (!!f.priority !== e.target.checked) togglePriority(f.id); $('#md-prio')?.focus({ preventScroll: true }); return; }
+    if (e.target.id !== 'md-name') return;
     const v = cleanName(e.target.value) || host(f.url);
     e.target.value = v;
     if (f.title === v) return;
@@ -7016,10 +7173,12 @@ function bind() {
   // closing leaves the list as it opens next time: no filter, no feed pushed
   $('#dlg-manage').addEventListener('close', () => { fTip = false; M.q = ''; $('#m-q').value = ''; if (M.id) { M.id = ''; $('#m-detail').hidden = true; $('#m-list').hidden = false; $('#m-back').hidden = true; $('#m-add').hidden = false; $('#m-title').textContent = 'Manage feeds'; } });
   folderPress($('#nav'));
+  folderPress($('#list'));
   $('#fm-rename').onclick = () => { $('#dlg-fmenu').close(); openRename(fmName, fmFrom); };
   $('#fm-ungroup').onclick = () => { $('#dlg-fmenu').close(); ungroupFolder(fmName); };
   $('#fm-read').onclick = () => { $('#dlg-fmenu').close(); markRead([...S.articles.values()].filter(a => inView(a, { type: 'folder', name: fmName }))); };
   $('#fm-refresh').onclick = () => { $('#dlg-fmenu').close(); const f = S.feedMap.get(fmFeedId); if (f) refreshAll([f]); };
+  $('#fm-priority').onclick = () => { $('#dlg-fmenu').close(); togglePriority(fmFeedId); };
   $('#fm-move').onclick = () => { $('#dlg-fmenu').close(); openMoveFeed(fmFeedId); };
   $('#fm-pair').onclick = () => { $('#dlg-fmenu').close(); closeDrawer(); openPairDialog(fmFeedId); };
   $('#fm-unsub').onclick = () => { $('#dlg-fmenu').close(); removeFeedWithUndo(fmFeedId); };
@@ -7205,7 +7364,7 @@ function bindTouch() {
   const span = ts => Math.hypot(ts[0].clientX - ts[1].clientX, ts[0].clientY - ts[1].clientY);
   list.addEventListener('touchstart', e => { pinch = e.touches.length === 2 ? { d: span(e.touches), done: false } : null; }, { passive: true });
   list.addEventListener('touchmove', e => {
-    if (!pinch || e.touches.length !== 2) return;
+    if (!pinch || e.touches.length !== 2 || S.view.type === 'shows') return;
     e.preventDefault();
     const r = span(e.touches) / pinch.d;
     if (!pinch.done && (r > 1.3 || r < .77)) { pinch.done = true; toggleLayout(r > 1 ? 'cards' : 'compact'); }
@@ -7347,24 +7506,26 @@ async function haCall(msg) {
 }
 
 // --- what follows the person ---
-const syncSig = f => JSON.stringify([f.url, f.title, f.folder || '', f.siteUrl || '', f.pair || '']);
-const pubFeed = f => ({ id: f.id, url: f.url, title: f.title, folder: f.folder || '', siteUrl: f.siteUrl || '', ...(f.pair ? { pair: f.pair } : {}), at: f.at || 0, fat: folderAt(f), pat: pairAt(f) });
-// when a feed's folder or pair last changed (older feeds without pat never made a pairing decision)
+const syncSig = f => JSON.stringify([f.url, f.title, f.folder || '', f.siteUrl || '', f.pair || '', f.priority ? 1 : 0]);
+const pubFeed = f => ({ id: f.id, url: f.url, title: f.title, folder: f.folder || '', siteUrl: f.siteUrl || '', ...(f.pair ? { pair: f.pair } : {}), ...(f.priority ? { priority: true } : {}), at: f.at || 0, fat: folderAt(f), pat: pairAt(f), prat: priorityAt(f) });
+// when a feed's folder, pair or priority last changed (older feeds without pat/prat never set them)
 const folderAt = f => f.fat ?? f.at ?? 0;
 const pairAt = f => f.pat ?? 0;
-// Called by saveFeeds: dates whatever changed in a feed's name, folder, pair or address, and removals.
+const priorityAt = f => f.prat ?? 0;
+// Called by saveFeeds: dates whatever changed in a feed's name, folder, pair, priority or address, and removals.
 function trackFeeds() {
   const prev = AC.sig; AC.sig = new Map(S.feeds.map(f => [f.id, syncSig(f)]));
   if (!prev || AC.applying) return;
   const gone = lsGet('feedme.gone', {}), now = Date.now(); let changed = false;
   for (const f of S.feeds) {
     const was = prev.get(f.id);
-    if (was === AC.sig.get(f.id)) { f.fat ??= f.at || 0; f.pat ??= f.at || 0; continue; }
-    const old = f.at; // a feed saved before folder/pair times: dates from its last change
+    if (was === AC.sig.get(f.id)) { f.fat ??= f.at || 0; f.pat ??= f.at || 0; f.prat ??= 0; continue; }
+    const old = f.at; // a feed saved before folder/pair/priority times: dates from its last change
     const prevArr = was ? JSON.parse(was) : null;
     f.at = now; delete gone[f.id]; changed = true;
     if (!prevArr || prevArr[2] !== (f.folder || '')) f.fat = now; else f.fat ??= old || 0;
     if (!prevArr || (prevArr[4] || '') !== (f.pair || '')) f.pat = now; else f.pat ??= old || 0;
+    if (!prevArr ? !!f.priority : !!prevArr[5] !== !!f.priority) f.prat = now; else f.prat ??= 0;
   }
   for (const id of prev.keys()) if (!AC.sig.has(id)) { gone[id] = now; changed = true; }
   if (changed) { lsSet('feedme.gone', gone); syncSoon(); }
@@ -7397,6 +7558,10 @@ function mergeSync(r) {
       const o = f === l ? r2 : l;
       if (folderAt(o) > folderAt(f)) f = { ...f, folder: o.folder || '', fat: folderAt(o) };
       if (pairAt(o) > pairAt(f)) f = { ...f, pair: o.pair || '', pat: pairAt(o) };
+      if (priorityAt(o) > priorityAt(f)) {
+        if (o.priority) f = { ...f, priority: true, prat: priorityAt(o) };
+        else { const { priority, ...rest } = f; f = { ...rest, prat: priorityAt(o) }; }
+      }
     }
     if (f && (f.at || 0) >= g) feeds.push(f);
     else if (g && now - g < 180 * 864e5) gone[id] = g;
@@ -7428,8 +7593,14 @@ function applySync(v) {
       const f = S.feedMap.get(w.id);
       const partner = typeof w.pair === 'string' ? want.get(w.pair) : null;
       const pair = partner && partner.pair === w.id ? w.pair : '';
-      if (f) Object.assign(f, { url: furl, title: w.title, folder: w.folder || '', siteUrl: fsite, pair, at: w.at || 0, fat: folderAt(w), pat: pairAt(w) });
-      else { const nf = { id: w.id, url: furl, title: w.title, folder: w.folder || '', siteUrl: fsite, pair, at: w.at || 0, fat: folderAt(w), pat: pairAt(w), error: '' }; S.feeds.push(nf); added.push(nf); }
+      const prio = !!w.priority;
+      if (f) {
+        Object.assign(f, { url: furl, title: w.title, folder: w.folder || '', siteUrl: fsite, pair, at: w.at || 0, fat: folderAt(w), pat: pairAt(w), prat: priorityAt(w) });
+        if (prio) f.priority = true; else delete f.priority;
+      } else {
+        const nf = { id: w.id, url: furl, title: w.title, folder: w.folder || '', siteUrl: fsite, pair, ...(prio ? { priority: true } : {}), at: w.at || 0, fat: folderAt(w), pat: pairAt(w), prat: priorityAt(w), error: '' };
+        S.feeds.push(nf); added.push(nf);
+      }
     }
     saveFeeds();
   } finally { AC.applying = false; }
@@ -7664,6 +7835,7 @@ function appIntent(x) {
     // Unread and All Articles are the two sides of the Unread only switch: they set it as a tap would, and it stays.
     // The other lists keep the switch as the person left it.
     if (x.view === 'unread' || x.view === 'all') { setView({ type: 'all' }); const f = x.view === 'unread' ? 'unread' : 'all'; if (S.settings.filter !== f) setFilter(f); }
+    else if (x.view === 'shows') { if (counts().hasShows) setView({ type: 'shows' }); else { setView({ type: 'all' }); toast('No podcast or video shows yet'); } }
     else setView({ type: x.view === 'podcasts' ? 'audio' : x.view });
   } else if (x.action === 'article') {
     const a = S.articles.get(x.id);
@@ -7707,11 +7879,10 @@ function sendSnapshot() {
   snapLast = j;
   window.native.call('widget.snapshot', snap).catch(() => { snapLast = ''; });
 }
-// The Listening widget's grid (after two hours without playback): the podcasts and video channels followed, up to 12,
-// priority first, then most unread, then newest. `art` is the feed's own picture, else the one most of its episodes
-// carry (the show's artwork; for a channel, the newest video's), else the site icon the app saved. The app fetches
-// and shrinks them for the widget.
-function widgetShows(byFeed) {
+// Shared artwork & ordering helpers for the Shows view and the Listening widget:
+// `art` is the feed's own picture, else the one most of its episodes carry (the show's artwork; for a channel,
+// the newest video's), else the site icon the app saved.
+function showStats() {
   const per = new Map();
   for (const a of S.articles.values()) {
     if (!S.feedMap.has(a.feedId)) continue;
@@ -7721,18 +7892,42 @@ function widgetShows(byFeed) {
     p.last = Math.max(p.last, a.date || 0);
     if (a.image && (a.audio || a.video)) { const e = p.art.get(a.image) || { n: 0, d: 0 }; e.n++; e.d = Math.max(e.d, a.date || 0); p.art.set(a.image, e); }
   }
-  const shows = [];
+  return per;
+}
+function showArt(f, p) {
+  if (!f) return '';
+  if (f.image) return epUrl(f.image);
+  let artMap = p?.art;
+  if (!artMap) {
+    artMap = new Map();
+    for (const a of S.articles.values()) {
+      if (a.feedId === f.id && a.image && (a.audio || a.video)) {
+        const e = artMap.get(a.image) || { n: 0, d: 0 };
+        e.n++; e.d = Math.max(e.d, a.date || 0); artMap.set(a.image, e);
+      }
+    }
+  }
+  const common = [...artMap].sort((x, y) => y[1].n - x[1].n || y[1].d - x[1].d)[0]?.[0];
+  const h = host(f.siteUrl || f.url || '');
+  const u = common || (h && !noIconHost(h) && iconCache()[h]?.u) || '';
+  return u ? epUrl(u) : '';
+}
+function showList(byFeed = counts().byFeed, { limit = 0, kind = 'all' } = {}) {
+  const per = showStats(), out = [];
   for (const f of S.feeds) {
     const p = per.get(f.id), video = /^https:\/\/www\.youtube\.com\/feeds\//.test(f.url || '') || !!p?.video;
     if (!video && !p?.audio) continue;
-    const common = p && [...p.art].sort((x, y) => y[1].n - x[1].n || y[1].d - x[1].d)[0]?.[0];
-    const h = host(f.siteUrl || f.url || ''), art = f.image || common || (h && !noIconHost(h) && iconCache()[h]?.u) || '';
-    shows.push({ id: f.id, title: f.title || h, kind: video ? 'video' : 'podcast', unread: byFeed.get(f.id) || 0,
-      art: art ? epUrl(art) : null, priority: !!f.priority, last: p?.last || 0 });
+    const k = video ? 'video' : 'podcast';
+    if (kind !== 'all' && k !== kind) continue;
+    const h = host(f.siteUrl || f.url || ''), art = showArt(f, p);
+    out.push({ id: f.id, title: f.title || h, kind: k, unread: byFeed.get(f.id) || 0,
+      art: art || null, priority: !!f.priority, last: p?.last || 0 });
   }
-  shows.sort((a, b) => b.priority - a.priority || b.unread - a.unread || b.last - a.last);
-  return shows.slice(0, 12).map(({ last, ...s }) => s);
+  out.sort((a, b) => b.priority - a.priority || b.unread - a.unread || b.last - a.last);
+  return (limit ? out.slice(0, limit) : out).map(({ last, ...s }) => s);
 }
+// The Listening widget's grid (after two hours without playback): up to 12 shows, priority first, then most unread.
+const widgetShows = byFeed => showList(byFeed, { limit: 12 });
 function intentsInit() {
   if (!APP_INTENTS) return;
   window.native.on('intent', appIntent);
@@ -7763,6 +7958,7 @@ async function init() {
   dedupeStored();
   if (S.view.type === 'feed' && !S.feedMap.has(S.view.id)) S.view = { type: 'all' };
   if (S.view.type === 'folder' && !S.feeds.some(f => f.folder === S.view.name)) S.view = { type: 'all' };
+  if (S.view.type === 'shows' && !counts().hasShows) S.view = { type: 'all' };
   bind(); playerInit();
   const place = loadPlace();
   render();
