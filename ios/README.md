@@ -15,8 +15,9 @@ The page and the app talk through `window.native` (injected by `FeedMe/bridge.js
 | --- | --- |
 | `FeedMe/WebViewController.swift` | The web view, the bridge, which links stay in the app (only Feed Me) and which open in a Safari sheet |
 | `FeedMe/AppScheme.swift` | Serves the bundled page from `FeedMe.app/web/` as `feedme-app://app/` |
-| `FeedMe/AudioEngine.swift` | AVPlayer, lock screen info, remote commands (AirPods toggle, ±15/30 s, scrubbing), saved positions, Pocket Handoff crossfades |
-| `FeedMe/StreamDoctor.swift` | Local playback checkpoint, audio session/route/network guardians, stall recovery watchdog, synchronous Pocket Handoff, on-device Flight Recorder |
+| `FeedMe/AudioEngine.swift` | AVPlayer, the listener's intent (`PlayerIntent`, from the rate-change reason), the audio session (interruptions, route changes, media-services reset), lock screen info, remote commands (AirPods toggle, ±15/30 s, scrubbing), saved positions, Pocket Handoff's warm-up, fades and restore |
+| `FeedMe/PocketHandoff.swift` | Pocket Handoff: `idle` → `prepared` (resign) → `active` (background) → `idle`, the page's video and its pair |
+| `FeedMe/StreamDoctor.swift` | Stall and network-change recovery watchdog, on-device Flight Recorder |
 | `FeedMe/NativeFetch.swift` | Feeds and pages fetched by the app (no proxy, works away from home) |
 | `FeedMe/Downloads.swift` | Background episode downloads, played from the file |
 | `FeedMe/HTTPS.swift` | https only: explains sites that have no https, follows redirects to http over https (the upgrade itself: `Shared/WebAddress.swift`) |
@@ -186,11 +187,11 @@ with a parent whose origin is `feedme-app://app` and only with YouTube's origins
 bar below the video (Play/Resume/Pause with saved position, Back 15 s, Skip ad +1 min with Undo, Next, clickable
 description timestamps) and a quiet platform handoff row (**Continue in YouTube** at the current timestamp, plus
 **Queue N in YouTube** for unread walk queues via iOS Universal Links, falling back to a Safari sheet if the YouTube
-app isn't installed). YouTube playback can be set to **Inline** (`playsinline=1`) or **Fullscreen (PiP)** (`playsinline=0`).
+app isn't installed). YouTube playback can be set to **Inline** (`playsinline=1`) or **Fullscreen** (`playsinline=0`); web video has no Picture in Picture (WebKit's came up black for the nested YouTube frame, #45), and pauses when the app leaves unless Pocket Handoff takes over.
 While a YouTube video plays, `audio.yield` prepares `.playback` audio, pauses any podcast, and yields
 `MPRemoteCommandCenter` so AirPods don't accidentally resume a paused podcast (remote commands stay disabled whenever no
-native episode is loaded, and PiP transitions are never force-paused). When a YouTube channel is paired with its podcast
-RSS feed, **Pocket Handoff** (`StreamDoctor.swift`) pre-warms the matching episode and synchronously crossfades to native
+native episode is loaded). When a YouTube channel is paired with its podcast
+RSS feed, **Pocket Handoff** (`PocketHandoff.swift`) pre-warms the matching episode and synchronously crossfades to native
 `AVPlayer` audio on screen lock or app switch (so AirPods pause/resume works reliably while locked), then fast-resumes
 YouTube on unlock when returning to the episode—respecting any AirPods pause while locked and supporting per-episode
 ad/intro offset alignment. Direct RSS video enclosures (`video/mp4`, `.m4v`, `.mov`, HLS) play natively through

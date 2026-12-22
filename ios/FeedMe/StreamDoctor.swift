@@ -19,18 +19,15 @@ final class StreamDoctor: NSObject {
     /// Emits lightweight status updates (`recover`, `route`, `net`) to the page when active.
     var onEvent: (([String: Any]) -> Void)?
 
-    struct Checkpoint: Codable {
-        var recoveryCount: Int = 0
-        var lastNetKind: String = "unknown"
-    }
-
     struct FlightEvent: Codable {
         let ts: Double                       // epoch ms
         let tag: String
         let detail: String
     }
 
-    private(set) var checkpoint: Checkpoint
+    /// Stream recoveries since launch (the page's dialog shows them).
+    private var recoveryCount = 0
+    private var lastNetKind = "unknown"
     private var log: [FlightEvent]
     private var lastProgressAt = Date.distantPast
     private var lastProgressTime: Double = -1
@@ -41,19 +38,16 @@ final class StreamDoctor: NSObject {
     private var watchdogTimer: Timer?
     private var lastPersist = Date.distantPast
 
-    private static let checkpointKey = "feedme.doctor.checkpoint"
+    /// The checkpoint an older version wrote to UserDefaults on every event, and reset at every launch anyway (#45)
+    private static let oldCheckpointKey = "feedme.doctor.checkpoint"
     private static let logKey = "feedme.doctor.log"
     private static let maxLog = 120
     private static let persistLogCount = 40
     private static let maxStallAttempts = 3
 
     private override init() {
-        if let d = UserDefaults.standard.data(forKey: Self.checkpointKey),
-           let c = try? JSONDecoder().decode(Checkpoint.self, from: d) {
-            checkpoint = c
-        } else {
-            checkpoint = Checkpoint()
-        }
+        UserDefaults.standard.removeObject(forKey: Self.oldCheckpointKey)
+        // the log survives a relaunch (its last events say what happened before iOS ended the app)
         if let d = UserDefaults.standard.data(forKey: Self.logKey),
            let evs = try? JSONDecoder().decode([FlightEvent].self, from: d) {
             log = Array(evs.suffix(Self.maxLog))
@@ -61,11 +55,11 @@ final class StreamDoctor: NSObject {
             log = []
         }
         super.init()
-        checkpoint.lastNetKind = NetState.shared.interfaceKind
+        lastNetKind = NetState.shared.interfaceKind
         NetState.shared.onChange = { [weak self] state, kind in
             Task { @MainActor in self?.onNetworkChanged(online: state["online"] ?? false, kind: kind) }
         }
-        record("boot", "net=\(checkpoint.lastNetKind) route=\(AudioEngine.routeSummary())")
+        record("boot", "net=\(lastNetKind) route=\(AudioEngine.routeSummary())")
     }
 
     /// The native player plays, or should (stalled, buffering, starting).
@@ -103,14 +97,13 @@ final class StreamDoctor: NSObject {
         record("log", "cleared")
     }
 
-    /// Full local reset (called from Settings → "Reset everything"): clears persisted checkpoint and flight log.
+    /// Full local reset (called from Settings → "Reset everything"): the handoff state and the flight log.
     func resetAll() {
         stopWatchdog()
         PocketHandoff.shared.reset()
-        checkpoint = Checkpoint()
-        checkpoint.lastNetKind = NetState.shared.interfaceKind
+        recoveryCount = 0
+        lastNetKind = NetState.shared.interfaceKind
         log.removeAll()
-        UserDefaults.standard.removeObject(forKey: Self.checkpointKey)
         UserDefaults.standard.removeObject(forKey: Self.logKey)
     }
 
@@ -124,7 +117,7 @@ final class StreamDoctor: NSObject {
             "engine": owner.rawValue,
             "intent": ownerIntent.rawValue,
             "session": AudioEngine.shared.session.rawValue,
-            "recoveries": checkpoint.recoveryCount,
+            "recoveries": recoveryCount,
             "net": NetState.shared.interfaceKind,
             "route": AudioEngine.routeSummary(),
             "nativeKey": AudioEngine.shared.currentKey ?? "",
@@ -226,8 +219,8 @@ final class StreamDoctor: NSObject {
     // MARK: Network
 
     private func onNetworkChanged(online: Bool, kind: String) {
-        let prev = checkpoint.lastNetKind
-        checkpoint.lastNetKind = kind
+        let prev = lastNetKind
+        lastNetKind = kind
         record("net", "\(prev) -> \(kind) online=\(online)")
         guard online, !AudioEngine.shared.isInterrupted, nativePlaying,
               AudioEngine.shared.currentKey != nil,
@@ -314,7 +307,7 @@ final class StreamDoctor: NSObject {
             return
         }
         stallAttempts += 1
-        checkpoint.recoveryCount += 1
+        recoveryCount += 1
         let backoff: TimeInterval = stallAttempts == 1 ? 4.0 : stallAttempts == 2 ? 7.0 : 12.0
         nextRetryAt = now.addingTimeInterval(backoff)
         if stallAttempts == 1 && !forceRebuild {
@@ -332,14 +325,13 @@ final class StreamDoctor: NSObject {
 
     func emitStatus(_ status: String, detail: String) {
         guard UIApplication.shared.applicationState == .active else { return }
-        onEvent?(["status": status, "detail": detail, "recoveries": checkpoint.recoveryCount])
+        onEvent?(["status": status, "detail": detail, "recoveries": recoveryCount])
     }
 
     private func persist(force: Bool = false) {
         let now = Date()
         guard force || now.timeIntervalSince(lastPersist) > 5 else { return }
         lastPersist = now
-        if let d = try? JSONEncoder().encode(checkpoint) { UserDefaults.standard.set(d, forKey: Self.checkpointKey) }
         if let d = try? JSONEncoder().encode(Array(log.suffix(Self.persistLogCount))) { UserDefaults.standard.set(d, forKey: Self.logKey) }
     }
 
