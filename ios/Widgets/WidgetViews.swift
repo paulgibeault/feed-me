@@ -3,7 +3,8 @@ import SwiftUI
 import WidgetKit
 
 // The widgets' views. They take the family as a value (the widget passes its environment's) so the app's Debug
-// self-test can draw them too.
+// self-tests can draw them too: the app target takes this one file from Widgets/ (an exception set in the project)
+// and leaves it out of Release (EXCLUDED_SOURCE_FILE_NAMES; check-release.sh checks both).
 
 extension Color {
     /// The orange of Feed Me's icon.

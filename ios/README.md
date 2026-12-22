@@ -19,7 +19,7 @@ The page and the app talk through `window.native` (injected by `FeedMe/bridge.js
 | `FeedMe/StreamDoctor.swift` | Local playback checkpoint, audio session/route/network guardians, stall recovery watchdog, synchronous Pocket Handoff, on-device Flight Recorder |
 | `FeedMe/NativeFetch.swift` | Feeds and pages fetched by the app (no proxy, works away from home) |
 | `FeedMe/Downloads.swift` | Background episode downloads, played from the file |
-| `FeedMe/HTTPS.swift` | https only: upgrades `http://` addresses, explains sites that have no https |
+| `FeedMe/HTTPS.swift` | https only: explains sites that have no https, follows redirects to http over https (the upgrade itself: `Shared/WebAddress.swift`) |
 | `FeedMe/Auth.swift` | Home Assistant, optional: its address, native sign-in (`ASWebAuthenticationSession`), tokens in the Keychain (sync only) |
 | `FeedMe/Shortcuts.swift` | App Intents (Siri, Shortcuts, Spotlight), `feedme://` links, links shared to Feed Me, the widgets' data; hands the page intents |
 | `FeedMe/bridge.js` | The `window.native` object the page sees |
@@ -31,9 +31,10 @@ The page and the app talk through `window.native` (injected by `FeedMe/bridge.js
 | `FeedMe/ShowArt.swift` | The shows' pictures for the Listening widget: fetched, cropped square and kept in the App Group |
 | `FeedMe/ImageStore.swift` | Pictures saved for offline reading, and each site's icon (`feedme-img://`) |
 | `FeedMe/NativeSelfTest.swift` | Debug-only check of intents, links, sharing and the widgets' data, driven by `scripts/nativetest-sim.sh` |
-| `Shared/SharedStore.swift` | What the app shares with its extensions (App Group, or the app's own defaults without one): page and player snapshots; shared links, one file each |
-| `WidgetsShared/` | In the app and the widgets: the podcast intents the widget buttons run, widget entries and views |
-| `Widgets/` | The widget extension (`<bundle id>.widgets`): Listening and Unread widgets, its privacy manifest |
+| `Shared/SharedStore.swift` | What the app shares with its extensions (App Group, or the app's own defaults without one): page and player snapshots, decoded leniently with a format version `v`; shared links, one file each |
+| `Shared/WebAddress.swift` | Web addresses: https upgrade and local-network detection, for the app and the share extension |
+| `WidgetsShared/` | In the app and the widgets: the podcast intents the widget buttons run (`PlaybackIntents.swift`, which must stay in the app target: check-release.sh) and the widget entries (`WidgetModel.swift`) |
+| `Widgets/` | The widget extension (`<bundle id>.widgets`): Listening and Unread widgets, their views (`WidgetViews.swift`, also in the Debug app for its self-tests), its privacy manifest |
 | `Share/` | The share extension (`<bundle id>.share`): "Add to Feed Me", its privacy manifest |
 | `FeedMe/PrivacyInfo.xcprivacy` | Privacy manifest: no tracking, no data collected, required-reason APIs |
 | `Config/Base.xcconfig` | Team, bundle ID, version, export compliance, `FEEDME_EXTENSIONS` (widgets and share extension on or off) |
