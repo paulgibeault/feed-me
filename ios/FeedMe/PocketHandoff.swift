@@ -28,7 +28,7 @@ enum HandoffPhase: Equatable {
 ///                         └─foreground, still active after 350 ms (Control Center, a banner)──▶ idle (cancelled: the
 ///                           player gets back what it held, the video plays on)
 ///
-/// The page tells it about the video and its pair (`syncFromPage`, the bridge's `doctor.sync`). WebViewController
+/// The page tells it about the video and its pair (`syncFromPage`, the bridge's `doctor.sync`). AppLifecycle
 /// calls the three lifecycle steps and does the web-media side (pausing and suspending the page's video, delivering
 /// the payloads); AudioEngine does the audio. Its log lines (`[handoff] yt->pod`, `pod->yt`, `[app] bg`/`fg`) are the
 /// ones the Flight Recorder has always had, so logs from before and after compare.
@@ -172,7 +172,7 @@ final class PocketHandoff {
         return (id, u)
     }
 
-    // MARK: the lifecycle (WebViewController calls these)
+    // MARK: the lifecycle (AppLifecycle calls these)
 
     /// `willResignActive`, while the app is still foreground-eligible: with a paired video playing, pause the video
     /// (`beforePrepare`) and start its episode silently, claiming the audio session from WebKit's GPU process before

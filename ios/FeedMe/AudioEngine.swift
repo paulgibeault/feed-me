@@ -196,7 +196,7 @@ final class AudioEngine: NSObject {
         }
         // Protect a Pocket Handoff podcast (playing or paused) from being clobbered by playerInit()'s restore load
         // after a background WebContent process termination. While the handoff is still active, the foreground
-        // payload (WebViewController.pendingForegroundPayload) aligns the page; once it has ended, nothing else will,
+        // payload (AppLifecycle.pendingForegroundPayload) aligns the page; once it has ended, nothing else will,
         // so tell the page which episode the app holds, or its mini player would show one episode and play another.
         if restore, handoffOwned, key != currentKey, player.currentItem != nil {
             if !PocketHandoff.shared.isActive, let ep = currentEpisodeInfo() { Podcasts.showInPage(ep) }
@@ -426,7 +426,7 @@ final class AudioEngine: NSObject {
         if r > 0 { rate = r }
         warming = true
         takePlayer(url: original, key: key, at: max(0, at), title: t, artist: a, art: art)
-        webVideoActive = false // the video is paused (WebViewController suspended it); remote commands stay off while warming
+        webVideoActive = false // the video is paused (AppLifecycle suspended it); remote commands stay off while warming
         syncRemoteCommands()
         player.volume = 0
         if ready {

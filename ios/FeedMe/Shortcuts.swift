@@ -171,7 +171,7 @@ struct FeedMeShortcuts: AppShortcutsProvider {
 @MainActor
 final class IntentInbox {
     static let shared = IntentInbox()
-    /// Sends one to the page (WebViewController's `emit("intent", …)`).
+    /// Sends one to the page (the bridge's `emit("intent", …)`).
     var deliver: (([String: Any]) -> Void)?
     private var queue: [[String: Any]] = []
     private var ready = false

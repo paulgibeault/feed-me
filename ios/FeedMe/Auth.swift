@@ -20,7 +20,7 @@ import WebKit
 /// the sheet is cancelled (HA showed "Invalid redirect URI", or the person gave up) it offers the other. The one that
 /// signs in is remembered for that HA and tried first next time.
 @MainActor
-final class HAAuth: NSObject, ASWebAuthenticationPresentationContextProviding {
+final class HAAuth: NSObject, ASWebAuthenticationPresentationContextProviding, BridgeHandler {
     static let shared = HAAuth()
 
     static let redirectURI = "feedme://auth-callback"
@@ -74,8 +74,11 @@ final class HAAuth: NSObject, ASWebAuthenticationPresentationContextProviding {
 
     // MARK: bridge
 
+    /// The page's host, for a reload with the new address in the bridge (Bridge.swift sets it).
+    weak var host: BridgeHost?
+
     /// Answers the page's `ha.*` and `auth.*` calls; false for anything else.
-    func handle(_ method: String, _ args: [String: Any], _ web: WKWebView, _ reply: @escaping (Any?, String?) -> Void) -> Bool {
+    func handle(_ method: String, _ args: BridgeArgs, _ reply: @escaping BridgeReply) -> Bool {
         guard method.hasPrefix("auth.") || method.hasPrefix("ha.") else { return false }
         Task {
             do {
@@ -88,14 +91,14 @@ final class HAAuth: NSObject, ASWebAuthenticationPresentationContextProviding {
                 case "auth.signOut": await signOut(); reply(true, nil)
                 case "auth.adopt":
                     let before = haURL
-                    let adopted = try adopt(args)
+                    let adopted = try adopt(args.raw)
                     reply(["adopted": adopted, "reload": haURL != before], nil)
-                    if haURL != before { reloadPage(web) }
+                    if haURL != before { reloadPage() }
                 case "ha.set":
                     let before = haURL
                     let url = try await setHA(args["url"] as? String)
                     reply(url ?? NSNull(), nil)
-                    if url != before { reloadPage(web) }
+                    if url != before { reloadPage() }
                 case "ha.createHomeFeed": reply(try await createHomeFeed(), nil)
                 default: reply(nil, "Unknown method \(method)")
                 }
@@ -118,13 +121,8 @@ final class HAAuth: NSObject, ASWebAuthenticationPresentationContextProviding {
     }
 
     /// `window.native.ha` is fixed when the page loads, so after HA changes the page reloads with the new bridge.
-    private func reloadPage(_ web: WKWebView) {
-        let uc = web.configuration.userContentController
-        let others = uc.userScripts.filter { !$0.source.contains("messageHandlers.feedme") }
-        uc.removeAllUserScripts()
-        uc.addUserScript(WKUserScript(source: WebViewController.bridgeScript(), injectionTime: .atDocumentStart, forMainFrameOnly: true))
-        others.forEach(uc.addUserScript)
-        web.reload()
+    private func reloadPage() {
+        host?.reloadWithFreshBridge()
     }
 
     // MARK: where HA is

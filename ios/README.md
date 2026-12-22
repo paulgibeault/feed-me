@@ -13,7 +13,10 @@ The page and the app talk through `window.native` (injected by `FeedMe/bridge.js
 
 | File | What it does |
 | --- | --- |
-| `FeedMe/WebViewController.swift` | The web view, the bridge, which links stay in the app (only Feed Me) and which open in a Safari sheet |
+| `FeedMe/WebViewController.swift` | The web view, the bridge's origin check (Feed Me's own page, main frame only), which links stay in the app (only Feed Me) and which open in a Safari sheet |
+| `FeedMe/Bridge.swift`, `FeedMe/BridgeHandlers.swift` | The bridge's native side: the script the page gets, the native events, and the calls, routed by their prefix (`audio.`, `doctor.`, `download.`, …) to one handler per area |
+| `FeedMe/AppLifecycle.swift` | Resign, background, foreground and active again: Pocket Handoff's lifecycle steps, the page's media suspended and resumed around them, the foreground payload held until the page's player listens |
+| `FeedMe/NativeVideo.swift` | The native video player (AVKit) for direct video feeds, with its Picture in Picture |
 | `FeedMe/AppScheme.swift` | Serves the bundled page from `FeedMe.app/web/` as `feedme-app://app/` |
 | `FeedMe/AudioEngine.swift` | AVPlayer, the listener's intent (`PlayerIntent`, from the rate-change reason), the audio session (interruptions, route changes, media-services reset), lock screen info, remote commands (AirPods toggle, ±15/30 s, scrubbing), saved positions, Pocket Handoff's warm-up, fades and restore |
 | `FeedMe/PocketHandoff.swift` | Pocket Handoff: `idle` → `prepared` (resign) → `active` (background) → `idle`, the page's video and its pair |
