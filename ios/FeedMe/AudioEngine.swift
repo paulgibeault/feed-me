@@ -757,6 +757,35 @@ final class AudioEngine: NSObject {
         if !paused, gen == Self.nativeGen, !handoffOwned, let ep = currentEpisodeInfo() {
             Podcasts.showInPage(ep)
         }
+        // AVKit's and Picture in Picture's play/pause buttons drive the shared AVPlayer directly, not through
+        // play()/pause(), so StreamDoctor has to hear about them here (#42; #45 reworks this from the rate-change reason).
+        if paused {
+            if !atEnd { checkExternalPause() }
+        } else {
+            let doc = StreamDoctor.shared
+            if !webVideoActive, doc.checkpoint.engine == "native", doc.checkpoint.intent != "playing",
+               !doc.checkpoint.handoffActive, !doc.handoffPrepared {
+                doc.nativeWillPlay(key: currentKey) // re-arms the watchdog, so a resumed video is guarded again
+            }
+        }
+    }
+
+    /// A pause nobody reported (AVKit or PiP controls): tell StreamDoctor the listener paused, or its watchdog takes
+    /// the stopped clock for a stall and starts playback again about 6 s later. Checked a moment later and only if
+    /// the pause still stands, so pauses that come with an interruption, a route change or a Pocket Handoff, which
+    /// StreamDoctor handles (and may resume), are left to it. pause() already reported its own, so intent isn't "playing".
+    private func checkExternalPause() {
+        let key = currentKey
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            guard let self, let key, self.currentKey == key, self.isPaused, !self.atEnd, !self.webVideoActive,
+                  self.player.currentItem?.status != .failed else { return }
+            let doc = StreamDoctor.shared
+            guard doc.checkpoint.engine == "native", doc.checkpoint.intent == "playing", !doc.isInterrupted,
+                  !doc.checkpoint.handoffActive, !doc.handoffPrepared,
+                  Date().timeIntervalSince(doc.lastRouteChangeAt) > 2 else { return }
+            doc.nativePaused(userInitiated: true, key: key)
+        }
     }
 
     private func tick() {
