@@ -755,7 +755,7 @@ function playerInit() {
         if (pod && P.id === pod.id && P.el) P.el.paused = true;
         const { a: curVid, el } = ytCurrent();
         if (curVid && curVid.id === vid.id && el) {
-          YTW.handoffReturn = { vidId: vid.id, at: Date.now(), delta: 0 };
+          YTW.handoffReturn = { vidId: vid.id, at: Date.now(), delta: 0, t0: Date.now() };
           // Skip P.el.pause() so native handoffFadeOutAndYield completes its 220ms fade without clearing intent.
           const targetT = s.videoT || 0;
           ytSeek(targetT, true, { skipAudioPause: true });

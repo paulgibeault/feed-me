@@ -1376,6 +1376,10 @@ function ytOpenApp(a = S.articles.get(S.selectedId), { queue = false } = {}) {
 }
 function ytHandleState(f, state, t, d) {
   const prev = f.state;
+  // the video's states in the first seconds after Pocket Handoff gives it the audio back, timed from the page getting
+  // that word: where the ~6 s first return goes (#45)
+  const back = YTW.handoffReturn;
+  if (back?.t0 && state !== prev && Date.now() - back.t0 < 20000) doctorNote('yt', `return state=${state} +${Date.now() - back.t0}ms`);
   if (Number.isFinite(t)) f.t = t;
   if (Number.isFinite(d) && d > 0) f.d = d;
   // While Pocket Handoff owns background audio, never let a late YouTube playing/buffering event reclaim audio.

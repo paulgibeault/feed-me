@@ -11,7 +11,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
     private var pipController: AVPlayerViewController? // retained only while Picture in Picture is active
     private var pipActive = false
     private var wasBackgrounded = false
-    private var webMediaSuspended = false
+    private(set) var webMediaSuspended = false
     private var webMediaToken = 0
     /// Foreground handoff payload held while WebContent reloads after a background process termination.
     private var pendingForegroundPayload: (payload: [String: Any], at: Date)?
@@ -74,7 +74,12 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
 
         AudioEngine.shared.onEvent = { [weak self] type, state in self?.emit("audio", ["type": type].merging(state) { a, _ in a }) }
         StreamDoctor.shared.onEvent = { [weak self] state in self?.emit("doctor", state) }
-        StreamDoctor.shared.onDeferredAppEvent = { [weak self] payload in
+        AudioEngine.shared.onPlayerReplaced = { [weak self] p in // a media-services reset made a new player
+            guard let self else { return }
+            if let vc = self.videoController, vc.player != nil { vc.player = p }
+            if let vc = self.pipController, vc.player != nil { vc.player = p }
+        }
+        PocketHandoff.shared.onDeferredAppEvent = { [weak self] payload in
             guard let self, self.hasPage else { return }
             let resumingVideo = (payload["handoff"] as? String == "to-video") && (payload["resume"] as? Bool == true)
             self.suspendWebMedia(false, pauseIfUnsuspending: !resumingVideo) { [weak self] in
@@ -85,7 +90,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         Downloads.shared.onEvent = { [weak self] state in self?.emit("download", state) }
         IntentInbox.shared.deliver = { [weak self] x in self?.emit("intent", x) } // Siri, Shortcuts, links (Shortcuts.swift)
         _ = NetState.shared // start watching the network now, so the first answer isn't a guess
-        _ = StreamDoctor.shared // start audio session / route / network guardians before any playback begins
+        _ = StreamDoctor.shared // start the network watch and the flight recorder before any playback begins
         let nc = NotificationCenter.default
         nc.addObserver(self, selector: #selector(appWillResignActive), name: UIApplication.willResignActiveNotification, object: nil)
         nc.addObserver(self, selector: #selector(appBackground), name: UIApplication.didEnterBackgroundNotification, object: nil)
@@ -172,9 +177,9 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
     /// Beginning lock/app-switch transition while STILL foreground-eligible: silence WebKit media FIRST, then
     /// claim `.playback` AVAudioSession + start zero-PCM silence bridge + prepare the paired podcast item so
     /// `didEnterBackground` never collides with `WebKit.GPU` or starts a cold background `AVPlayer` without active audio IO.
-    @objc private func appWillResignActive() {
+    @objc func appWillResignActive() {
         let inFsOrPiP = webViewInFullscreenOrPiP
-        if let payload = StreamDoctor.shared.handleAppWillResignActive(webInFullscreenOrPiP: inFsOrPiP, beforePrepare: { [weak self] in
+        if let payload = PocketHandoff.shared.handleAppWillResignActive(webInFullscreenOrPiP: inFsOrPiP, beforePrepare: { [weak self] in
             self?.suspendWebMedia(true)
         }), hasPage {
             emit("app", payload)
@@ -184,11 +189,11 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
     /// Locking or leaving the app: detach the video surface (unless PiP is active) so AVPlayer keeps playing audio
     /// natively in the background, and let StreamDoctor run synchronous Pocket Handoff when a paired YouTube video
     /// is playing (unless the web video is entering fullscreen/PiP).
-    @objc private func appBackground() {
+    @objc func appBackground() {
         wasBackgrounded = true
         pendingForegroundPayload = nil
         if let vc = videoController, !pipActive { vc.player = nil }
-        let payload = StreamDoctor.shared.handleAppBackground(webInFullscreenOrPiP: webViewInFullscreenOrPiP)
+        let payload = PocketHandoff.shared.handleAppBackground(webInFullscreenOrPiP: webViewInFullscreenOrPiP)
         if payload["handoff"] as? String == "to-audio" {
             suspendWebMedia(true)
         } else if pipActive {
@@ -209,10 +214,10 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
 
     /// Fully active again (WebKit unsuspended): complete any Pocket Handoff back to YouTube if the user returned
     /// to the paired video screen and didn't pause from AirPods while locked.
-    @objc private func appDidBecomeActive() {
-        guard wasBackgrounded || StreamDoctor.shared.checkpoint.handoffActive || StreamDoctor.shared.handoffPrepared || webMediaSuspended else { return }
+    @objc func appDidBecomeActive() {
+        guard wasBackgrounded || PocketHandoff.shared.phase != .idle || webMediaSuspended else { return }
         wasBackgrounded = false
-        let payload = StreamDoctor.shared.handleAppForeground(canResumeWeb: hasPage)
+        let payload = PocketHandoff.shared.handleAppForeground(canResumeWeb: hasPage)
         // If this is a debounced `prepPending` blink (e.g. iOS Side-Button lock transition), keep WebKit media suspended
         // until the 350 ms timer confirms the user genuinely stayed in the foreground.
         if payload["prepPending"] as? Bool == true {
@@ -331,7 +336,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
             flushPendingForegroundPayload()
         case "doctor.sync":
             playerReady = true
-            StreamDoctor.shared.syncFromPage(args)
+            PocketHandoff.shared.syncFromPage(args)
             flushPendingForegroundPayload()
             replyHandler(true, nil)
         case "doctor.log":
@@ -536,6 +541,8 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
                 pending["handoff"] = "sync-paused"
             }
         }
+        // when the page got it, after didBecomeActive: the first return to the video took ~6 s on a device (#45)
+        StreamDoctor.shared.record("handoff", "delivered \(pending["handoff"] as? String ?? "-") +\(Int(Date().timeIntervalSince(entry.at) * 1000))ms reload=\(afterReload)")
         emit("app", pending)
     }
 
