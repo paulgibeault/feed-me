@@ -828,6 +828,12 @@ dialog.fmenu.at{position:fixed;margin:0;right:auto;bottom:auto}
 #toast.show{opacity:1;transform:translate(-50%,0);visibility:visible}
 #toast.show button{pointer-events:auto}
 #toast button{color:var(--accent-inv);font-weight:700}
+/* startup failed (showFatal): in place of a blank page */
+#fatal{position:fixed;inset:0;z-index:1000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:calc(24px + var(--st, 0px)) 28px calc(24px + var(--sb, 0px));background:var(--bg);color:var(--text);text-align:center}
+#fatal .big{font-size:calc(40px + var(--fa, 0px))}
+#fatal p{color:var(--muted);max-width:34em;margin:0}
+#fatal code{font-size:13px;color:var(--faint);max-width:34em;overflow-wrap:anywhere}
+#fatal .btn{margin-top:10px}
 
 /* responsive */
 @media (max-width:1180px){
@@ -1495,6 +1501,34 @@ const isPhone = () => matchMedia('(max-width:760px)').matches;
 const smooth = () => matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
 const typing = () => { const e = document.activeElement; return e && (e.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(e.tagName)); };
 
+/* ---------- errors ---------- */
+// If startup fails, a screen that says so, with a Reload button (not a blank page)
+function showFatal(e) {
+  console.error('Feed Me could not start', e);
+  try { doctorNote('fatal', String(e?.stack || e)); } catch {}
+  if ($('#fatal')) return;
+  const d = document.createElement('div');
+  d.id = 'fatal'; d.setAttribute('role', 'alert');
+  d.innerHTML = `<div class="big">⚠️</div><b>Feed Me couldn't start</b>`
+    + `<p>Something went wrong while loading. Your feeds and articles are still saved on this device.</p>`
+    + `<code>${esc(e?.message || e || 'Unknown error')}</code><button class="btn primary" type="button">Reload</button>`;
+  d.querySelector('button').addEventListener('click', () => location.reload());
+  document.body.append(d);
+}
+// A promise that failed with nobody to catch it: say so, with a Reload button (at most once every 30 s). The page
+// still works, so a toast, not the full screen. Media play() interruptions are routine.
+let rejectedAt = 0;
+addEventListener('unhandledrejection', ev => {
+  const e = ev.reason;
+  if (e?.name === 'AbortError' || e?.name === 'NotAllowedError') return;
+  console.error('Unhandled rejection', e);
+  try { doctorNote('rejection', String(e?.stack || e)); } catch {}
+  let ready = false; try { ready = S.ready; } catch {}
+  if (!ready || Date.now() - rejectedAt < 30e3) return; // during startup, init()'s own catch shows the error screen
+  rejectedAt = Date.now();
+  toast(`Something went wrong: ${e?.message || e}`, 'Reload', () => location.reload());
+});
+
 const ICONS = {
   menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
   refresh: '<path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/>',
@@ -1667,16 +1701,30 @@ function toast(msg, action, fn) {
 }
 
 /* ---------- storage ---------- */
+// localStorage writes can throw (the quota is full, or storage is off): none may stop what called them (a refresh
+// that never ends, a blank page at launch). Says so once.
+let lsWarned = false;
+function lsPut(k, s) {
+  try { localStorage.setItem(k, s); return true; }
+  catch (e) {
+    console.warn('localStorage', k, e);
+    if (!lsWarned) { lsWarned = true; setTimeout(() => toast("Couldn't save your settings: this device's storage may be full")); }
+    return false;
+  }
+}
+const lsSet = (k, v) => lsPut(k, JSON.stringify(v));
+// Articles live in IndexedDB. Without it (it failed to open) the app runs from memory and says so once.
 const DB = {
-  db: null, mem: new Map(),
+  db: null, mem: new Map(), failed: false, fails: 0, dels: new Set(),
   open() {
     return new Promise(res => {
+      const no = () => { this.failed = true; res(); };
       try {
         const r = indexedDB.open('feedme', 1);
         r.onupgradeneeded = () => r.result.createObjectStore('articles', { keyPath: 'id' });
-        r.onsuccess = () => { this.db = r.result; res(); };
-        r.onerror = () => res();
-      } catch { res(); }
+        r.onsuccess = () => { this.db = r.result; this.failed = false; res(); };
+        r.onerror = no; r.onblocked = no;
+      } catch { no(); }
     });
   },
   all() {
@@ -1686,11 +1734,30 @@ const DB = {
       q.onsuccess = () => res(q.result || []); q.onerror = () => res([]);
     });
   },
+  // Resolves true once the transaction commits. If it fails or aborts, its articles go back into S.dirty (and its
+  // deletions into DB.dels) for the next flush, which waits longer after each failure in a row.
   write(puts, dels) {
-    if (!this.db || (!puts.length && !dels.length)) return;
-    const tx = this.db.transaction('articles', 'readwrite'), st = tx.objectStore('articles');
-    puts.forEach(a => st.put(a)); dels.forEach(id => st.delete(id));
+    if (!this.db || (!puts.length && !dels.length)) return Promise.resolve(!!this.db);
+    return new Promise(res => {
+      const failed = e => {
+        if (failed.done) return; failed.done = true;
+        console.warn('IndexedDB write failed', e);
+        puts.forEach(a => { if (S.articles.has(a.id)) S.dirty.add(a.id); });
+        dels.forEach(id => { if (!S.articles.has(id)) this.dels.add(id); });
+        this.fails++; flushLater();
+        res(false);
+      };
+      let tx;
+      try {
+        tx = this.db.transaction('articles', 'readwrite');
+        const st = tx.objectStore('articles');
+        puts.forEach(a => st.put(a)); dels.forEach(id => st.delete(id));
+      } catch (e) { try { tx?.abort(); } catch {} return failed(e); }
+      tx.oncomplete = () => { this.fails = 0; res(true); };
+      tx.onerror = () => failed(tx.error); tx.onabort = () => failed(tx.error);
+    });
   },
+  backoff() { return Math.min(60e3, 1000 * 2 ** Math.min(this.fails - 1, 6)); },
   clear() { if (this.db) this.db.transaction('articles', 'readwrite').objectStore('articles').clear(); },
 };
 
@@ -1705,22 +1772,27 @@ function loadSettings() {
   catch { S.settings = { ...DEFAULTS }; }
   S.view = S.settings.view || { type: 'all' };
 }
-function saveSettings() { S.settings.view = S.view; localStorage.setItem('feedme.settings', JSON.stringify(S.settings)); }
+function saveSettings() { S.settings.view = S.view; lsSet('feedme.settings', S.settings); }
 function saveFeeds() {
   trackFeeds();
   // a list with feeds in it is a choice made (init: the first-launch topics); a feed added from Add instead of the
   // topics ends the pick too
   // (not while the topics are on screen: a feed added meanwhile, from Siri or the share sheet, joins what they pick)
-  if (S.feeds.length) { localStorage.setItem('feedme.picked', '1'); if (AC.welcome?.topics && !$('#dlg-welcome').open) AC.welcome = null; }
-  localStorage.setItem('feedme.feeds', JSON.stringify(S.feeds));
+  if (S.feeds.length) { lsPut('feedme.picked', '1'); if (AC.welcome?.topics && !$('#dlg-welcome').open) AC.welcome = null; }
+  lsSet('feedme.feeds', S.feeds);
   buildFeedMap(); invalidatePairs();
 }
 function buildFeedMap() { S.feedMap = new Map((S.feeds || []).map(f => [f.id, f])); }
 let flushTimer;
-function markDirty(a) { S.dirty.add(a.id); clearTimeout(flushTimer); flushTimer = setTimeout(flush, 400); }
+// after a failed write the next try waits 1 s, 2 s, 4 s… up to a minute
+function flushLater() { clearTimeout(flushTimer); flushTimer = setTimeout(flush, DB.fails ? DB.backoff() : 400); }
+function markDirty(a) { S.dirty.add(a.id); flushLater(); }
 function flush() {
+  clearTimeout(flushTimer);
   const puts = [...S.dirty].map(id => S.articles.get(id)).filter(Boolean);
-  S.dirty.clear(); DB.write(puts, []);
+  const dels = [...DB.dels].filter(id => !S.articles.has(id));
+  S.dirty.clear(); DB.dels.clear();
+  return DB.write(puts, dels);
 }
 addEventListener('pagehide', () => { flush(); savePlace(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden) { flush(); savePlace(); } });
@@ -1789,7 +1861,7 @@ function dlInit() {
 }
 // episodes the listener removed by hand, or that clean-up removed: auto-download leaves them alone
 const dlSkip = new Set((() => { try { return JSON.parse(localStorage.getItem('feedme.dlskip') || '[]'); } catch { return []; } })());
-const dlSkipAdd = id => { dlSkip.add(id); localStorage.setItem('feedme.dlskip', JSON.stringify([...dlSkip].slice(-1000))); };
+const dlSkipAdd = id => { dlSkip.add(id); lsSet('feedme.dlskip', [...dlSkip].slice(-1000)); };
 function dlStart(a, wifiOnly) {
   DL.set(a.id, { key: a.id, state: 'progress', p: 0 });
   window.native.call('download.start', { key: a.id, url: epUrl(a.audio), wifiOnly }).catch(() => {});
@@ -1799,7 +1871,7 @@ function dlToggle(id) {
   const a = S.articles.get(id); if (!a?.audio) return;
   const x = DL.get(id);
   if (x) { dlRemove(id); dlSkipAdd(id); if (x.state === 'done') toast('Download removed'); }
-  else { dlSkip.delete(id); localStorage.setItem('feedme.dlskip', JSON.stringify([...dlSkip])); dlStart(a, false); } // asked for: now
+  else { dlSkip.delete(id); lsSet('feedme.dlskip', [...dlSkip]); dlStart(a, false); } // asked for: now
   updateEpisodeUI();
 }
 
@@ -4365,7 +4437,7 @@ function dedupeStored() {
     if (new Set(as.map(a => a.feedId)).size > 1 && as.some(a => a.read)) for (const a of as) if (!a.read) { a.read = true; puts.add(a); }
   }
   DB.write([...puts], dels);
-  localStorage.setItem('feedme.dedup', DEDUP_V);
+  lsPut('feedme.dedup', DEDUP_V);
 }
 
 /* ---------- feeds & articles ---------- */
@@ -4460,23 +4532,29 @@ async function refreshAll(feeds = S.feeds, { quiet = false } = {}) {
   if (S.refreshing) { S.refreshAgain = true; return; } // e.g. an import during the launch refresh: picked up when it ends
   if (navigator.onLine === false) { if (!quiet) toast("You're offline — showing saved articles"); return; }
   S.refreshing = true;
-  $('#btn-refresh').classList.add('spin');
-  const bar = $('#progress i'); bar.style.opacity = 1; bar.style.width = '4%';
+  const bar = $('#progress i');
   let done = 0, added = 0, failed = 0;
-  const queue = [...feeds];
-  const worker = async () => {
-    while (queue.length) {
-      const f = queue.shift();
-      try { added += await refreshFeed(f); } catch (e) { f.error = e.message; failed++; }
-      done++; bar.style.width = (4 + 96 * done / feeds.length) + '%';
-      if (done % 3 === 0) scheduleRender();
-    }
-  };
-  await Promise.all(Array.from({ length: 5 }, worker));
-  prune(); saveFeeds(); flush();
-  S.refreshing = false; S.lastRefresh = Date.now();
-  $('#btn-refresh').classList.remove('spin');
-  setTimeout(() => { bar.style.opacity = 0; setTimeout(() => (bar.style.width = 0), 400); }, 300);
+  // whatever goes wrong in here (a storage error, say), the refresh ends: S.refreshing stuck on would turn every
+  // later refresh away and leave the spinner going until the app is relaunched
+  try {
+    $('#btn-refresh').classList.add('spin');
+    bar.style.opacity = 1; bar.style.width = '4%';
+    const queue = [...feeds];
+    const worker = async () => {
+      while (queue.length) {
+        const f = queue.shift();
+        try { added += await refreshFeed(f); } catch (e) { f.error = e.message; failed++; }
+        done++; bar.style.width = (4 + 96 * done / feeds.length) + '%';
+        if (done % 3 === 0) scheduleRender();
+      }
+    };
+    await Promise.all(Array.from({ length: 5 }, worker));
+    prune(); saveFeeds(); flush();
+  } finally {
+    S.refreshing = false; S.lastRefresh = Date.now();
+    $('#btn-refresh').classList.remove('spin');
+    setTimeout(() => { bar.style.opacity = 0; setTimeout(() => (bar.style.width = 0), 400); }, 300);
+  }
   renderNav(); renderList({ bg: true });
   if (!S.selectedId) renderReader(); else { updateReaderBar(); if (added > 0) { updateVideoUI(); doctorSync(true); } }
   if (S.refreshAgain) {
@@ -4723,7 +4801,7 @@ function importOPML(text) {
   walk(doc.querySelector('body'), '');
   saveFeeds();
   if (marks) {
-    try { localStorage.setItem(MARKS_KEY, JSON.stringify(podMarks)); } catch {}
+    lsSet(MARKS_KEY, podMarks);
     for (const a of S.articles.values()) if (applyMark(a)) { markDirty(a); }
   }
   importOPML.last = { overcast, marks };
@@ -4968,12 +5046,10 @@ let placeTimer;
 function savePlace() {
   if (!S.ready) return;
   const ul = $('#list');
-  try {
-    localStorage.setItem('feedme.place', JSON.stringify({
-      view: viewKey(), filter: S.settings.filter, top: ul.scrollTop, anchors: ul.scrollTop > 0 ? listAnchors() : [],
-      sticky: [...S.sticky].slice(-300), limit: S.listLimit, t: Date.now(),
-    }));
-  } catch {}
+  lsSet('feedme.place', {
+    view: viewKey(), filter: S.settings.filter, top: ul.scrollTop, anchors: ul.scrollTop > 0 ? listAnchors() : [],
+    sticky: [...S.sticky].slice(-300), limit: S.listLimit, t: Date.now(),
+  });
 }
 const savePlaceSoon = () => { clearTimeout(placeTimer); placeTimer = setTimeout(savePlace, 250); };
 function loadPlace() {
@@ -5517,7 +5593,7 @@ function pgPrep() {
 // once, the first time an article opens on a phone: the next page peeks in, and a word about the swipe
 function pgHint() {
   if (localStorage.getItem('feedme.pagerHint') || !$('#rp-next')._id || !document.body.classList.contains('reading')) return;
-  localStorage.setItem('feedme.pagerHint', '1');
+  lsPut('feedme.pagerHint', '1');
   toast('Swipe sideways for the next article');
   if (calm()) return;
   const w = $('#rpager').clientWidth, peek = (el, at) => el.animate([{ transform: `translate3d(${at}px,0,0)` },
@@ -7522,7 +7598,6 @@ const haBase = () => window.native?.ha || location.origin;
 const haHosted = () => !!window.native?.ha;
 const homeOn = () => false; // kept for AuthSelfTest.swift
 const lsGet = (k, d) => { try { return JSON.parse(localStorage.getItem(k) || 'null') ?? d; } catch { return d; } };
-const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
 const authErr = msg => Object.assign(new Error(msg), { auth: true });
 // In the iOS app (caps 'auth') the app holds the session: it signs in with a system sheet, keeps the refresh token in
 // the Keychain and hands this page a current access token for the sync WebSocket (strictly subscriptions and stars).
@@ -7848,9 +7923,9 @@ function welcomeDone() {
   const pick = (AC.welcome || []).filter(f => urls.has(f.url)), topics = !!AC.welcome?.topics;
   AC.welcome = null; $('#dlg-welcome').close();
   for (const f of pick) if (!S.feeds.some(x => x.url === f.url)) S.feeds.push({ id: hash(f.url), url: f.url, title: f.title || host(f.url), folder: f.folder || '', siteUrl: f.siteUrl || '', error: '' });
-  localStorage.setItem('feedme.picked', '1');
+  lsPut('feedme.picked', '1');
   if (AC.user) lsSet('feedme.acct', { userId: AC.user.id, name: AC.user.name });
-  else if (haHosted()) localStorage.setItem('feedme.local', '1'); // Home Assistant's "Use on this device only"
+  else if (haHosted()) lsPut('feedme.local', '1'); // Home Assistant's "Use on this device only"
   saveFeeds(); render();
   if (AC.auth) sync();
   const fresh = S.feeds.filter(f => !f.lastFetched);
@@ -7895,13 +7970,13 @@ async function accountAction(act) {
     return nCall('ha.set', { url: null }).catch(e => toast(e.message));
   }
   if (act === 'nosync') {
-    if ($('#s-ha-nosync').checked) localStorage.setItem('feedme.local', '1');
+    if ($('#s-ha-nosync').checked) lsPut('feedme.local', '1');
     else { localStorage.removeItem('feedme.local'); sync(); }
     return renderAccount();
   }
   if (act === 'signout') {
     if (!await askConfirm({ title: 'Sign out of Feed Me?', body: 'Your feeds stay on this device, and stay in your Home Assistant profile.', confirmLabel: 'Sign out', danger: true })) return;
-    haSave(null); AC.user = null; AC.last = 0; localStorage.setItem('feedme.signedout', '1');
+    haSave(null); AC.user = null; AC.last = 0; lsPut('feedme.signedout', '1');
     if (NAUTH) nCall('auth.signOut').catch(() => {});
     return renderAccount();
   }
@@ -8052,13 +8127,13 @@ async function init() {
   for (const a of await DB.all()) { delete a.showFull; if (isShort(a)) shorts.push(a.id); else S.articles.set(a.id, a); }
   if (shorts.length) DB.write([], shorts); // stored before Shorts were filtered out
   try { S.feeds = JSON.parse(localStorage.getItem('feedme.feeds') || 'null'); } catch { S.feeds = null; }
-  if (window.native?.caps?.includes('auth') && localStorage.getItem('feedme.feeds') === null) localStorage.setItem('feedme.offerOld', '1'); // a new install
+  if (window.native?.caps?.includes('auth') && localStorage.getItem('feedme.feeds') === null) lsPut('feedme.offerOld', '1'); // a new install
   // On Home Assistant a new device waits for the person's account (or their pick from the starter list); anywhere
   // else the first-launch topics show until this device has picked (or chosen to start empty) once: feedme.picked,
   // not just an empty list, since one gets saved without a choice (connecting Home Assistant, then disconnecting).
   // A device that already has feeds has chosen.
   if (!Array.isArray(S.feeds)) S.feeds = [];
-  if (S.feeds.length) localStorage.setItem('feedme.picked', '1');
+  if (S.feeds.length) lsPut('feedme.picked', '1');
   const firstPick = !haHosted() && !localStorage.getItem('feedme.picked');
   saveFeeds();
   dedupeStored();
@@ -8066,6 +8141,7 @@ async function init() {
   if (S.view.type === 'folder' && !S.feeds.some(f => f.folder === S.view.name)) S.view = { type: 'all' };
   if (S.view.type === 'shows' && !counts().hasShows) S.view = { type: 'all' };
   bind(); playerInit();
+  if (DB.failed) toast("Articles can't be saved on this device right now: they'll be fetched again next time");
   const place = loadPlace();
   render();
   if (place) { if (!restoreAnchor(place.anchors || [])) $('#list').scrollTop = place.top || 0; }
@@ -8082,7 +8158,8 @@ async function init() {
     else if (AC.auth && Date.now() - AC.last > 60e3) sync();
   });
 }
-init().then(intentsInit);
+// a failed startup shows an error screen with a Reload button, not a blank page
+init().then(intentsInit, showFatal);
 </script>
 </body>
 </html>
