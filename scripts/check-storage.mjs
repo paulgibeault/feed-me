@@ -5,6 +5,7 @@
 //    refresh runs and the spinner stops
 //  - a failed startup shows the error screen with a Reload button, not a blank page
 //  - an aborted IndexedDB write keeps its articles dirty, and the next flush (on its own, after a backoff) writes them
+//  - a lost IndexedDB connection is reopened before the retry
 //  - IndexedDB failing to open says so once
 //  - a bridge call the app never answers times out (a hung icon.save frees its slot); so does a silent Home
 //    Assistant (connecting, and a request): sync's AC.busy clears
@@ -112,6 +113,17 @@ try {
     check('IDB abort: DB.write resolves false, ids stay dirty', r.ok1 === false && r.dirty.join() === 'f:a,f:b' && r.fails === 1 && r.stored1Read === false, JSON.stringify({ ok: r.ok1, dirty: r.dirty, fails: r.fails }));
     check('IDB abort: the retry flush (after its backoff) writes them', r.aRead === true && r.bStar === true && r.after.length === 0 && r.failsAfter === 0, JSON.stringify({ aRead: r.aRead, bStar: r.bStar, dirty: r.after, fails: r.failsAfter }));
     check('IDB abort: a failed delete is retried on the next flush', r.ok3 === false && r.pendingDel && r.gone);
+    // a lost connection (WebKit closes it after time in the background): the retry reopens the database first
+    const l = await page.evaluate(async () => {
+      const a = S.articles.get('f:a'), old = DB.db;
+      old.close(); // transaction() now throws InvalidStateError, as on a dropped connection
+      a.read = false; markDirty(a);
+      const ok1 = await flush(), lost = DB.lost, dirty = S.dirty.has('f:a');
+      await new Promise(r => setTimeout(r, 1600)); // the backoff retry, on its own
+      return { ok1, lost, dirty, reopened: !!DB.db && DB.db !== old, stored: (await DB.all()).find(x => x.id === 'f:a')?.read, after: S.dirty.size, lostAfter: DB.lost };
+    });
+    check('IDB lost connection: the write fails and keeps its ids, marked lost', l.ok1 === false && l.lost && l.dirty, JSON.stringify(l));
+    check('IDB lost connection: the retry reopens the database and writes them', l.reopened && l.stored === false && l.after === 0 && !l.lostAfter);
     check('no page errors (IDB)', errors.length === 0, errors.join(' | '));
     await ctx.close();
   }

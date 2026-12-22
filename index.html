@@ -1734,14 +1734,15 @@ function lsPut(k, s) {
 const lsSet = (k, v) => lsPut(k, JSON.stringify(v));
 // Articles live in IndexedDB. Without it (it failed to open) the app runs from memory and says so once.
 const DB = {
-  db: null, mem: new Map(), failed: false, fails: 0, dels: new Set(),
+  // lost: WebKit closed the connection (it can, after the app has been in the background); the next flush reopens it
+  db: null, mem: new Map(), failed: false, fails: 0, dels: new Set(), lost: false, reopening: null,
   open() {
     return new Promise(res => {
       const no = () => { this.failed = true; res(); };
       try {
         const r = indexedDB.open('feedme', 1);
         r.onupgradeneeded = () => r.result.createObjectStore('articles', { keyPath: 'id' });
-        r.onsuccess = () => { this.db = r.result; this.failed = false; res(); };
+        r.onsuccess = () => { this.db = r.result; this.failed = false; this.db.onclose = () => { this.lost = true; }; res(); };
         r.onerror = no; r.onblocked = no;
       } catch { no(); }
     });
@@ -1761,6 +1762,7 @@ const DB = {
       const failed = e => {
         if (failed.done) return; failed.done = true;
         console.warn('IndexedDB write failed', e);
+        if (/InvalidStateError|UnknownError/.test(e?.name) || /connection|closing|closed/i.test(e?.message)) this.lost = true;
         puts.forEach(a => { if (S.articles.has(a.id)) S.dirty.add(a.id); });
         dels.forEach(id => { if (!S.articles.has(id)) this.dels.add(id); });
         this.fails++; flushLater();
@@ -1775,6 +1777,18 @@ const DB = {
       tx.oncomplete = () => { this.fails = 0; res(true); };
       tx.onerror = () => failed(tx.error); tx.onabort = () => failed(tx.error);
     });
+  },
+  // a new connection in place of a lost one: true if it opened
+  reopen() {
+    return this.reopening ||= (async () => {
+      this.lost = false;
+      try { this.db?.close(); } catch {}
+      this.db = null;
+      await this.open();
+      if (!this.db) this.lost = true;
+      this.reopening = null;
+      return !!this.db;
+    })();
   },
   backoff() { return Math.min(60e3, 1000 * 2 ** Math.min(this.fails - 1, 6)); },
   clear() { if (this.db) this.db.transaction('articles', 'readwrite').objectStore('articles').clear(); },
@@ -1808,6 +1822,8 @@ function flushLater() { clearTimeout(flushTimer); flushTimer = setTimeout(flush,
 function markDirty(a) { S.dirty.add(a.id); flushLater(); }
 function flush() {
   clearTimeout(flushTimer);
+  // reopen first; the changes stay in S.dirty until then (and through a reopen that fails: tried again later)
+  if (DB.lost) return DB.reopen().then(ok => ok ? flush() : (DB.fails++, flushLater(), false));
   const puts = [...S.dirty].map(id => S.articles.get(id)).filter(Boolean);
   const dels = [...DB.dels].filter(id => !S.articles.has(id));
   S.dirty.clear(); DB.dels.clear();
