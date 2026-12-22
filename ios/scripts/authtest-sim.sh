@@ -63,6 +63,11 @@ check(any('config_entries/flow/f1' in l and '"todo_list_name": "Home Feed"' in l
 check(adopted.get('tvShown') is False, 'Play on TV must be hidden in the app')
 check('Unknown method ha.api' in str(adopted.get('haApi', '')), 'ha.api must not exist in the app')
 check(bool(ml), 'mock HA log must be non-empty')
+g = grab('g9-g12')
+check(g.get('refusedAuth') is False and g.get('signedInAfter403') is True and g.get('after') == 'ok', f'G9: a 403 on refresh (no invalid_grant) must not end the session: {g}')
+check(str(g.get('lan', '')).startswith('refused: ') and 'https://' in str(g.get('lan')), f'G12: normalize must refuse http to the LAN: {g.get("lan")}')
+check(g.get('loopback') == 'http://127.0.0.1:8123', f'G12: a Debug build takes loopback http (the mocks): {g.get("loopback")}')
+check(g.get('bare') == 'https://homeassistant.local:8123' and g.get('https') == 'https://ha.example', f'G12: https added or kept: {g}')
 api = [l for l in ml if l.startswith('api ') and not l.startswith('api /api/config/config_entries/flow')]
 check(not api, f'unexpected REST calls: {api}')
 other = [c for c in final.get('calls', []) if c.get('domain') != 'todo']

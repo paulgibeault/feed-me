@@ -89,6 +89,9 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .brand-id{display:flex;align-items:center;gap:10px;min-width:0}
 .brand img{width:26px;height:26px;border-radius:7px;flex:none}
 #nav{flex:1;overflow-y:auto;padding:4px 10px calc(20px + var(--sb));overscroll-behavior:contain}
+/* the quiet "not synced for a while" line under the feeds (#59): a tap opens Settings */
+.sync-due{flex:none;margin:0 10px calc(6px + var(--sb));padding:8px 10px;border-top:1px solid var(--border);text-align:left;font-size:calc(12.5px + var(--fa));color:var(--muted);line-height:1.4}
+.sync-due::before{content:'';display:inline-block;width:7px;height:7px;border-radius:50%;background:#d9a400;margin-right:7px;vertical-align:1px}
 .nav-label{font-size:calc(10.5px + var(--fa));text-transform:uppercase;letter-spacing:.05em;color:var(--muted);font-weight:600;padding:16px 10px 6px}
 .nav-head{display:flex;align-items:center;justify-content:space-between;gap:4px;padding:14px 2px 4px 8px;flex-wrap:wrap}
 .nav-head .nav-label{padding:0;white-space:nowrap}
@@ -973,6 +976,7 @@ input[type=checkbox].sw:checked::before,.app input[type=checkbox].sw:checked::be
       <button class="iconbtn" id="btn-settings" data-ic="gear" title="Settings" aria-label="Settings"></button>
     </div>
     <nav id="nav"></nav>
+    <button type="button" id="sync-due" class="sync-due" hidden></button>
   </aside>
   <div id="scrim"></div>
   <section id="listpane" aria-label="Articles">
@@ -1456,6 +1460,7 @@ const DEFAULTS = {
   // YouTube playback & Pocket Handoff for paired video/podcast shows
   ytPlaysInline: 1, pocketHandoff: true, autoResumeVideo: true,
   shareAlert: true, // an article sent to someone at home also alerts their phone (Home Assistant notification)
+  syncWarnH: 24, // a quiet line under the feeds once the last sync that reached Home Assistant is older than this (0: never)
   epPairs: {}, epOffsets: {}, feedOffsets: {}, pairDismissed: [],
 };
 
@@ -7461,6 +7466,7 @@ function bind() {
   $('#btn-settings').onclick = openSettings;
   $('#s-manage-feeds').onclick = () => { $('#dlg-settings').close(); openManage(); };
   $('#s-account').addEventListener('click', e => { const b = e.target.closest('[data-acct]'); if (b) accountAction(b.dataset.acct); });
+  $('#s-account').addEventListener('change', e => { if (e.target.id === 's-sync-warn') accountAction('syncwarn'); });
   $('#w-list').addEventListener('change', e => {
     if (e.target.classList.contains('wfold')) $$('input[data-u]', e.target.closest('.wgrp')).forEach(i => i.checked = e.target.checked);
     welcomeCount();
@@ -7673,7 +7679,7 @@ function onKey(e) {
 // the article cache stay on this device.
 // Merging: every feed and star carries the time it last changed, removed feeds and unstars leave a dated tombstone,
 // and the newest change wins, so two devices never undo each other. Each write reads the profile first.
-const AC = { auth: null, user: null, starter: null, sig: null, applying: false, busy: null, again: false, last: 0, err: '', welcome: null, newer: 0, size: 0, stored: 0, stars: 0, wrote: 0 };
+const AC = { auth: null, user: null, starter: null, sig: null, applying: false, busy: null, again: false, last: 0, tried: 0, err: '', welcome: null, newer: 0, size: 0, stored: 0, stars: 0, wrote: 0 };
 const SYNC_KEY = 'feed_me';
 const haBase = () => window.native?.ha || location.origin;
 const haHosted = () => !!window.native?.ha;
@@ -7730,7 +7736,7 @@ async function haNativeSignIn() {
   try {
     const t = await nCall('auth.signIn', { ha: haBase() });
     localStorage.removeItem('feedme.local'); // signing in here means syncing here
-    wsReset(); AC.user = null; AC.last = 0; AC.err = ''; AC.newer = 0; AC.stored = 0;
+    wsReset(); AC.user = null; AC.last = 0; AC.err = ''; AC.newer = 0; AC.stored = 0; syncLogSet({ since: Date.now() });
     haSave({ native: 1, access_token: t.access_token, expires: t.expires });
     renderAccount(); render(); sync(); homeTick();
   } catch (e) { toast(e.message); renderAccount(); }
@@ -7738,8 +7744,11 @@ async function haNativeSignIn() {
 // A short-lived WebSocket to HA (user data is only reachable there); it closes itself after a quiet spell.
 let wsP = null, wsIdle, wsGen = 0; // wsGen: which socket wsP is (a dropped one mustn't clear a newer one's)
 // A Home Assistant that stops answering mustn't hold sync up for ever (AC.busy would never clear): connecting and
-// signing in get WS_CONNECT ms, each request WS_REPLY ms; then the socket is closed and the call fails.
-let WS_CONNECT = 15e3, WS_REPLY = 20e3; // let: scripts/check-storage.mjs shortens them
+// signing in get WS_CONNECT ms; while a request waits, HA has WS_REPLY ms to say anything (any message counts, so the
+// parallel reads of a big sync can arrive one by one), plus 1 s per 100 KB this page sends, for a big write to go
+// out. Then every waiting call fails and the socket is closed. So a hung or unreachable HA shows an error within
+// 15 s (#59), and the outbox tries again later.
+let WS_CONNECT = 10e3, WS_REPLY = 10e3; // let: scripts/check-storage.mjs shortens them
 function wsOpen(force) {
   if (wsP) return wsP;
   wsP = haToken(force).then(token => new Promise((res, rej) => {
@@ -7747,12 +7756,22 @@ function wsOpen(force) {
     // a socket that stops answering is dropped at once: the next call opens a new one, not wait for this one to close
     const drop = () => { if (me === wsGen) { wsGen++; wsP = null; } ws.close(); };
     const slow = what => Object.assign(new Error(`Home Assistant didn't answer (${what})`), { name: 'TimeoutError' });
+    let due = 0, dog = 0; // when HA must have said something by, while anything waits; the watchdog's timer
+    const watch = () => {
+      clearTimeout(dog); if (!pend.size) return;
+      dog = setTimeout(() => {
+        if (!pend.size) return;
+        if (Date.now() < due) return watch();
+        const what = pend.values().next().value.type;
+        pend.forEach(p => p.no(slow(what))); pend.clear(); drop();
+      }, Math.max(0, due - Date.now()));
+    };
     const conn = {
       send: msg => new Promise((ok, no) => {
-        const i = id++;
-        const timer = setTimeout(() => { if (pend.delete(i)) { no(slow(msg.type)); drop(); } }, WS_REPLY);
-        pend.set(i, { ok: r => { clearTimeout(timer); ok(r); }, no: e => { clearTimeout(timer); no(e); } });
-        try { ws.send(JSON.stringify({ ...msg, id: i })); } catch (e) { pend.get(i)?.no(e); pend.delete(i); }
+        const i = id++, body = JSON.stringify({ ...msg, id: i }), by = Date.now() + WS_REPLY + body.length / 100;
+        due = pend.size ? Math.max(due, by) : by;
+        pend.set(i, { type: msg.type, ok, no }); watch();
+        try { ws.send(body); } catch (e) { pend.get(i)?.no(e); pend.delete(i); watch(); }
       }),
       close: () => ws.close(),
     };
@@ -7763,9 +7782,10 @@ function wsOpen(force) {
       else if (m.type === 'auth_ok') { clearTimeout(connTimer); res(conn); }
       else if (m.type === 'auth_invalid') { rej(authErr('Your Home Assistant sign-in expired')); ws.close(); }
       else if (m.type === 'result') { const p = pend.get(m.id); pend.delete(m.id); p && (m.success ? p.ok(m.result) : p.no(new Error(m.error?.message || 'Home Assistant said no'))); }
+      if (pend.size) { due = Math.max(due, Date.now() + WS_REPLY); watch(); } else clearTimeout(dog); // HA is there
     };
     ws.onerror = () => rej(new Error("Can't reach Home Assistant"));
-    ws.onclose = () => { clearTimeout(connTimer); if (me === wsGen) wsP = null; rej(new Error("Can't reach Home Assistant")); pend.forEach(p => p.no(new Error('Lost the connection to Home Assistant'))); pend.clear(); };
+    ws.onclose = () => { clearTimeout(connTimer); clearTimeout(dog); if (me === wsGen) wsP = null; rej(new Error("Can't reach Home Assistant")); pend.forEach(p => p.no(new Error('Lost the connection to Home Assistant'))); pend.clear(); };
   }));
   const p = wsP;
   p.catch(() => { if (wsP === p) wsP = null; });
@@ -7787,6 +7807,17 @@ async function haCall(msg) {
       return r;
     } catch (e) { if (e.auth && i === 0) continue; throw e; }
   }
+}
+// What waits for Home Assistant (the Home outbox, sync's) tries again on its own after a failure: in `first` ms, then
+// twice that, and so on, up to `max` apart, until a try works (ok). Coming back on screen or onto a network tries at
+// once (and starts the waits over).
+function retrier(run, first, max) {
+  let tries = 0, timer = 0;
+  return {
+    ok() { tries = 0; clearTimeout(timer); timer = 0; },
+    failed() { clearTimeout(timer); timer = setTimeout(() => { timer = 0; run(); }, Math.min(max, first * 2 ** tries++)); },
+    get waiting() { return !!timer; },
+  };
 }
 
 // --- Home: the household's event stream (#67) ---
@@ -8164,7 +8195,8 @@ function sendTo(a, p) {
 }
 // Each send: published (once: a retry after a lost answer replaces it, by its key), then the alert, then it's done.
 // While some wait, a failed try is tried again after 3 s, 6 s, 12 s… up to a minute apart.
-let homeFlushing = null, homeTries = 0, homeRetry = 0;
+let homeFlushing = null;
+const homeRetry = retrier(() => homeFlush(), 3e3, 60e3);
 function homeFlush() {
   if (homeFlushing) return homeFlushing;
   if (!homeOn() || !lsGet(HOME_OUT, []).length) return Promise.resolve();
@@ -8183,10 +8215,9 @@ function homeFlush() {
         if (job.alert) await homeNotify(job, me).catch(() => {});
         done();
       }
-      HOME.outErr = ''; homeTries = 0;
+      HOME.outErr = ''; homeRetry.ok();
     } catch (e) {
-      HOME.outErr = e.message;
-      clearTimeout(homeRetry); homeRetry = setTimeout(homeFlush, Math.min(60e3, 3e3 * 2 ** homeTries++));
+      HOME.outErr = e.message; homeRetry.failed();
     } finally { homeFlushing = null; }
   })();
   return homeFlushing;
@@ -8203,7 +8234,6 @@ async function homeNotify(job, me) {
     } }).catch(() => {});
   }
 }
-addEventListener('online', () => homeFlush());
 
 // --- what follows the person ---
 // The profile (user data key feed_me) is { v, at, feeds, gone, stars, chunks }. Its format only ever grows:
@@ -8250,7 +8280,7 @@ function trackFeeds() {
     const old = f.at; // a feed saved before folder/pair/priority times: dates from its last change
     const prevArr = was ? JSON.parse(was) : null;
     f.ft = { title: old || 0, url: old || 0, siteUrl: old || 0, ...f.ft }; // a feed from before ft: its fields date from its last change
-    f.at = now; delete gone[f.id]; changed = true;
+    f.at = now; delete gone[f.id]; changed = true; syncOut('f:' + f.id);
     if (!prevArr || prevArr[0] !== f.url) f.ft.url = now;
     if (!prevArr || prevArr[1] !== f.title) f.ft.title = now;
     if (!prevArr || prevArr[3] !== (f.siteUrl || '')) f.ft.siteUrl = now;
@@ -8258,7 +8288,7 @@ function trackFeeds() {
     if (!prevArr || (prevArr[4] || '') !== (f.pair || '')) f.pat = now; else f.pat ??= old || 0;
     if (!prevArr ? !!f.priority : !!prevArr[5] !== !!f.priority) f.prat = now; else f.prat ??= 0;
   }
-  for (const id of prev.keys()) if (!AC.sig.has(id)) { gone[id] = now; changed = true; }
+  for (const id of prev.keys()) if (!AC.sig.has(id)) { gone[id] = now; changed = true; syncOut('f:' + id); }
   if (changed) { lsSet('feedme.gone', gone); syncSoon(); }
 }
 // What's kept of a starred article, so it shows on another device even after its feed has moved on: all of it, the
@@ -8272,12 +8302,12 @@ function starSnap(a) {
   return s;
 }
 // This device's star records (feedme.stars) are only { on, at }: the text is in the article itself, and 2,000
-// full-text snapshots wouldn't fit in localStorage.
+// full-text snapshots wouldn't fit in localStorage. Kept with no Home Assistant connected too (G11), so a star or
+// unstar made before connecting is dated, and isn't undone by an older one from the profile.
 function starChanged(a) {
-  if (!haHosted()) return;
   const st = lsGet('feedme.stars', {});
   st[a.id] = { on: a.starred ? 1 : 0, at: Date.now() };
-  lsSet('feedme.stars', st); syncSoon();
+  lsSet('feedme.stars', st); syncOut('s:' + a.id); syncSoon();
 }
 
 // --- what comes from the profile: every field checked for its type (fields this build doesn't know pass as they are) ---
@@ -8408,7 +8438,7 @@ function forgetLocal() {
   AC.applying = true; S.feeds = []; saveFeeds(); AC.applying = false;
   PAIR.cache.clear(); PAIR.cands.clear(); PAIR.run++;
   S.articles.clear(); invalidateDups(); DB.clear(); S.selectedId = null; S.view = { type: 'all' };
-  ['feedme.gone', 'feedme.stars', 'feedme.place', 'feedme.podmarks'].forEach(k => localStorage.removeItem(k));
+  ['feedme.gone', 'feedme.stars', 'feedme.place', 'feedme.podmarks', SYNC_OUT, SYNC_LOG].forEach(k => localStorage.removeItem(k));
   podMarks = null; STAR_HOLLOW.clear();
 }
 async function loadStarter() {
@@ -8536,14 +8566,68 @@ async function pushSync(v) {
   return haCall({ type: 'frontend/set_user_data', key: SYNC_KEY, value });
 }
 
+// --- sync that keeps going: the outbox, retries, and what Settings shows (#59) ---
+// Sync is home-network only: away from home nothing fails, changes wait. Sync merges whole states by time, so what
+// waits isn't a list of operations but which things changed here since the last sync that reached Home Assistant:
+// the outbox, feedme.syncOut { 'f:<feed id>' | 's:<article id>': when }. It outlives a relaunch, Settings counts it,
+// and a sync that gets through takes out what it carried (a change made during it stays for the next).
+// feedme.syncLog { ok, err, errAt, since }: when a sync last got through, the last error and when, and since when
+// this device has been syncing (for the overdue line, before the first success).
+// A failed sync is tried again on its own: 5 s, 10 s, 20 s… up to 5 minutes apart (retrier, as the Home outbox);
+// at once when Feed Me comes back on screen or the network changes; and every 15 minutes while it's open, for what
+// other devices changed. Going to the background, a sync with something to send holds the app awake (app.keepAlive).
+const SYNC_OUT = 'feedme.syncOut', SYNC_LOG = 'feedme.syncLog';
+const SYNC_EVERY = 15 * 60e3, SYNC_WARN = [6, 12, 24, 72, 168, 0]; // hours; 0: off
+function syncOut(key) { const o = lsGet(SYNC_OUT, {}); o[key] = Date.now(); lsSet(SYNC_OUT, o); }
+const syncPending = () => Object.keys(lsGet(SYNC_OUT, {})).length;
+function syncSent(t0) { const o = lsGet(SYNC_OUT, {}); for (const k of Object.keys(o)) if (!(o[k] > t0)) delete o[k]; lsSet(SYNC_OUT, o); }
+const syncLog = () => { const l = lsGet(SYNC_LOG, {}); return isObj(l) ? l : {}; };
+const syncLogSet = patch => lsSet(SYNC_LOG, { ...syncLog(), ...patch });
+const syncRetry = retrier(() => sync(), 5e3, 5 * 60e3);
+// the welcome sheet on screen holds sync (its pick decides what's theirs); "Decide later" doesn't (G5)
+const welcoming = () => !!AC.welcome && !!$('#dlg-welcome')?.open;
+// when the last sync got through, if that's longer ago than Settings' threshold (else 0)
+function syncOverdue() {
+  const h = S.settings.syncWarnH ?? 24;
+  if (!h || !AC.auth || !NAUTH || noSync()) return 0;
+  const l = syncLog(), from = Math.max(l.ok || 0, l.since || 0);
+  return from && Date.now() - from > h * 3600e3 ? from : 0;
+}
+function renderSyncDue() {
+  const el = $('#sync-due'); if (!el) return;
+  const ok = syncLog().ok, text = !syncOverdue() ? '' : ok ? `Last synced ${agoSpoken(ok)}` : 'Not synced yet';
+  el.hidden = !text;
+  if (el.textContent !== text) { el.textContent = text; el.setAttribute('aria-label', text + '. Open Settings'); }
+}
+// the app holds itself awake (a background task) while a sync started on leaving finishes
+function syncKeepAlive(p) {
+  if (!nativeHas('keepAlive')) return p;
+  native.call('app.keepAlive', { on: true }).catch(() => {});
+  return Promise.resolve(p).finally(() => native.call('app.keepAlive', { on: false }).catch(() => {}));
+}
+// back on screen, or on a network: now, and the retries' waits start over
+function syncNudge() {
+  if (!AC.auth || noSync()) return;
+  syncRetry.ok(); clearTimeout(syncTimer); syncTimer = null; sync();
+}
+// every minute while on screen: a retry if one's due (in case a timer was lost to a suspension), and a regular look
+// for other devices' changes
+function syncTick() {
+  renderSyncDue();
+  if (!AC.auth || noSync() || document.hidden || AC.busy || syncRetry.waiting) return;
+  if (Date.now() - Math.max(AC.last, AC.tried) > (syncPending() || AC.err ? 5 * 60e3 : SYNC_EVERY)) sync();
+}
+
 async function sync() {
-  if (!AC.auth || AC.welcome || noSync()) return;
+  if (!AC.auth || welcoming() || noSync()) return;
   if (AC.busy) { AC.again = true; return AC.busy; }
+  const t0 = AC.tried = Date.now();
+  if (!syncLog().since && !syncLog().ok) syncLogSet({ since: t0 }); // the first try on this device
   AC.busy = (async () => {
     try {
       if (!AC.user) { AC.user = await haCall({ type: 'auth/current_user' }); if (AC.user.is_admin) await loadStarter(); }
       const me = { userId: AC.user.id, name: AC.user.name }, acct = lsGet('feedme.acct', {});
-      if (acct.userId && acct.userId !== me.userId) { forgetLocal(); localStorage.removeItem('feedme.acct'); render(); toast(`Showing ${me.name}'s feeds`); }
+      if (acct.userId && acct.userId !== me.userId) { forgetLocal(); localStorage.removeItem('feedme.acct'); syncLogSet({ since: t0 }); render(); toast(`Showing ${me.name}'s feeds`); }
       const { value } = await haCall({ type: 'frontend/get_user_data', key: SYNC_KEY });
       // The app started without Home Assistant, on the built-in list: an account that already has feeds replaces it.
       if (NAUTH && value?.v && acct.userId !== me.userId && !customized()) {
@@ -8556,6 +8640,8 @@ async function sync() {
         // otherwise they pick from the starter list.
         if (acct.userId !== me.userId && !customized()) {
           await loadStarter();
+          // nothing here is theirs yet (the built-in list): nothing waits to go
+          lsSet(SYNC_OUT, {}); AC.last = Date.now(); AC.err = ''; syncLogSet({ ok: AC.last }); syncRetry.ok();
           if (!AC.welcome) welcomeStarter();
           return;
         }
@@ -8577,11 +8663,16 @@ async function sync() {
         if (added.length) refreshAll(added, { quiet: true });
       }
       AC.last = Date.now(); AC.err = '';
+      syncSent(t0); syncLogSet({ ok: AC.last }); syncRetry.ok();
     } catch (e) {
-      AC.err = e.message;
-      if (e.auth) { if (NAUTH && AC.auth) nCall('auth.signOut').catch(() => {}); haSave(null); AC.user = null; toast('Sign in again to keep your feeds with your account', 'Sign in', haLogin); }
+      AC.err = e.message; syncLogSet({ err: e.message, errAt: Date.now() });
+      // Signed out only when the app says the session is over: it ends it itself when Home Assistant refuses the
+      // refresh token (invalid_grant). Anything else, a 403 from a proxy or HA's IP ban, a hiccup, is tried again (G9).
+      const st = e.auth && NAUTH ? await nCall('auth.state').catch(() => null) : null;
+      if (e.auth && !st?.signedIn) { haSave(null); AC.user = null; toast('Sign in again to keep your feeds with your account', 'Sign in', haLogin); }
+      else if (AC.auth) syncRetry.failed();
     } finally {
-      AC.busy = null; renderAccount();
+      AC.busy = null; renderAccount(); renderSyncDue();
       if (AC.again) { AC.again = false; syncSoon(); }
     }
   })();
@@ -8589,7 +8680,7 @@ async function sync() {
 }
 let syncTimer = null;
 function syncSoon(ms = 2000) {
-  if (!AC.auth || AC.welcome || noSync()) return;
+  if (!AC.auth || welcoming() || noSync()) return;
   clearTimeout(syncTimer); syncTimer = setTimeout(() => { syncTimer = null; sync(); }, ms);
 }
 
@@ -8662,10 +8753,11 @@ function renderAppAccount(el) {
   const sect = `<div class="sect">Home Assistant</div>`;
   if (!ha) {
     el.innerHTML = sect + `<div class="sgroup"><div class="setrow"><span>Not connected<br><span class="hint">Optional — sync feeds and stars through your own Home Assistant server.</span></span></div>
-      <div class="setrow"><input class="input" id="s-ha-url" type="url" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Your Home Assistant address" aria-label="Home Assistant address" style="flex:1;min-width:0"><button class="btn primary" data-acct="connect">Connect</button></div></div>`;
+      <div class="setrow"><input class="input" id="s-ha-url" type="url" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Your Home Assistant's https:// address" aria-label="Home Assistant address" style="flex:1;min-width:0"><button class="btn primary" data-acct="connect">Connect</button></div></div>`;
   } else {
     el.innerHTML = sect + `<div class="sgroup">` + (AC.auth
       ? `<div class="setrow"><span>${u ? `Signed in as <b>${esc(u.name)}</b>` : 'Signed in'}<br><span class="hint">${off ? 'Not syncing on this phone' : AC.err ? `Couldn't sync: ${esc(AC.err)}` : AC.newer ? 'Update Feed Me to sync everything: a newer version saved this profile. Feeds and stars still sync.' : AC.last ? `Synced ${AC.last > Date.now() - 60e3 ? 'just now' : ago(AC.last) + ' ago'}` : 'Syncing…'}</span></span><button class="btn" data-acct="signout">Sign out</button></div>`
+        + (off ? '' : syncStatusRows())
         + (AC.stored && !off ? `<div class="setrow"><span>Stars: ${AC.stars.toLocaleString()} · ${AC.stored < 1e6 ? Math.max(1, Math.round(AC.stored / 1e3)) + ' KB' : (AC.stored / 1e6).toFixed(1) + ' MB'} in Home Assistant${AC.stored > STORED_WARN ? `<br><span class="hint" style="color:var(--text)">Over ${STORED_WARN / 1e6} MB, Home Assistant slows down: it rewrites all of it on every save, and every backup carries it. Unstarring articles you no longer need makes it smaller.</span>` : ''}</span></div>` : '')
         + (u?.is_admin ? `<div class="setrow"><span>Starter feeds for new accounts<br><span class="hint">${AC.starter ? `${AC.starter.starter.length} feeds from ${esc(AC.starter.by || 'an admin')}` : 'Not set (using built-in list)'}</span></span><button class="btn" data-acct="starter">Use my ${S.feeds.length}</button></div>` : '')
       : `<div class="setrow"><span>Not signed in<br><span class="hint">Sign in with Home Assistant to sync feeds and stars across devices.</span></span><button class="btn primary" data-acct="signin">Sign in</button></div>`)
@@ -8675,10 +8767,38 @@ function renderAppAccount(el) {
   }
   $('#s-local').textContent = AC.auth && !off ? 'Subscriptions and starred articles are kept in your Home Assistant profile; everything else stays on this device.' : 'Everything is stored on this device only.';
 }
+// Settings' sync rows (#59): when a sync last got through, what waits, the last error and when, Sync now, and when
+// the quiet "Last synced …" line under the feeds starts showing.
+function syncStatusRows() {
+  const l = syncLog(), n = syncPending(), hours = S.settings.syncWarnH ?? 24;
+  const lines = [
+    `Last synced: ${l.ok ? agoSpoken(l.ok) : 'not yet'}`,
+    n ? `${n.toLocaleString()} change${n === 1 ? '' : 's'} waiting to sync` : 'Nothing waiting to sync',
+    ...(l.err ? [`Last error, ${agoSpoken(l.errAt || 0)}: ${esc(l.err)}`] : []),
+  ];
+  const label = h => !h ? 'Never' : h < 48 ? `${h} hours` : `${h / 24} days`;
+  return `<div class="setrow"><span>Sync<br><span class="hint" id="s-sync-status">${lines.join('<br>')}</span></span><button class="btn" data-acct="syncnow"${AC.busy ? ' disabled' : ''}>${AC.busy ? 'Syncing…' : 'Sync now'}</button></div>`
+    + `<div class="setrow"><label for="s-sync-warn">Warn when not synced for<br><span class="hint">A quiet line under your feeds. Sync works on your home network; changes made away wait on this phone.</span></label><select class="input" id="s-sync-warn">${SYNC_WARN.map(h => `<option value="${h}"${h === hours ? ' selected' : ''}>${label(h)}</option>`).join('')}</select></div>`;
+}
+// HTTPS only (G12): plain http would carry the sign-in across the network unencrypted. Plain http to this device
+// itself (loopback) is for the development mocks, in Debug builds only (native.debug); Auth.swift's normalize agrees.
+const HA_HTTPS = 'Home Assistant needs an https:// address: plain http would send your sign-in across the network unencrypted.';
+function haAddressOk(raw) {
+  const m = /^([a-z][a-z0-9+.-]*):\/\//i.exec(raw);
+  if (!m || m[1].toLowerCase() === 'https') return true; // no scheme: the app adds https://
+  if (m[1].toLowerCase() !== 'http' || !window.native?.debug) return false;
+  try { return /^(127(\.\d{1,3}){3}|localhost|\[::1\])$/.test(new URL(raw).hostname); } catch { return false; }
+}
 async function accountAction(act) {
   if (act === 'signin') return haLogin();
+  if (act === 'syncnow') {
+    syncNudge(); renderAccount();
+    await AC.busy; return renderAccount();
+  }
+  if (act === 'syncwarn') { S.settings.syncWarnH = +$('#s-sync-warn').value; saveSettings(); return renderSyncDue(); }
   if (act === 'connect') {
     if (!$('#s-ha-url').value.trim()) { $('#s-ha-url').focus(); return toast('Type your Home Assistant address, e.g. https://homeassistant.local'); }
+    if (!haAddressOk($('#s-ha-url').value.trim())) { $('#s-ha-url').focus(); return toast(HA_HTTPS); }
     const b = $('#s-account [data-acct="connect"]'); b.disabled = true; b.textContent = 'Connecting…';
     try { flush(); savePlace(); await nCall('ha.set', { url: $('#s-ha-url').value }); } // the app reloads the page as it answers
     catch (e) { toast(e.message); renderAccount(); }
@@ -8692,7 +8812,7 @@ async function accountAction(act) {
   if (act === 'sharealert') { S.settings.shareAlert = $('#s-share-alert').checked; saveSettings(); return; }
   if (act === 'nosync') {
     if ($('#s-ha-nosync').checked) lsPut('feedme.local', '1');
-    else { localStorage.removeItem('feedme.local'); sync(); }
+    else { localStorage.removeItem('feedme.local'); syncLogSet({ since: Date.now() }); syncNudge(); }
     return renderAccount();
   }
   if (act === 'signout') {
@@ -8873,13 +8993,20 @@ async function init() {
   // refresh on every launch unless we just did; failed or never-fetched feeds always get another try
   if (S.feeds.some(f => !f.lastFetched || f.error) || Date.now() - S.lastRefresh > 60e3) refreshAll(S.feeds, { quiet: true });
   else homeTick();
-  setInterval(homeTick, 60e3);
+  setInterval(() => { homeTick(); syncTick(); }, 60e3);
   if (AC.auth) { sync(); renderList(); }
-  // changes made just before leaving go out now; coming back picks up what other devices changed
+  renderSyncDue();
+  // changes made just before leaving go out now, the app held awake for it; coming back sends what waits, and picks
+  // up what other devices changed
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) { if (syncTimer) { clearTimeout(syncTimer); syncTimer = null; sync(); } }
-    else { if (AC.auth && Date.now() - AC.last > 60e3) sync(); homeTick(); }
+    if (document.hidden) { if (AC.auth && !noSync() && (syncTimer || syncPending())) { clearTimeout(syncTimer); syncTimer = null; syncKeepAlive(sync()); } }
+    else { if (AC.auth && (syncPending() || AC.err || Date.now() - AC.last > 60e3)) syncNudge(); homeTick(); renderSyncDue(); }
   });
+  // the network came back or changed (Wi-Fi at home): what waits goes now
+  const netBack = () => { syncNudge(); homeFlush(); };
+  addEventListener('online', netBack);
+  window.native?.on?.('net', x => { if (x?.online) netBack(); }); // the app's network path monitor
+  $('#sync-due').addEventListener('click', () => $('#btn-settings').click());
 }
 // a failed startup shows an error screen with a Reload button, not a blank page
 init().then(intentsInit, showFatal);

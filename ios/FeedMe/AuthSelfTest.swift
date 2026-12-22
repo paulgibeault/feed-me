@@ -69,6 +69,7 @@ enum AuthSelfTest {
                 """)
                 NSLog("SELFTEST-AUTH adopted %@", r1)
                 NSLog("SELFTEST-AUTH mock-after-adopt %@", await mockState())
+                NSLog("SELFTEST-AUTH g9-g12 %@", await refusedRefreshAndHTTP())
                 let r2 = await run(web, """
                 window.confirm = () => true;
                 window.askConfirm = async () => true;
@@ -110,6 +111,26 @@ enum AuthSelfTest {
             case .finished: break
             }
         }
+    }
+
+    /// G9: a refresh refused with a 403 that isn't HA's invalid_grant (an IP ban, a proxy) is an error, not the end of
+    /// the session; refreshing works again once HA does. G12: normalize takes https only, and loopback http (Debug).
+    private static func refusedRefreshAndHTTP() async -> String {
+        guard let mock else { return "{}" }
+        let auth = HAAuth.shared
+        var out: [String: Any] = [:]
+        _ = try? await URLSession.shared.data(from: URL(string: mock + "/mock/refresh?fail=403")!)
+        do { _ = try await auth.token(force: true); out["refused"] = "issued?" }
+        catch let e as HAAuth.AuthError { out["refused"] = e.errorDescription ?? ""; out["refusedAuth"] = e.auth }
+        catch { out["refused"] = error.localizedDescription }
+        out["signedInAfter403"] = auth.state()["signedIn"]
+        _ = try? await URLSession.shared.data(from: URL(string: mock + "/mock/refresh?fail=")!)
+        do { _ = try await auth.token(force: true); out["after"] = "ok" } catch { out["after"] = error.localizedDescription }
+        for (k, raw) in ["lan": "http://192.168.1.20:8123", "loopback": "http://127.0.0.1:8123", "bare": "homeassistant.local:8123", "https": "HTTPS://Ha.Example"] {
+            do { out[k] = try HAAuth.normalize(raw) } catch { out[k] = "refused: " + error.localizedDescription }
+        }
+        let d = (try? JSONSerialization.data(withJSONObject: out)) ?? Data("{}".utf8)
+        return String(decoding: d, as: UTF8.self)
     }
 
     private static var clientStarted = false

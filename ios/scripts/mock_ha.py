@@ -27,6 +27,8 @@ entities (get_states), each with a user id and device trackers; notify.mobile_ap
 and Ben's phones only (Sam's tracker has no notify service; the guest has no account). Every call_service is in the
 call log (/mock/state "calls": user, domain, service, data, target); a notify service that doesn't exist is an error.
   GET  /mock/state                 what happened, for the test to check
+  GET  /mock/refresh?fail=STATUS   refresh_token grants answer STATUS with a plain-text body, as HA's IP ban or a proxy
+                                   does (no invalid_grant); empty: they work again. Leaves the log alone (#59, G9).
   GET  /mock/keys?user=U[&key=K]   a user's user data keys with their sizes in bytes; with key, that key's value
   GET  /mock/config?offline=1|0    offline=1: like an HA firewalled from the internet, it can't fetch any client_id page
                                    but its own (/local/feed-me/); clears the log. Also takes the sync test's switches
@@ -109,6 +111,7 @@ S = {
     'conf': conf0(),
     'socks': set(),  # the open WebSockets' handlers
     'counts': {},  # 'USER_ID TYPE' -> commands received
+    'refresh_fail': 0,  # /mock/refresh: the status refresh_token grants get, 0: none
 }
 
 
@@ -231,6 +234,9 @@ class H(BaseHTTPRequestHandler):
                 S['log'] = []
                 conf = configure({k: v[0] for k, v in parse_qs(u.query, keep_blank_values=True).items()})
             return self.send(200, {'offline': S['offline'], **conf})
+        if u.path == '/mock/refresh':
+            with lock: S['refresh_fail'] = int(q.get('fail') or 0)
+            return self.send(200, {'refresh_fail': S['refresh_fail']})
         if u.path == '/mock/state':
             with lock:
                 return self.send(200, {'log': S['log'], 'user_data': S['users']['u1'],
@@ -278,6 +284,9 @@ class H(BaseHTTPRequestHandler):
                 log('token code', e['client_id'], 'pkce-ok' if e['challenge'] else 'no-pkce')
                 return self.send(200, {'access_token': new_access(), 'refresh_token': rt, 'expires_in': EXPIRES, 'token_type': 'Bearer'})
             if g == 'refresh_token':
+                if S['refresh_fail']:
+                    log('token refresh refused with', S['refresh_fail'], '(plain text)')
+                    return self.send(S['refresh_fail'], b'403: Forbidden', 'text/plain')
                 r = S['refresh'].get(f.get('refresh_token', ''))
                 if not r or r['revoked']:
                     log('token refresh refused (unknown or revoked)'); return self.send(400, {'error': 'invalid_grant'})
