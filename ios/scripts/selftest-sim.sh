@@ -35,6 +35,9 @@ cp ios/FeedMe/Assets.xcassets/AppIcon.appiconset/icon-1024.png "$WORK/media/pic.
   echo "<img src=\"http://127.0.0.1:$MEDIA_PORT/pic.png\" alt=\"\">"
   for i in 1 2 3 4; do echo "<p>Paragraph $i of the self-test article. It has enough words in it for the reader to treat it as the real text of a story rather than a teaser, which is what the offline saving step looks for.</p>"; done
   echo "</article></body></html>"; } > "$WORK/media/article.html"
+# a video playing in a frame from another origin than the page, as YouTube's player does (the web-pip steps; the
+# silent episode is enough: the simulator has no Picture in Picture to show a picture in)
+echo '<!doctype html><video id="v" src="episode.m4a" playsinline loop></video><script>v.play()</script>' > "$WORK/media/pipframe.html"
 # two feeds for the fetch step: one on 127.0.0.1 (plain http), one on feedme.localhost (asked for over https)
 news() { # news <base> <guid prefix>
   local now; now=$(LC_ALL=C date -u "+%a, %d %b %Y %H:%M:%S GMT")

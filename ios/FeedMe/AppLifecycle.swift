@@ -9,6 +9,8 @@ import WebKit
 final class AppLifecycle: NSObject {
     private weak var webView: WKWebView?
     private let video: NativeVideo
+    /// A web video's Picture in Picture (WebPiP.swift): while it shows, nothing here suspends or pauses web media.
+    let webPiP: WebPiP
     private let hasPage: () -> Bool
     private let emit: (String, [String: Any]) -> Void
 
@@ -21,9 +23,10 @@ final class AppLifecycle: NSObject {
     private var pendingForegroundPayload: (payload: [String: Any], at: Date)?
     private var pendingForegroundUnsuspended = false // the pending payload's suspendWebMedia(false) has completed
 
-    init(webView: WKWebView, video: NativeVideo, hasPage: @escaping () -> Bool, emit: @escaping (String, [String: Any]) -> Void) {
+    init(webView: WKWebView, video: NativeVideo, webPiP: WebPiP, hasPage: @escaping () -> Bool, emit: @escaping (String, [String: Any]) -> Void) {
         self.webView = webView
         self.video = video
+        self.webPiP = webPiP
         self.hasPage = hasPage
         self.emit = emit
         super.init()
@@ -51,24 +54,29 @@ final class AppLifecycle: NSObject {
     /// A new page is loading: its player isn't listening yet.
     func pageCommitted() {
         playerReady = false
+        webPiP.reset()
     }
 
     /// The web content process ended: the new page starts with its media not suspended.
     func pageTerminated() {
         webMediaSuspended = false
         webMediaToken += 1
+        webPiP.reset()
     }
 
     // MARK: web media
 
+    /// A video in full screen or Picture in Picture: AVKit's (a video feed) or WebKit's (YouTube's player in WebKit's
+    /// full screen, or its PiP, WebPiP). Pocket Handoff leaves it be: from full screen iOS takes it into PiP as the app
+    /// leaves, and a PiP window must go on showing it.
     private var webViewInFullscreenOrPiP: Bool {
+        if video.pipActive || webPiP.active { return true }
         if #available(iOS 16.0, *), let webView {
-            return video.pipActive
-                || webView.fullscreenState == .inFullscreen
+            return webView.fullscreenState == .inFullscreen
                 || webView.fullscreenState == .enteringFullscreen
                 || webView.fullscreenState == .exitingFullscreen
         }
-        return video.pipActive
+        return false
     }
 
     private func suspendWebMedia(_ suspend: Bool, pauseIfUnsuspending: Bool = false, completion: (() -> Void)? = nil) {
@@ -77,7 +85,11 @@ final class AppLifecycle: NSObject {
         guard let webView else { completion?(); return }
         if #available(iOS 15.0, *) {
             if suspend {
-                if !webMediaSuspended {
+                if webPiP.active {
+                    // A web video in Picture in Picture: suspended or paused under the PiP window, it goes black and its
+                    // buttons do nothing (#45's black window). It goes on; the PiP window is the listener's to stop.
+                    StreamDoctor.shared.record("pip", "kept web media playing (suspend refused)")
+                } else if !webMediaSuspended {
                     webMediaSuspended = true
                     // Pause before suspending (ordered IPC) so WebKit does not tag active <video> elements as
                     // "was playing" and spuriously auto-resume them on a later unsuspend after a podcast ends.
@@ -126,8 +138,13 @@ final class AppLifecycle: NSObject {
     }
 
     /// Locking or leaving the app: detach the video surface (unless PiP is active) so AVPlayer keeps playing audio
-    /// natively in the background, and let StreamDoctor run synchronous Pocket Handoff when a paired YouTube video
-    /// is playing (unless the web video is entering fullscreen/PiP).
+    /// natively in the background, and let Pocket Handoff hand a paired YouTube video playing inline to its episode
+    /// (unless a video is in full screen or Picture in Picture).
+    ///
+    /// With no handoff, web video is left to WebKit: leaving the app (Home Screen, another app), WebKit takes a playing
+    /// video into Picture in Picture itself, and it plays on there; on a lock it pauses it. It isn't paused here: this
+    /// comes as WebKit is starting that PiP, often before the page can say so (WebPiP), and a video paused or suspended
+    /// under a starting PiP window leaves it black with dead buttons (#45). (#78 paused it here, with web PiP off.)
     @objc func appBackground() {
         wasBackgrounded = true
         pendingForegroundPayload = nil
@@ -135,13 +152,8 @@ final class AppLifecycle: NSObject {
         let payload = PocketHandoff.shared.handleAppBackground(webInFullscreenOrPiP: webViewInFullscreenOrPiP)
         if payload["handoff"] as? String == "to-audio" {
             suspendWebMedia(true)
-        } else if video.pipActive {
-            suspendWebMedia(false) // AVKit's Picture in Picture plays the native player; nothing of the page's
-        } else if !webMediaSuspended {
-            // No handoff (an unpaired video, handoff off, or a video in WebKit's full screen): web video can't go on in
-            // the background, so pause it here, and the page and YouTube agree it's paused, rather than leaving WebKit
-            // to stop it in its own way (#45)
-            webView?.pauseAllMediaPlayback()
+        } else if video.pipActive || webPiP.active {
+            suspendWebMedia(false) // a Picture in Picture window plays: nothing of the page's is held
         }
         if hasPage() { emit("app", payload) }
     }
@@ -155,6 +167,11 @@ final class AppLifecycle: NSObject {
     /// to the paired video screen and didn't pause from AirPods while locked.
     @objc func appDidBecomeActive() {
         guard wasBackgrounded || PocketHandoff.shared.phase != .idle || webMediaSuspended else { return }
+        // Back in the app with a web video in Picture in Picture (opened from the Home Screen, not PiP's own button):
+        // it comes back inline, playing on, as in Safari
+        if wasBackgrounded, webPiP.active {
+            Task { [webPiP] in StreamDoctor.shared.record("pip", "back in the app: \(await webPiP.request("inline"))") }
+        }
         wasBackgrounded = false
         let payload = PocketHandoff.shared.handleAppForeground(canResumeWeb: hasPage())
         // If this is a debounced `prepPending` blink (e.g. iOS Side-Button lock transition), keep WebKit media suspended
