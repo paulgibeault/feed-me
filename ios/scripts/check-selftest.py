@@ -102,6 +102,13 @@ check(pr.get('paused') is True and pr.get('btn') == 'Play' and prn.get('paused')
 check(rs.get('paused') is False and rs.get('btn') == 'Pause' and rsn.get('paused') is False and rs.get('t', 0) >= pr.get('t', 1e9),
       'resumed-by-remote: resumed from where it paused')
 check(sk.get('t', 0) >= rs.get('t', 1e9) + 25, f"skipped-30: moved on ~30 s ({rs.get('t')} -> {sk.get('t')})")
+# the page's own storage must outlive the reload (feeds and the episode it was playing): when it doesn't, the steps
+# below fail as a side effect. WebKit's tracking prevention deleted it once (WebViewController.keepDevPageStorage).
+check('SELFTEST tracking-prevention off' in log,
+      f"tracking-prevention: off for the served page ({raw('tracking-prevention') or 'not logged'})")
+check(ar.get('ready') is True and ar.get('feeds', -1) == sk.get('feeds', -2) and ar.get('playingSetting') == 'selftest',
+      f"after-reload: the page's storage was kept (feeds {sk.get('feeds')} -> {ar.get('feeds')}, "
+      f"playing {sk.get('playingSetting')} -> {ar.get('playingSetting')}, ready {ar.get('ready')})")
 check(ar.get('id') == 'selftest' and ar.get('paused') is False and ar.get('btn') == 'Pause' and arn.get('paused') is False,
       'after-reload: still playing after the page reloaded, Pause shown')
 check(ar.get('t', 0) >= sk.get('t', 1e9), f"after-reload: position kept ({sk.get('t')} -> {ar.get('t')})")

@@ -41,6 +41,9 @@ final class WebViewController: UIViewController, BridgeHost, WKNavigationDelegat
         let uc = config.userContentController
         uc.addScriptMessageHandler(self, contentWorld: .page, name: "feedme")
         uc.addUserScript(Bridge.userScript())
+        #if DEBUG
+        if UserDefaults.standard.string(forKey: "FeedMeURL") != nil { Self.keepDevPageStorage(config.websiteDataStore) }
+        #endif
 
         webView = WKWebView(frame: .zero, configuration: config)
         webPiP.attach(to: webView)
@@ -72,6 +75,24 @@ final class WebViewController: UIViewController, BridgeHost, WKNavigationDelegat
         bridge = Bridge(host: self, video: video, lifecycle: lifecycle, pageURL: { [weak self] in self?.webView.url })
         Bridge.connectEvents(emit: emit, hasPage: hasPage)
     }
+
+    #if DEBUG
+    /// A served development copy of the page (-FeedMeURL, the self-tests' http://localhost page) is never tapped, so
+    /// WebKit's tracking prevention (ITP) counts its site as one the user never interacted with, and on the app's first
+    /// run of a new day it deletes that site's script-written storage: localStorage and IndexedDB, mid-test (the audio
+    /// self-test's after-reload step then found the page back at its first launch). WebKit's testing switch turns ITP
+    /// off for these runs. The bundled page (feedme-app://) is the one users get, and the one release builds load.
+    private static func keepDevPageStorage(_ store: WKWebsiteDataStore) {
+        let set = NSSelectorFromString("_setResourceLoadStatisticsEnabled:")
+        if store.responds(to: set) {
+            typealias Setter = @convention(c) (AnyObject, Selector, Bool) -> Void
+            unsafeBitCast(store.method(for: set), to: Setter.self)(store, set, false)
+        }
+        let on = store.responds(to: NSSelectorFromString("_resourceLoadStatisticsEnabled"))
+            ? (store.value(forKey: "_resourceLoadStatisticsEnabled") as? Bool ?? true) : true
+        NSLog("SELFTEST tracking-prevention %@", on ? "FAILED still on: the page's storage can be deleted mid-test" : "off")
+    }
+    #endif
 
     override func viewDidLoad() {
         super.viewDidLoad()

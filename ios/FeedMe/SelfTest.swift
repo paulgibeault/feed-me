@@ -57,9 +57,14 @@ enum SelfTest {
         ytCheck(web)
         guard let audio = audioURL else { return }
         if started {
-            // the reload step: the page must come back to the same episode, still playing, at the same place
+            // the reload step: the page must come back to the same episode, still playing, at the same place.
+            // Waits for the page's start-up (init() reads IndexedDB after the load event) and for the app's answer to its
+            // restore load, not a set time: on a busy Mac that can take a while.
             Task {
-                try? await Task.sleep(for: .seconds(3))
+                let settled = "!!(S.ready && P.id && P.el.readyState >= 1 && !P.el.paused)" // never undefined (see log)
+                for _ in 0..<40 where (try? await web.evaluateJavaScript(settled, contentWorld: .page)) as? Bool != true {
+                    try? await Task.sleep(for: .milliseconds(250))
+                }
                 await log(web, "after-reload") // must still be playing, at the same place, with a Pause button
                 // play to the end, then Play again must start over (as <audio> does)
                 _ = try? await web.evaluateJavaScript("P.el.currentTime = P.el.duration - 2; true", contentWorld: .page)
@@ -633,7 +638,8 @@ enum SelfTest {
           t: P.el && Math.round(P.el.currentTime * 10) / 10, d: P.el && Math.round(P.el.duration), paused: P.el && P.el.paused,
           mini: document.body.classList.contains('has-mini'), miniTitle: document.querySelector('#mini-title')?.textContent,
           miniSub: document.querySelector('#mini-sub')?.textContent, btn: document.querySelector('#mini-play')?.getAttribute('aria-label'),
-          dl: (DL.get('selftest') || {}).state || null, done: !!S.articles.get('selftest')?.done, pos: S.articles.get('selftest')?.pos })
+          dl: (DL.get('selftest') || {}).state || null, done: !!S.articles.get('selftest')?.done, pos: S.articles.get('selftest')?.pos,
+          ready: !!S.ready, feeds: S.feeds.length, playingSetting: S.settings.playing || null })
         """
         let page = (try? await web.evaluateJavaScript(js, contentWorld: .page)) as? String ?? "null"
         let native = AudioEngine.shared.state()
