@@ -74,7 +74,7 @@ for s in STEPS + ['download', 'curate']:  # local steps: no FAILED anywhere
 # steps that log `SELFTEST <step> ok` or `SELFTEST <step> FAILED …` (#42 AVKit's buttons, #45 the widget)
 for s in ['avkit-pause', 'avkit-play', 'widget-pause'] + ['handoff-' + x for x in (  # #45: Pocket Handoff, the session
         'setup', 'control-center', 'cycle1', 'cycle2', 'cycle3', 'interruption', 'webkit-took-session', 'airpods-out',
-        'media-reset', 'no-web-pip')]:
+        'media-reset', 'web-pip-allowed', 'web-pip-frames', 'web-pip-unpaired-bg', 'web-pip-kept', 'web-pip-restore', 'web-pip-late')]:
     r = raw(s)
     check(r is not None and r.startswith('ok'), f'{s}: {(r or "not logged")[:200]}')
 

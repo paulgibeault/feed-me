@@ -9,6 +9,7 @@ import WebKit
 final class WebViewController: UIViewController, BridgeHost, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandlerWithReply, WKDownloadDelegate {
     private var webView: WKWebView!
     private let video = NativeVideo()
+    private let webPiP = WebPiP()
     private(set) var lifecycle: AppLifecycle! // the self-test calls its lifecycle steps
     private var bridge: Bridge!
     private let home: URL = {
@@ -28,12 +29,11 @@ final class WebViewController: UIViewController, BridgeHost, WKNavigationDelegat
         let config = WKWebViewConfiguration()
         config.allowsInlineMediaPlayback = true
         config.mediaTypesRequiringUserActionForPlayback = []
-        // No Picture in Picture for web video (#45). WebKit put the YouTube player (two frames down: yt.html, then
-        // YouTube's own) into PiP by itself when the app went to the Home Screen; on a device it came up black and its
-        // buttons did nothing, while the page and the widget still believed the video or the podcast was playing. Web
-        // video now pauses when the app leaves (appBackground), unless Pocket Handoff hands it to the podcast. Direct
-        // video feeds still have PiP: that is AVKit's, over the native player (presentVideo).
-        config.allowsPictureInPictureMediaPlayback = false
+        // Picture in Picture for web video: WebKit takes the YouTube player (two frames down: yt.html, then YouTube's
+        // own) into PiP by itself when the app leaves with it playing. WebPiP tells AppLifecycle it is in PiP, so
+        // nothing suspends or pauses it there (#45's black window came from that; #78 had turned PiP off). Direct video
+        // feeds have AVKit's own PiP, over the native player (NativeVideo).
+        config.allowsPictureInPictureMediaPlayback = true
         config.applicationNameForUserAgent = "FeedMeApp/\(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0")"
 
         config.setURLSchemeHandler(ImageStore.shared, forURLScheme: ImageStore.scheme) // pictures saved for offline
@@ -43,6 +43,7 @@ final class WebViewController: UIViewController, BridgeHost, WKNavigationDelegat
         uc.addUserScript(Bridge.userScript())
 
         webView = WKWebView(frame: .zero, configuration: config)
+        webPiP.attach(to: webView)
         webView.navigationDelegate = self
         webView.uiDelegate = self
         webView.allowsBackForwardNavigationGestures = false // the page has its own edge swipe
@@ -67,7 +68,7 @@ final class WebViewController: UIViewController, BridgeHost, WKNavigationDelegat
         video.presenter = self
         let emit: (String, [String: Any]) -> Void = { [weak self] event, data in self?.emit(event, data) }
         let hasPage: () -> Bool = { [weak self] in self?.hasPage ?? false }
-        lifecycle = AppLifecycle(webView: webView, video: video, hasPage: hasPage, emit: emit)
+        lifecycle = AppLifecycle(webView: webView, video: video, webPiP: webPiP, hasPage: hasPage, emit: emit)
         bridge = Bridge(host: self, video: video, lifecycle: lifecycle, pageURL: { [weak self] in self?.webView.url })
         Bridge.connectEvents(emit: emit, hasPage: hasPage)
     }
@@ -108,11 +109,12 @@ final class WebViewController: UIViewController, BridgeHost, WKNavigationDelegat
     }
 
     /// Reloads the page with the bridge built again (`Bridge.script`): `window.native` is fixed when the page loads, so
-    /// a change to what it says (Home Assistant's address) needs a reload. The bridge is the only user script here.
+    /// a change to what it says (Home Assistant's address) needs a reload. The user scripts are the bridge and WebPiP's.
     func reloadWithFreshBridge() {
         let uc = webView.configuration.userContentController
         uc.removeAllUserScripts()
         uc.addUserScript(Bridge.userScript())
+        webPiP.addScript(to: uc)
         webView.reload()
     }
 

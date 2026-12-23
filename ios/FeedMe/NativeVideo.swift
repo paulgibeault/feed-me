@@ -2,7 +2,7 @@ import AVKit
 import UIKit
 
 /// The native video player for direct video feeds (the bridge's `audio.video`): AVKit over AudioEngine's shared
-/// AVPlayer, with AVKit's own Picture in Picture. (Web video has no PiP: WebViewController's configuration, #45.)
+/// AVPlayer, with AVKit's own Picture in Picture. (Web video's PiP is WebKit's: WebPiP.swift.)
 @MainActor
 final class NativeVideo: NSObject, @preconcurrency AVPlayerViewControllerDelegate {
     /// Presents the player (the page's host).

@@ -1,5 +1,6 @@
 #if DEBUG
 import AVFoundation
+import AVKit
 import UIKit
 import WebKit
 
@@ -427,8 +428,101 @@ enum SelfTest {
         if a.isPaused || a.currentKey != "st-prev" || a.currentPosition < t0 { f.append("paused=\(a.isPaused) key=\(a.currentKey ?? "-") t=\(Int(a.currentPosition)) from \(Int(t0))") }
         report("media-reset", f)
 
-        // 4. no WebKit Picture in Picture of web video (the black window); AVKit's own, for video feeds, is separate
-        report("no-web-pip", web.configuration.allowsPictureInPictureMediaPlayback ? ["WebKit PiP allowed"] : [])
+        // 4. WebKit's Picture in Picture of web video (YouTube's player), allowed again: nothing may suspend or pause web
+        // media under a PiP window (#45's black window). The simulator has no PiP (isPictureInPictureSupported() is
+        // false), so a video in a frame from another origin (as YouTube's player is) plays for real, WebPiP's script in
+        // it must see it, and the PiP window is reported through WebPiP's own handler, as the script would report it.
+        report("web-pip-allowed", web.configuration.allowsPictureInPictureMediaPlayback ? [] : ["WebKit PiP off"])
+        let pip = vc.lifecycle.webPiP
+        func reportPiP(_ on: Bool) async {
+            _ = try? await web.evaluateJavaScript("window.webkit.messageHandlers.feedmePiP.postMessage({ id: 'selftest', pip: \(on), playing: true }); true",
+                                                  in: nil, contentWorld: WebPiP.world)
+            await sleep(0.3)
+        }
+        func webMediaKept(_ when: String, _ f: inout [String]) {
+            if vc.lifecycle.webMediaSuspended { f.append("\(when): web media suspended") }
+            if pip.selfTestFramesPlaying < 1 { f.append("\(when): the frame's video stopped") }
+        }
+        a.pause()
+        a.setWebVideoActive(true) // as the page does when YouTube's player starts
+        _ = try? await web.evaluateJavaScript("""
+            const f = document.createElement('iframe'); f.id = 'st-pipframe'; f.src = \(json(base + "pipframe.html"));
+            f.style.cssText = 'position:fixed;left:0;top:0;width:200px;height:120px;z-index:999'; document.body.append(f); true
+            """, contentWorld: .page)
+        for _ in 0..<40 where pip.selfTestFramesPlaying < 1 { await sleep(0.25) }
+        f = []
+        if pip.selfTestFramesPlaying < 1 { f.append("no frame reported its video playing") }
+        let pageSees = (try? await web.evaluateJavaScript("String(typeof window.webkit?.messageHandlers?.feedmePiP)", contentWorld: .page)) as? String
+        if pageSees != "undefined" { f.append("the page's own scripts see WebPiP's handler (\(pageSees ?? "-"))") }
+        if pip.active { f.append("PiP active before any") }
+        report("web-pip-frames", f)
+
+        // unpaired, no PiP: leaving doesn't pause or suspend the video here (WebKit pauses it itself, after its PiP had
+        // its chance to start)
+        h.reset()
+        vc.lifecycle.appWillResignActive()
+        await sleep(0.05)
+        vc.lifecycle.appBackground()
+        await sleep(1.5)
+        f = []
+        webMediaKept("unpaired background", &f)
+        vc.lifecycle.appDidBecomeActive()
+        await sleep(0.5)
+        report("web-pip-unpaired-bg", f)
+
+        // a paired video in PiP as the app leaves: no handoff, no suspend, through a second background event (the
+        // device's `bg seq=22`) and a Control Center resign; the podcast stays paused, and the Listening widget and Now
+        // Playing don't claim it plays
+        pair(30)
+        a.setWebVideoActive(true)
+        await reportPiP(true)
+        f = []
+        if !pip.active { f.append("PiP not active after its report") }
+        vc.lifecycle.appWillResignActive()
+        await sleep(0.05)
+        if h.phase != .idle { f.append("resign prepared a handoff (\(h.phase.name))") }
+        vc.lifecycle.appBackground()
+        await sleep(0.5)
+        if h.phase != .idle { f.append("background handed off (\(h.phase.name))") }
+        vc.lifecycle.appBackground()
+        await sleep(0.3)
+        vc.lifecycle.appWillResignActive()
+        await sleep(1.5)
+        webMediaKept("in PiP", &f)
+        if h.phase != .idle { f.append("after: phase=\(h.phase.name)") }
+        if !a.isPaused || a.intent != .paused { f.append("the podcast plays under PiP") }
+        if SharedStore.read(PlayerSnapshot.self, SharedStore.playerKey)?.playing == true { f.append("the Listening widget shows the podcast playing") }
+        if a.nowPlayingTitle != nil || a.remoteCommandsEnabled { f.append("Now Playing is the podcast's (\(a.nowPlayingTitle ?? "-"), remote=\(a.remoteCommandsEnabled))") }
+        report("web-pip-kept", f)
+
+        // PiP's restore button: back in the app, the video plays on inline
+        vc.lifecycle.appDidBecomeActive()
+        await reportPiP(false)
+        await sleep(1)
+        f = []
+        if pip.active { f.append("PiP still active") }
+        webMediaKept("restored", &f)
+        if h.phase != .idle { f.append("phase=\(h.phase.name)") }
+        report("web-pip-restore", f)
+
+        // PiP reported only after a handoff had suspended web media (the report trails WebKit's PiP start): unsuspended
+        pair(40)
+        a.setWebVideoActive(true)
+        vc.lifecycle.appWillResignActive()
+        await sleep(0.05)
+        vc.lifecycle.appBackground()
+        await sleep(1)
+        f = []
+        if !vc.lifecycle.webMediaSuspended { f.append("the handoff didn't suspend web media") }
+        await reportPiP(true)
+        if vc.lifecycle.webMediaSuspended { f.append("still suspended under PiP") }
+        await reportPiP(false)
+        vc.lifecycle.appDidBecomeActive()
+        await sleep(2)
+        report("web-pip-late", f)
+        _ = try? await web.evaluateJavaScript("document.getElementById('st-pipframe')?.remove(); true", contentWorld: .page)
+        await sleep(0.5)
+        a.setWebVideoActive(false)
         a.unload()
         h.reset()
         _ = try? await web.evaluateJavaScript("S.articles.delete('st-prev'); true", contentWorld: .page)
