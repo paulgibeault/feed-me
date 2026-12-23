@@ -2101,7 +2101,7 @@ function readerHtml(a) {
     : YT_WRAP ? `<div class="player"><iframe src="${esc(ytWrapUrl(vid, ytStart, ytAuto))}" data-ytw="${esc(vid)}" title="${esc(a.title)}" allow="${YT_ALLOW}" allowfullscreen></iframe></div>`
     : ytLink(vid);
   const nx = nextIn(1, a.id, true) || nextIn(1, a.id);
-  const podPairAction = audArt && !offlinePaired && !paired && !directVid
+  const podPairAction = audArt && !offlinePaired && !paired && !directVid && !S.feedMap.get(audArt.feedId)?.home // (Home has no show to pair)
     ? (pairedFeed(S.feedMap.get(audArt.feedId))
       ? `<button class="btn" data-act="linkep" data-aid="${esc(audArt.id)}">${ic('link')}Link video…</button>`
       : `<button class="btn" data-act="pairfeed" data-fid="${esc(audArt.feedId)}">${ic('link')}Pair YouTube…</button>`)
@@ -2109,7 +2109,7 @@ function readerHtml(a) {
   const epBtns = aud ? (directVid && nativeHas('video')
     ? `<div class="ep-btns"><button class="btn primary" data-act="play" data-aid="${esc(audArt.id)}"></button><button class="btn" data-act="watch">${ic('tv')}Watch</button>${APP_DL ? `<button class="btn" data-act="dl" data-aid="${esc(audArt.id)}"></button>` : ''}</div>`
     : `<div class="ep-btns"><button class="btn primary" data-act="play" data-aid="${esc(audArt.id)}"></button>${APP_DL ? `<button class="btn" data-act="dl" data-aid="${esc(audArt.id)}"></button>` : ''}${podPairAction}</div>`) : '';
-  const artLink = safeUrl(a.link), kickerLink = safeUrl(f?.siteUrl) || artLink;
+  const artLink = safeUrl(a.link), kickerLink = safeUrl(f?.siteUrl) || artLink, follow = homeFollowable(a);
   const durVal = (audArt?.dur || pPod?.dur || vidArt?.dur || 0);
   const pic = a.image || vidArt?.image || (vid ? `https://i.ytimg.com/vi/${encodeURIComponent(vid)}/hqdefault.jpg` : '');
   const stillPlayer = /<(iframe|video)\b/.test(player) ? `<div class="player still">${pic ? `<img src="${esc(pic)}" alt="" referrerpolicy="no-referrer">` : ''}</div>` : player;
@@ -2124,7 +2124,7 @@ function readerHtml(a) {
     <div class="content">${content || `<p>${esc(notesArt.text || a.text)}</p>`}</div>
     <div class="post-foot">
       ${hmApp ? `<div class="homeacts">${(hm.actions || []).map((x, i) => `<button class="btn${i ? '' : ' primary'}" data-act="haction" data-i="${i}">${esc(x.label)}</button>`).join('')}${artLink ? `<button class="btn" data-act="hopen">${ic('external')} Open ${esc(hm.srcName || 'app')}</button>` : ''}</div>`
-        : `<div class="row2">${vid ? '' /* the video bar has the YouTube link */ : artLink ? `<a class="btn" href="${esc(artLink)}" target="_blank" rel="noopener noreferrer">${ic('external')} ${a.audio ? 'Episode page on' : 'Read on'} ${esc(host(artLink) || 'site')}</a>` : ''}${homeOn() ? `<button type="button" class="btn" data-act="send">${ic('share')} Send to…</button>` : ''}</div>`}
+        : `<div class="row2">${vid ? '' /* the video bar has the YouTube link */ : artLink ? `<a class="btn" href="${esc(artLink)}" target="_blank" rel="noopener noreferrer">${ic('external')} ${a.audio ? 'Episode page on' : 'Read on'} ${esc(host(artLink) || 'site')}</a>` : ''}${follow ? `<button type="button" class="btn" data-act="hfollow">${ic('plus')} Follow ${esc(follow.title || host(follow.url) || 'this feed')}</button>` : ''}${homeOn() ? `<button type="button" class="btn" data-act="send">${ic('share')} Send to…</button>` : ''}</div>`}
       ${nx ? `<button class="next" data-act="next" data-id="${esc(nx.id)}"><small>Up next</small><b>${esc(nx.title)}</b><span>${esc(S.feedMap.get(nx.feedId)?.title || '')} · ${ago(nx.date)}</span></button>` : `<p class="hint">That's the end of this list. ✨</p>`}
     </div>
   </article>`;
@@ -2200,7 +2200,7 @@ function videoBar(a, pod = null, id = S.selectedId) {
     <div class="vplat">
       <button type="button" class="vlink" data-act="ytopen"></button>
       ${hasApp && qn > 1 ? `<button type="button" class="vlink" data-act="ytqueue" aria-label="Queue ${qn} unread videos in YouTube">${ic('list')}Queue ${qn} in YouTube</button>` : ''}
-      ${!pf ? `<button type="button" class="vlink" data-act="pairfeed" data-fid="${esc(a.feedId)}">${ic('link')}Pair podcast…</button>` : ''}
+      ${!pf && !f?.home ? `<button type="button" class="vlink" data-act="pairfeed" data-fid="${esc(a.feedId)}">${ic('link')}Pair podcast…</button>` : ''}
     </div>
   </div>`;
   // labels come from one place (vbarLabels), so the first paint and every update agree
@@ -3726,6 +3726,7 @@ function bind() {
     if (b.dataset.act === 'hopen') openOriginal();
     if (b.dataset.act === 'haction') homeAction(S.articles.get(S.selectedId), +b.dataset.i);
     if (b.dataset.act === 'send') openSend();
+    if (b.dataset.act === 'hfollow') homeFollow(S.articles.get(S.selectedId));
     if (b.dataset.act === 'seek') {
       const cur = S.articles.get(S.selectedId);
       const { vid, pod } = pairRole(cur);
@@ -4514,6 +4515,8 @@ const HF = (() => {
     const actions = (ev.actions || []).filter(a => a?.label && (a.url || a.call)).slice(0, 4)
       .map(a => a.url ? { label: String(a.label), url: String(a.url) } : { label: String(a.label), call: a.call, ...(a.confirm ? { confirm: String(a.confirm) } : {}) });
     if (actions.length) o.actions = actions;
+    // optional: what only apps that know this source read (Feed Me's shares: the article's feed, video or episode)
+    if (ev.data && typeof ev.data === 'object' && !Array.isArray(ev.data)) o.data = ev.data;
     return o;
   }
 
@@ -4670,6 +4673,67 @@ function homeActions(list) {
       confirm: typeof x.confirm === 'string' ? x.confirm.slice(0, 300) : '' };
   }).filter(Boolean);
 }
+// What a share carries for Feed Me (home-feed.js's optional data, from sendTo): the video, the episode and the feed
+// it's from. Data from the list, so every field is checked. A share from a build before data: a YouTube link plays.
+function homeShareMedia(ev, link) {
+  const d = isObj(ev.data) ? ev.data : {}, fd = isObj(d.feed) ? d.feed : {};
+  const video = ytValid(syncStr(d.video)) || ytId(link), audio = video ? '' : safeUrl(syncStr(d.audio));
+  const feedUrl = safeUrl(syncStr(fd.url));
+  return { video, audio, dur: audio && typeof d.dur === 'number' && Number.isFinite(d.dur) && d.dur > 0 ? Math.round(d.dur) : 0,
+    mediaVideo: !!audio && d.mediaVideo === true, feed: feedUrl ? { url: feedUrl, title: syncStr(fd.title).slice(0, 120) } : null };
+}
+// A share's feed, to follow from the reader: null once this person follows it.
+function homeFollowable(a) {
+  const fd = a?.home?.share && a.home.feed;
+  return fd?.url && !S.feedMap.has(hash(fd.url)) && !S.feeds.some(f => f.url === fd.url) ? fd : null;
+}
+// "Follow Calvin": the feed in Add, found and shown first, as for an address pasted there
+function homeFollow(a) {
+  const fd = homeFollowable(a); if (!fd) return;
+  openAdd(fd.url);
+  $('#add-form').requestSubmit($('#add-go'));
+}
+// A notification's link (feedme://home/<event key>, homeNotify) opens that item in Home. Home loads on its own
+// schedule, so an item that isn't here yet is waited for: Home loads again every few seconds until it arrives, for up
+// to HOME_WAIT, and then it opens (no error meanwhile; if it never comes, Home stays open with a note).
+const HOME_WAIT = 45e3;
+let homeWant = null; // { key, until, retry }
+const homeItem = key => [...S.articles.values()].find(a => a.feedId === HOME.id && a.home?.key === key) || null;
+function openHomeView() {
+  closeReader();
+  if (S.view.type !== 'feed' || S.view.id !== HOME.id) setView({ type: 'feed', id: HOME.id });
+}
+function homeShow(a) {
+  if (homeOn()) openHomeView();
+  selectArticle(a.id); // (read, and the list Unread only: it isn't in the list, and opens all the same)
+}
+function openHomeItem(key) {
+  homeWantStop();
+  const a = key && homeItem(key);
+  if (a) return homeShow(a);
+  if (homeOn()) openHomeView();
+  if (!key) return;
+  homeWant = { key, until: Date.now() + HOME_WAIT, retry: 0 };
+  homeTick();
+  homeWantLater();
+}
+function homeWantStop() { if (homeWant) clearTimeout(homeWant.retry); homeWant = null; }
+function homeWantLater() {
+  const w = homeWant; if (!w) return;
+  clearTimeout(w.retry);
+  if (Date.now() > w.until) {
+    homeWantStop();
+    if (homeOn()) { openHomeView(); toast("It isn't in Home yet: it shows there when it arrives"); }
+    return;
+  }
+  w.retry = setTimeout(() => { if (homeWant === w) { homeTick(); homeWantLater(); } }, 3000);
+}
+// after each Home load (refreshHome): the waited-for item, once it's here, opens (after this load has drawn the list)
+function homeWantCheck() {
+  const w = homeWant, a = w && homeItem(w.key); if (!a) return;
+  homeWantStop();
+  setTimeout(() => { if (S.articles.has(a.id)) homeShow(a); }, 0);
+}
 // The first admin to open Feed Me makes the list: the app runs HA's Local To-do config flow for a list named
 // "Home Feed" (→ todo.home_feed). That's its own fixed call (ha.createHomeFeed): the page can't start any other flow.
 async function homeCreate() {
@@ -4717,15 +4781,19 @@ async function refreshHome() {
         author: share && by ? `Shared by ${by} · ${from}` : from + (by ? ' · ' + by : ''), html: c.html, words: c.words,
         text: String(ev.body || '').split('\n').map(l => l.replace(/^\s*[-•]\s+/, '').trim()).filter(Boolean).join('; ').slice(0, 400),
         image: safeUrl(typeof ev.image === 'string' ? ev.image : '', link || homeBase()),
-        // share: an article someone sent (it reads like any article); cut: its text was cut short (the link has the rest)
-        home: { src: String(ev.src), srcName: from, kind: ev.kind === 'nudge' ? 'nudge' : 'activity', share, cut: share && /…$/.test(String(ev.body || '')), actions: homeActions(ev.actions) },
+        // share: an article someone sent (it reads like any article); cut: its text was cut short (the link has the rest);
+        // key: the event's, for the link in its notification (feedme://home/<key>); feed: the feed it's from, to follow
+        home: { src: String(ev.src), srcName: from, key: String(ev.key), kind: ev.kind === 'nudge' ? 'nudge' : 'activity', share, cut: share && /…$/.test(String(ev.body || '')), actions: homeActions(ev.actions), feed: null },
       });
+      // a video or an episode someone sent plays here, whether or not this person follows its feed
+      if (share) { const m = homeShareMedia(ev, link); Object.assign(a, { video: m.video, audio: m.audio, dur: m.dur }); a.home.feed = m.feed; if (m.mediaVideo) a.mediaVideo = true; else delete a.mediaVideo; }
       if (!ev.hand && ev.kind !== 'nudge') a.date = Math.min(now, validTime(ev.t) || a.date);
       markDirty(a);
       if (S.selectedId === id) renderReader();
     }
     a.lastSeen = now;
   }
+  homeWantCheck(); // a notification's item, waiting for this load
   // Resolved, expired or taken back: gone from the feed (unless starred, or open right now).
   const dels = [];
   for (const a of S.articles.values()) if (a.feedId === HOME.id && !seen.has(a.id) && !a.starred && a.id !== S.selectedId) dels.push(a.id);
@@ -4824,11 +4892,16 @@ function sendTo(a, p) {
   if (!a || !p?.id) return Promise.resolve(false);
   const f = S.feedMap.get(a.feedId), link = safeUrl(a.link || '');
   const me = homeUser || AC.user || null;
+  // for Feed Me at the other end (home-feed.js data): the feed it's from (a share sent on: the one it came from), so
+  // they can follow it, and the video or the episode, so it plays there without following it
+  const fd = f?.home ? a.home?.feed : f, feedUrl = safeUrl(fd?.url || ''), audio = !a.video && safeUrl(a.audio || '');
+  const data = { ...(feedUrl ? { feed: { url: feedUrl, title: String(fd.title || '').slice(0, 120) } } : {}), ...(ytValid(a.video) ? { video: a.video } : {}),
+    ...(audio ? { audio, ...(a.dur > 0 ? { dur: Math.round(a.dur) } : {}), ...(a.mediaVideo ? { mediaVideo: true } : {}) } : {}) };
   const job = {
     at: Date.now(), user: me?.id || lsGet('feedme.acct', {}).userId || '', to: p.name, trackers: p.trackers || [], alert: S.settings.shareAlert !== false,
     src: { id: 'feed-me', name: ((f?.home ? a.home?.srcName : f?.title) || host(link) || 'Feed Me').slice(0, 80) },
     ev: { key: 'share:' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8), kind: 'activity', t: Date.now(), title: a.title || '(untitled)',
-      to: [p.id], ...(link ? { link } : {}), ...(/^https:/i.test(a.image || '') ? { image: a.image } : {}), body: shareBody(a) },
+      to: [p.id], ...(link ? { link } : {}), ...(/^https:/i.test(a.image || '') ? { image: a.image } : {}), body: shareBody(a), ...(Object.keys(data).length ? { data } : {}) },
   };
   lsSet(HOME_OUT, [...lsGet(HOME_OUT, []), job]);
   toast(`Sending to ${p.name}…`);
@@ -4870,12 +4943,12 @@ function homeFlush() {
 // The alert: the recipient's Home Assistant mobile app, found from their person entity's device trackers
 // (device_tracker.<phone> → notify.mobile_app_<phone>, if that service exists). None found: nothing, quietly.
 async function homeNotify(job, me) {
-  const svc = await haCall({ type: 'get_services' });
+  const svc = await haCall({ type: 'get_services' }), url = 'feedme://home/' + encodeURIComponent(String(job.ev.key)); // the item itself (openHomeItem)
   const names = (job.trackers || []).map(t => 'mobile_app_' + String(t).replace(/^device_tracker\./, '')).filter(n => HA_NAME.test(n) && isObj(svc?.notify?.[n]));
   for (const service of names) {
     await haCall({ type: 'call_service', domain: 'notify', service, service_data: {
       title: `${me.name} sent you an article`, message: String(job.ev.title),
-      data: { url: 'feedme://feed/home', clickAction: 'feedme://feed/home', group: 'feed-me' },
+      data: { url, clickAction: url, group: 'feed-me' },
     } }).catch(() => {});
   }
 }
@@ -5538,7 +5611,12 @@ function appIntent(x) {
     if (!a) return toast("That article isn't here any more");
     if (!S.list.includes(a.id)) setView(S.feedMap.has(a.feedId) ? { type: 'feed', id: a.feedId } : { type: 'all' });
     selectArticle(a.id);
+  } else if (x.action === 'home') { // feedme://home[/<event key>], a share's notification: that item in Home
+    let key = typeof x.key === 'string' ? x.key : '';
+    if (key.includes('%')) try { key = decodeURIComponent(key); } catch {}
+    openHomeItem(key);
   } else if (x.action === 'feed') { // feedme://feed/<id>, from the Listening widget's shows: as the drawer opens it
+    if (x.id === HOME.id) return openHomeItem(''); // Home is built in (and the link in an older build's notifications)
     if (!S.feedMap.has(x.id)) return toast("You don't follow that show any more");
     closeReader();
     setView({ type: 'feed', id: x.id });

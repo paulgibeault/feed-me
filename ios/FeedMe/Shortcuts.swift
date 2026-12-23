@@ -197,7 +197,8 @@ enum Shortcuts {
 
     /// `feedme://` links and `.opml` files ("Open in Feed Me").
     ///   feedme://add?url=<address>&folder=<optional>   feedme://open/<unread|starred|podcasts|shows|today|all>   feedme://article/<id>
-    ///   feedme://feed/<id> (a feed's list, as the drawer opens it: the Listening widget's shows)
+    ///   feedme://feed/<id> (a feed's list, as the drawer opens it: the Listening widget's shows; feedme://feed/home is Home)
+    ///   feedme://home/<event key> (an article someone sent: its notification opens it in Home)   feedme://home (Home)
     /// feedme://auth-callback belongs to the Home Assistant sign-in sheet, which takes it itself.
     static func open(_ url: URL) {
         if url.isFileURL {
@@ -218,6 +219,8 @@ enum Shortcuts {
             if let id = parts.first, !id.isEmpty { IntentInbox.shared.send(["action": "article", "id": id]) }
         case "feed":
             if let id = parts.first, !id.isEmpty { IntentInbox.shared.send(["action": "feed", "id": id]) }
+        case "home": // a share's notification: the item someone sent, in Home (the page waits for it if it isn't there yet)
+            IntentInbox.shared.send(["action": "home", "key": parts.first ?? ""])
         default: break
         }
     }

@@ -1097,7 +1097,7 @@ function setPairBusy(busy) {
 }
 
 function openPairDialog(feedId) {
-  const f = S.feedMap.get(feedId); if (!f) return;
+  const f = S.feedMap.get(feedId); if (!f || f.home) return; // (Home has no show to pair)
   const yt = isYtFeed(f);
   PAIR.busy = false;
   PAIR.modal = { mode: 'feed', feedId: f.id };
