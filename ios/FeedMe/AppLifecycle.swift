@@ -30,6 +30,13 @@ final class AppLifecycle: NSObject {
         self.hasPage = hasPage
         self.emit = emit
         super.init()
+        // PiP reported after web media was suspended (the report comes a moment after WebKit starts it, and a handoff
+        // may have suspended the video meanwhile): unsuspend it, so the PiP window isn't left black with dead buttons
+        webPiP.onChange = { [weak self] on in
+            guard let self, on, self.webMediaSuspended else { return }
+            StreamDoctor.shared.record("pip", "web-start while suspended: unsuspending")
+            self.suspendWebMedia(false)
+        }
         PocketHandoff.shared.onDeferredAppEvent = { [weak self] payload in
             guard let self, self.hasPage() else { return }
             let resumingVideo = (payload["handoff"] as? String == "to-video") && (payload["resume"] as? Bool == true)

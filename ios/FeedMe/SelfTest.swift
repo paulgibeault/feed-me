@@ -504,6 +504,22 @@ enum SelfTest {
         webMediaKept("restored", &f)
         if h.phase != .idle { f.append("phase=\(h.phase.name)") }
         report("web-pip-restore", f)
+
+        // PiP reported only after a handoff had suspended web media (the report trails WebKit's PiP start): unsuspended
+        pair(40)
+        a.setWebVideoActive(true)
+        vc.lifecycle.appWillResignActive()
+        await sleep(0.05)
+        vc.lifecycle.appBackground()
+        await sleep(1)
+        f = []
+        if !vc.lifecycle.webMediaSuspended { f.append("the handoff didn't suspend web media") }
+        await reportPiP(true)
+        if vc.lifecycle.webMediaSuspended { f.append("still suspended under PiP") }
+        await reportPiP(false)
+        vc.lifecycle.appDidBecomeActive()
+        await sleep(2)
+        report("web-pip-late", f)
         _ = try? await web.evaluateJavaScript("document.getElementById('st-pipframe')?.remove(); true", contentWorld: .page)
         await sleep(0.5)
         a.setWebVideoActive(false)
