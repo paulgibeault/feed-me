@@ -311,6 +311,96 @@ try {
     check('it went out once', (await shares()).filter(s => s.ev.title === 'Sent offline').length === 1);
   });
 
+  // A share's notification, tapped (Shortcuts.swift: feedme://home/<key> → { action: 'home', key }, URL.pathComponents
+  // decoding the key), on the phone of someone who doesn't follow the feed it's from.
+  const CAL = 'https://www.youtube.com/feeds/videos.xml?channel_id=UCaaaaaaaaaaaaaaaaaaaaaa';
+  const tapped = (d, url) => d.ev(k => appIntent({ action: 'home', key: k }), decodeURIComponent(new URL(url).pathname.slice(1)));
+  const shown = (d, id) => waitFor(() => d.ev(id => S.selectedId === id && S.view.type === 'feed' && S.view.id === 'home' && document.body.classList.contains('reading'), id), 10000);
+  const noErrToast = d => d.ev(() => !/follow that show|isn't here/.test($('#toast').textContent));
+  const withShares = () => ({ ...people(), u1: profile([feed('f1', 'Owner feed'), { ...feed('cal', 'Calvin'), url: CAL }, { ...feed('pod', 'Some Podcast'), url: 'https://example.com/pod.xml' }]) });
+
+  await scenario('a share\'s notification opens what was sent, for someone who doesn\'t follow its feed', async () => {
+    await mock.reset({ users: withShares(), todo: [] });
+    const [own, ben] = [await device('owner', 'u1'), await device('Ben', 'u2')];
+    await own.ev(() => T.art('v1', 'cal', { title: 'Calvin\'s video', link: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', video: 'dQw4w9WgXcQ', html: '<p>What the video is about</p>' }));
+    check('the owner sends Calvin\'s video to Ben', await sendViaUi(own, 'v1', 'u2'));
+    const s = (await shares()).find(x => x.ev.title === 'Calvin\'s video'), n = (await calls({ domain: 'notify' }))[0];
+    const url = 'feedme://home/' + encodeURIComponent(s?.ev.key);
+    check('the notification links to the item itself (url and clickAction)', n?.data.data.url === url && n.data.data.clickAction === url, JSON.stringify(n?.data.data));
+    check('the event carries the feed it\'s from and the video (home-feed.js data)', s?.ev.data?.feed?.url === CAL && s.ev.data.feed.title === 'Calvin' && s.ev.data.video === 'dQw4w9WgXcQ', JSON.stringify(s?.ev.data));
+    check('Ben doesn\'t follow Calvin', await ben.ev(cal => !S.feeds.some(f => f.url === cal), CAL));
+    await ben.ev(() => { setView({ type: 'all' }); }); // somewhere else in the app
+    await tapped(ben, url);
+    const id = await waitFor(() => ben.ev(() => [...S.articles.values()].find(a => a.feedId === 'home' && a.title === 'Calvin\'s video')?.id), 10000);
+    check('tapping it opens the video in the reader, in Home', !!id && await shown(ben, id), await ben.ev(() => JSON.stringify({ sel: S.selectedId, view: S.view, toast: $('#toast').textContent })));
+    check('…with no error', await noErrToast(ben), await ben.ev(() => $('#toast').textContent));
+    const r = await ben.ev(() => ({ vid: readerHtml(S.articles.get(S.selectedId)).vid, player: !!$('#rbody .post > .player'), play: !!$('#rbody .vbar [data-act="ytplay"]'),
+      pair: !!$('#rbody [data-act="pairfeed"]'), follow: $('#rbody [data-act="hfollow"]')?.textContent.trim() || '', send: !!$('#rbody [data-act="send"]') }));
+    check('the YouTube player is set up: the video, its player and its controls', r.vid === 'dQw4w9WgXcQ' && r.player && r.play, JSON.stringify(r));
+    check('…with no Pair podcast… for Home', !r.pair);
+    check('the reader offers Follow Calvin, and Send to…', r.follow === 'Follow Calvin' && r.send, JSON.stringify(r));
+    await ben.page.click('#rbody [data-act="ytplay"]').catch(() => {});
+    check('Play doesn\'t throw (no feed to look up)', !ben.errors.length, ben.errors.join(' | '));
+    // star it, mark it unread and read, send it on: none of it needs Calvin's feed
+    await ben.ev(async () => { $('#btn-star').click(); toggleRead(); toggleRead(); });
+    check('star and read work on it', await ben.ev(id => { const a = S.articles.get(id); return a.starred && a.read; }, id));
+    check('Ben can send it on, and the feed and video go with it', await sendViaUi(ben, id, 'u1'));
+    const on = (await shares()).find(x => x.ev.title === 'Calvin\'s video' && x.ev.by === 'Ben');
+    check('…from Calvin, with Calvin\'s feed and the video', on?.ev.srcName === 'Calvin' && on.ev.data?.feed?.url === CAL && on.ev.data.video === 'dQw4w9WgXcQ', JSON.stringify(on?.ev));
+    // Follow Calvin: the feed in Add, as a pasted address is (found and shown first)
+    await ben.ev(id => selectArticle(id), id);
+    await ben.page.click('#rbody [data-act="hfollow"]');
+    const add = await waitFor(() => ben.ev(() => $('#dlg-add').open && $('#add-url').value), 3000);
+    check('Follow Calvin opens Add with Calvin\'s feed', add === CAL, String(add));
+    await ben.ev(() => $('#dlg-add').close());
+    // the plain link opens Home
+    await ben.ev(() => { closeReader(); setView({ type: 'all' }); appIntent({ action: 'feed', id: 'home' }); });
+    check('feedme://feed/home (older builds\' notifications) opens Home, with no error', await ben.ev(() => S.view.type === 'feed' && S.view.id === 'home') && await noErrToast(ben));
+    // an episode
+    await own.ev(() => T.art('e1', 'pod', { title: 'An episode', link: 'https://example.com/ep1', audio: 'https://example.com/ep1.mp3', dur: 1800 }));
+    await sendViaUi(own, 'e1', 'u2');
+    const se = (await shares()).find(x => x.ev.title === 'An episode');
+    check('a shared episode carries its audio', se?.ev.data?.audio === 'https://example.com/ep1.mp3' && se.ev.data.dur === 1800 && se.ev.data.feed?.title === 'Some Podcast', JSON.stringify(se?.ev.data));
+    await tapped(ben, 'feedme://home/' + encodeURIComponent(se.ev.key));
+    const eid = await waitFor(() => ben.ev(() => [...S.articles.values()].find(a => a.feedId === 'home' && a.title === 'An episode')?.id), 10000);
+    check('tapping it opens the episode', !!eid && await shown(ben, eid));
+    const ep = await ben.ev(() => ({ play: !!$('#rbody .episode [data-act="play"]'), pair: !!$('#rbody [data-act="pairfeed"]') }));
+    check('…with its Play button, and no Pair YouTube… for Home', ep.play && !ep.pair, JSON.stringify(ep));
+    await ben.ev(id => playEpisode(id, { autoplay: false }), eid);
+    check('…and it loads in the player', await ben.ev(id => P.id === id && /ep1\.mp3$/.test(P.el.src || ''), eid));
+    // an article
+    await own.ev(() => T.art('t1', 'f1', { title: 'Plain article' }));
+    await sendViaUi(own, 't1', 'u2');
+    const st = (await shares()).find(x => x.ev.title === 'Plain article');
+    await tapped(ben, 'feedme://home/' + encodeURIComponent(st.ev.key));
+    const tid = await waitFor(() => ben.ev(() => [...S.articles.values()].find(a => a.feedId === 'home' && a.title === 'Plain article')?.id), 10000);
+    check('tapping a shared article opens it, with its text', !!tid && await shown(ben, tid) && await ben.ev(() => /Body of t1/.test($('#rbody .content').textContent)));
+    check('…and Follow Owner feed', await ben.ev(() => $('#rbody [data-act="hfollow"]')?.textContent.trim()) === 'Follow Owner feed');
+  });
+
+  await scenario('a notification for an item Home hasn\'t loaded yet: it opens when it arrives', async () => {
+    await mock.reset({ users: withShares(), todo: [] });
+    const [own, ben] = [await device('owner', 'u1'), await device('Ben', 'u2')];
+    await ben.ev(() => { homeTick = (orig => () => { window.__ticks = (window.__ticks || 0) + 1; return orig(); })(homeTick); });
+    // tapped before the item is on the list (as when Home loads after the app opens)
+    const key = 'share:late1';
+    await tapped(ben, 'feedme://home/' + encodeURIComponent(key));
+    await sleep(1500);
+    check('while it waits: Home is open, and no error', await ben.ev(() => S.view.type === 'feed' && S.view.id === 'home' && !!homeWant) && await noErrToast(ben), await ben.ev(() => $('#toast').textContent));
+    // the event arrives, from a build without data: a YouTube link still plays
+    await own.ev(k => new HF.Publisher({ send: haCall, source: { id: 'feed-me', name: 'Calvin' } }).post({ key: k, kind: 'activity', title: 'Late video', to: ['u2'], by: 'Test Person', link: 'https://youtu.be/dQw4w9WgXcQ', body: 'Sent a bit late' }), key);
+    const id = await waitFor(() => ben.ev(() => [...S.articles.values()].find(a => a.feedId === 'home' && a.title === 'Late video')?.id), 10000);
+    check('it opens once Home has it, on its own', !!id && await shown(ben, id), await ben.ev(() => JSON.stringify({ sel: S.selectedId, want: homeWant, ticks: window.__ticks })));
+    check('…with no error, and the wait is over', await noErrToast(ben) && await ben.ev(() => !homeWant));
+    check('a share from an older build (no data): its YouTube link plays', await ben.ev(() => readerHtml(S.articles.get(S.selectedId)).vid === 'dQw4w9WgXcQ' && !!$('#rbody .vbar [data-act="ytplay"]')));
+    check('…and has no Follow (no feed to follow)', await ben.ev(() => !$('#rbody [data-act="hfollow"]')));
+    // and one that never comes: Home stays open, with a note, not an error
+    await ben.ev(() => { closeReader(); setView({ type: 'all' }); });
+    await ben.ev(() => { openHomeItem('share:never'); homeWant.until = Date.now() + 1000; });
+    const gaveUp = await waitFor(() => ben.ev(() => !homeWant), 8000);
+    check('an item that never comes: the wait ends, Home is open, and it says so gently', gaveUp && await ben.ev(() => S.view.id === 'home' && /isn't in Home yet/.test($('#toast').textContent)), await ben.ev(() => $('#toast').textContent));
+  });
+
   await browser.close();
 } catch (e) {
   check('harness ran', false, e.stack);
