@@ -319,6 +319,7 @@ final class HAAuth: NSObject, ASWebAuthenticationPresentationContextProviding, B
     private func authorize(_ url: URL) async throws -> URL {
         #if DEBUG
         if let o = authorizeOverride { return try await o(url) }
+        let seenBefore = await Self.mockAuthorizeCount()
         #endif
         return try await withCheckedThrowingContinuation { cont in
             var finished = false
@@ -342,10 +343,21 @@ final class HAAuth: NSObject, ASWebAuthenticationPresentationContextProviding, B
             if !s.start() { finished = true; authSession = nil; return cont.resume(throwing: AuthError("Couldn't open the sign-in page")) }
             #if DEBUG
             // self-test (-FeedMeAuthCancelAfter <seconds>): a sheet still open then is cancelled, as the person would
-            // when HA shows "Invalid redirect URI"
+            // when HA shows "Invalid redirect URI". Against the mock HA it also waits (up to 60 s more) for the mock to
+            // have logged this sheet's authorize request: a sheet slow to load on a busy Mac was cancelled before it
+            // got there, so HA never refused the client_id and the client_id check failed.
             let after = UserDefaults.standard.double(forKey: "FeedMeAuthCancelAfter")
             if after > 0 {
-                DispatchQueue.main.asyncAfter(deadline: .now() + after) { [weak self] in
+                Task { @MainActor [weak self] in
+                    try? await Task.sleep(for: .seconds(after))
+                    if let before = seenBefore {
+                        for _ in 0..<120 {
+                            if finished { return }
+                            if let n = await Self.mockAuthorizeCount(), n > before { break }
+                            try? await Task.sleep(for: .milliseconds(500))
+                        }
+                        try? await Task.sleep(for: .seconds(1)) // an accepted client_id's redirect is back by then
+                    }
                     guard !finished, self?.authSession === s else { return }
                     NSLog("FeedMe self-test: cancelling the sign-in sheet")
                     s.cancel()
@@ -355,6 +367,18 @@ final class HAAuth: NSObject, ASWebAuthenticationPresentationContextProviding, B
             #endif
         }
     }
+
+    #if DEBUG
+    /// Self-test: how many authorize requests (accepted or refused) the mock HA (-FeedMeAuthTest) has logged; nil
+    /// when the sheet isn't cancelled by the self-test, or the mock can't be reached.
+    private static func mockAuthorizeCount() async -> Int? {
+        guard UserDefaults.standard.double(forKey: "FeedMeAuthCancelAfter") > 0,
+              let mock = UserDefaults.standard.string(forKey: "FeedMeAuthTest"), let u = URL(string: mock + "/mock/state"),
+              let (d, _) = try? await http.data(for: URLRequest(url: u, timeoutInterval: 3)),
+              let log = (try? JSONSerialization.jsonObject(with: d) as? [String: Any])?["log"] as? [String] else { return nil }
+        return log.filter { $0.hasPrefix("authorize ") }.count
+    }
+    #endif
 
     nonisolated func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
         MainActor.assumeIsolated {
