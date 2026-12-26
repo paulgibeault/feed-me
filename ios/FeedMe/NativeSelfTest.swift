@@ -283,8 +283,10 @@ enum NativeSelfTest {
         log(phase ?? "cold", await playerState(web))
         if phase == "cold-resume" {
             // played to the end while the page is frozen in the background: its snapshot still names this one as the
-            // newest, so Resume must play the one after it (`next`)
-            _ = await js(web, "clearTimeout(snapTimer); widgetSnapshot = () => {}; return 1;")
+            // newest, so Resume must play the one after it (`next`). Disable auto-advance for this check so we test
+            // Resume-after-stopped-end rather than seamless queue autoplay (covered separately in native-queue).
+            _ = await js(web, "clearTimeout(snapTimer); widgetSnapshot = () => {}; S.settings.autoplayNext = false; return 1;")
+            AudioEngine.shared.setQueue([], autoplay: false, sleepAtEnd: false)
             AudioEngine.shared.seek(to: (AudioEngine.shared.state()["d"] as? Double ?? 90) - 2)
             try? await Task.sleep(for: .seconds(6))
             let ended = await playerState(web)

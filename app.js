@@ -3902,7 +3902,7 @@ function askConfirm({ title = 'Confirm', body = '', confirmLabel = 'Confirm', ca
     };
     ok.onclick = () => finish(true);
     cancel.onclick = () => finish(false);
-    d.onclose = () => { if (cfResolve) { const r = cfResolve; cfResolve = null; r(false); } };
+    d.onclose = () => { if (!d.open && cfResolve) { const r = cfResolve; cfResolve = null; r(false); } };
     d.showModal();
     (danger ? cancel : ok).focus();
   });
@@ -5632,7 +5632,7 @@ function mergeSync(r) {
   for (const f of feeds) {
     if (!f.pair) continue;
     const o = byMerged.get(f.pair);
-    if (!o || o.pair !== f.id) delete f.pair;
+    if (!o || o.id === f.id || o.pair !== f.id) delete f.pair;
   }
   // Validate sitePair: target must exist, not self, not a media feed; site feeds do not hold sitePair.
   for (const f of feeds) {

@@ -74,7 +74,7 @@ npm_ci() { [ -d "$ROOT/node_modules/playwright" ] && { echo "node_modules presen
 step npm-ci npm_ci
 step check-site python3 scripts/check-site.py
 step check-listing python3 scripts/check-listing.py
-for c in dedup extract sanitize parse storage sync home; do
+for c in dedup extract sanitize parse storage sync home hubs; do
   step "check-$c" npm run --silent "check:$c"
 done
 
