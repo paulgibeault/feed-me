@@ -481,3 +481,98 @@ function mergeItems(feed, items) {
   return added;
 }
 
+/* ---------- outbound links & video embeds ---------- */
+const TAG_A_RE = /<a\s+((?:"[^"]*"|'[^']*'|[^'">])*)>/gi;
+const TAG_IFRAME_RE = /<iframe\s+((?:"[^"]*"|'[^']*'|[^'">])*)>/gi;
+const ATTR_HREF_RE = /(?:^|\s)href\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/i;
+const ATTR_SRC_RE = /(?:^|\s)src\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/i;
+const decodeAttr = s => String(s || '')
+  .replace(/&amp;/gi, '&')
+  .replace(/&#0*38;/g, '&')
+  .replace(/&quot;/gi, '"')
+  .replace(/&#0*39;|&#x0*27;/gi, "'")
+  .trim();
+const isYtShortUrl = u => /youtube(?:-nocookie)?\.com\/shorts\//i.test(u || '');
+
+const canonLinksStrCache = new Map();
+function extractCanonLinks(html, base) {
+  if (!html || typeof html !== 'string' || !/<a\s/i.test(html)) return [];
+  const key = (base || '') + '\0' + html;
+  const hit = canonLinksStrCache.get(key);
+  if (hit) return hit;
+  const out = new Set();
+  TAG_A_RE.lastIndex = 0;
+  let tm;
+  while ((tm = TAG_A_RE.exec(html))) {
+    const am = ATTR_HREF_RE.exec(tm[1]);
+    if (!am) continue;
+    const raw = decodeAttr(am[1] ?? am[2] ?? am[3]);
+    if (!raw || raw[0] === '#' || /^mailto:/i.test(raw)) continue;
+    const safe = safeUrl(raw, base);
+    if (!safe) continue;
+    const c = canonUrl(safe);
+    if (c) out.add(c);
+  }
+  const res = [...out];
+  if (canonLinksStrCache.size >= 400) canonLinksStrCache.delete(canonLinksStrCache.keys().next().value);
+  canonLinksStrCache.set(key, res);
+  return res;
+}
+
+const itemCanonLinksMemo = new WeakMap();
+function itemCanonLinks(a) {
+  if (!a || typeof a !== 'object') return [];
+  const m = itemCanonLinksMemo.get(a);
+  if (m && m[0] === a.html && m[1] === a.raw && m[2] === a.link) return m[3];
+  const srcHtml = a.html || a.raw || '';
+  const res = extractCanonLinks(srcHtml, a.link || undefined);
+  itemCanonLinksMemo.set(a, [a.html, a.raw, a.link, res]);
+  return res;
+}
+
+const itemEmbedVidsMemo = new WeakMap();
+function itemEmbedVids(a) {
+  if (!a || typeof a !== 'object') return { embeds: [], links: [] };
+  const m = itemEmbedVidsMemo.get(a);
+  if (m && m[0] === a.html && m[1] === a.raw && m[2] === a.link) return m[3];
+  const embeds = new Set();
+  const links = new Set();
+  const srcHtml = a.html || a.raw || '';
+  const base = a.link || undefined;
+  if (srcHtml && /<iframe\s/i.test(srcHtml)) {
+    TAG_IFRAME_RE.lastIndex = 0;
+    let tm;
+    while ((tm = TAG_IFRAME_RE.exec(srcHtml))) {
+      const am = ATTR_SRC_RE.exec(tm[1]);
+      if (!am) continue;
+      const raw = decodeAttr(am[1] ?? am[2] ?? am[3]);
+      if (!raw) continue;
+      const safe = safeUrl(raw, base);
+      if (!safe || isYtShortUrl(safe)) continue;
+      const vid = ytValid(ytId(safe));
+      if (vid) embeds.add(vid);
+    }
+  }
+  if (!a.video && !a.virtVideo && a.link && !isShort(a) && !isYtShortUrl(a.link)) {
+    const lid = ytValid(ytId(a.link));
+    if (lid) embeds.add(lid);
+  }
+  if (srcHtml && /<a\s/i.test(srcHtml)) {
+    TAG_A_RE.lastIndex = 0;
+    let tm;
+    while ((tm = TAG_A_RE.exec(srcHtml))) {
+      const am = ATTR_HREF_RE.exec(tm[1]);
+      if (!am) continue;
+      const raw = decodeAttr(am[1] ?? am[2] ?? am[3]);
+      if (!raw || raw[0] === '#' || /^mailto:/i.test(raw)) continue;
+      const safe = safeUrl(raw, base);
+      if (!safe || isYtShortUrl(safe)) continue;
+      const vid = ytValid(ytId(safe));
+      if (vid && !embeds.has(vid)) links.add(vid);
+    }
+  }
+  const res = { embeds: [...embeds], links: [...links] };
+  itemEmbedVidsMemo.set(a, [a.html, a.raw, a.link, res]);
+  return res;
+}
+
