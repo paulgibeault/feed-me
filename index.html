@@ -65,6 +65,7 @@ if (window.native?.caps?.includes('auth')) {
       <button class="iconbtn" id="btn-markall" data-ic="checks" title="Mark all as read" aria-label="Mark all as read"></button>
       <button class="iconbtn only-phone" id="btn-lmore" data-ic="more" title="More actions" aria-label="More actions"></button>
     </header>
+    <div class="mode-bar" id="mode-bar" role="group" aria-label="Content mode" hidden></div>
     <div class="subbar">
       <label class="search"><span data-ic="search"></span><input id="search" type="search" placeholder="Search" autocomplete="off" aria-label="Search articles"></label>
       <div class="seg" role="group" aria-label="Filter">
@@ -153,6 +154,7 @@ if (window.native?.caps?.includes('auth')) {
       <button id="np-speed" title="Playback speed"></button>
       <button id="np-sleep" title="Sleep timer"></button>
       <button id="np-chapbtn" title="Chapters from the show notes"></button>
+      <button id="np-queue" title="Up Next queue"></button>
       <button id="np-video" title="Watch video" hidden></button>
       <button id="np-next" title="Play next episode" hidden></button>
     </div>
@@ -367,6 +369,8 @@ if (window.native?.caps?.includes('auth')) {
     </div>
     <div class="sect">Playback</div>
     <div class="sgroup">
+      <div class="setrow"><label for="s-autoplay">Auto-play next</label><input type="checkbox" id="s-autoplay" data-set="autoplayNext"></div>
+      <div class="setrow"><span>AirPods double-press</span><div class="seg" data-set="airpodsNext"><button data-v="0">Skip 30s</button><button data-v="1">Next episode</button></div></div>
       <div class="setrow"><span>YouTube player</span><div class="seg" data-set="ytPlaysInline"><button data-v="1">Inline</button><button data-v="0">Fullscreen (PiP)</button></div></div>
       <div class="setrow"><label for="s-handoff">Pocket handoff for paired shows</label><input type="checkbox" id="s-handoff" data-set="pocketHandoff"></div>
       <div class="setrow"><label for="s-autoresume">Resume paired video when returning</label><input type="checkbox" id="s-autoresume" data-set="autoResumeVideo"></div>
@@ -450,6 +454,22 @@ if (window.native?.caps?.includes('auth')) {
   </div>
 </dialog>
 
+<dialog id="dlg-queue" class="sheet" aria-labelledby="q-title">
+  <div class="dh"><h2 id="q-title">Up Next</h2><button type="button" class="iconbtn" data-close data-ic="x" aria-label="Close"></button></div>
+  <div class="db" id="q-body">
+    <div id="q-now"></div>
+    <div class="q-opts">
+      <div class="q-sw-row"><label for="q-autoplay">Auto-play next</label><input type="checkbox" class="sw" role="switch" id="q-autoplay" data-set="autoplayNext"></div>
+      <button type="button" class="btn q-sleep-pill" id="q-sleep" data-qact="sleep"></button>
+    </div>
+    <ul class="q-list" id="q-list" aria-label="Up Next queue"></ul>
+    <div class="row2 q-foot">
+      <button type="button" class="btn" id="q-reset" data-qact="reset">Reset to timely picks</button>
+      <button type="button" class="btn danger" id="q-clear" data-qact="clear">Clear</button>
+    </div>
+  </div>
+</dialog>
+
 <dialog id="dlg-doctor" class="sheet">
   <div class="dh"><h2>Stream Doctor</h2><button class="iconbtn" data-close data-ic="x" aria-label="Close"></button></div>
   <div class="db">
@@ -523,10 +543,12 @@ if (window.native?.caps?.includes('auth')) {
 <div id="announce" class="sr" role="status" aria-live="polite"></div>
 
 <!-- The app's code, in order, sharing globals (no build step): core.js (utilities, sanitize, parseFeed, dedup and
-     mergeItems), pair.js (YouTube/podcast pairing and handoff), app.js (the rest, and init). The app nonces each tag
-     (AppScheme.swift): script-src is that nonce alone. -->
+     mergeItems), pair.js (YouTube/podcast pairing, handoff, 3-tier interlinking), hubs.js (mode lens, timely ranking,
+     Audio/Video hubs, interlink UI), app.js (the rest, and init). The app nonces each tag (AppScheme.swift):
+     script-src is that nonce alone. -->
 <script src="core.js"></script>
 <script src="pair.js"></script>
+<script src="hubs.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

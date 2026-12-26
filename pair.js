@@ -1,8 +1,21 @@
 'use strict';
 
-/* ---------- feed & episode pairing (YouTube ↔ Podcast) ---------- */
+/* ---------- feed & episode pairing (Website ↔ Podcast ↔ YouTube) ---------- */
 const PAIR = { byId: new Map(), dirty: true, syncing: false, modal: null, run: 0, busy: false, cache: new Map(), cands: new Map() };
-const invalidatePairs = () => { PAIR.dirty = true; invalidateFacts(); };
+const VYT_KEY = 'feedme.vyt';
+const LINKS = {
+  dirty: true,
+  size: -1,
+  equiv: new Map(),      // id -> { art, vid, pod }
+  refs: new Map(),       // id -> { discussedIn: id[], mentions: id[] }
+  vytList: [],           // derived virtual video items, newest first
+  vytById: new Map(),    // 'vyt:<vid>' -> virtual video item
+  vytByVid: new Map(),   // '<vid>' -> virtual video item
+  vytCache: null,        // lazy localStorage cache
+  vytFailed: new Set(),  // video IDs whose oEmbed failed this session
+};
+const vytItemById = LINKS.vytById;
+const invalidatePairs = () => { PAIR.dirty = true; LINKS.dirty = true; invalidateFacts(); };
 // What each feed's articles carry, from one pass over them, kept until they change (FF, above; a different article
 // count also drops it, for articles that came or went some other way). The one rule for what kind a feed is:
 // YouTube if its address is a YouTube feed or any article has a YouTube video; else a podcast if any article has
@@ -14,8 +27,16 @@ function feedMedia() {
   const m = new Map();
   for (const a of S.articles.values()) {
     let p = m.get(a.feedId);
-    if (!p) m.set(a.feedId, p = { video: false, audio: false, art: '', last: 0, arts: new Map() });
-    if (a.video) p.video = true; else if (a.audio && !a.mediaVideo) { p.audio = true; p.art ||= a.image || ''; }
+    if (!p) m.set(a.feedId, p = { video: false, audio: false, audioCount: 0, nonAudioCount: 0, audioWordsSum: 0, art: '', last: 0, arts: new Map() });
+    if (a.video) p.video = true;
+    else if (a.audio && !a.mediaVideo) {
+      p.audio = true;
+      p.audioCount++;
+      p.audioWordsSum += Math.max(a.words || 0, a.fullWords || 0);
+      p.art ||= a.image || '';
+    } else if (!a.mediaVideo) {
+      p.nonAudioCount++;
+    }
     p.last = Math.max(p.last, a.date || 0);
     if (a.image && (a.audio || a.video)) { const e = p.arts.get(a.image) || { n: 0, d: 0 }; e.n++; e.d = Math.max(e.d, a.date || 0); p.arts.set(a.image, e); }
   }
@@ -26,10 +47,48 @@ const ytUrl = f => YT_FEED_RE.test(f?.url || '');
 const isYtFeed = f => !!f && !f.home && (ytUrl(f) || !!feedMedia().get(f.id)?.video);
 const isPodFeed = f => !!f && !f.home && !isYtFeed(f) && !!feedMedia().get(f.id)?.audio;
 const isShowFeed = f => isYtFeed(f) || isPodFeed(f);
+const isDedicatedPodFeed = f => {
+  if (!isPodFeed(f)) return false;
+  if (f.podcast === true || /podcast/i.test(f.url || '') || f.folder === 'Podcasts') return true;
+  const p = feedMedia().get(f.id);
+  return !!p && p.nonAudioCount === 0 && p.audioCount > 0 && (p.audioWordsSum / p.audioCount) < 250;
+};
+const isNarratedArticle = a => !!(
+  a && a.audio && !a.mediaVideo && !a.video && !a.virtVideo
+  && ((a.words || 0) >= 250 || (a.fullWords || 0) >= 250)
+  && !isDedicatedPodFeed(S.feedMap.get(a.feedId))
+);
+const itemKind = a => {
+  if (!a) return 'article';
+  if (a.video || a.mediaVideo || a.virtVideo) return 'video';
+  if (a.audio && !a.mediaVideo && !isNarratedArticle(a)) return 'audio';
+  return 'article';
+};
 const pairedFeed = f => {
   const o = f?.pair ? S.feedMap.get(f.pair) : null;
   return o && o.pair === f.id ? o : null;
 };
+const SHARED_PLATFORMS = new Set([
+  'youtube.com', 'youtu.be', 'substack.com', 'medium.com', 'blogspot.com', 'wordpress.com',
+  'github.io', 'apple.com', 'npr.org', 'bbc.co.uk', 'nytimes.com', 'simplecast.com',
+  'megaphone.fm', 'anchor.fm', 'libsyn.com', 'feedburner.com',
+  'transistor.fm', 'buzzsprout.com', 'podbean.com', 'spreaker.com', 'acast.com', 'spotify.com',
+  'soundcloud.com', 'patreon.com', 'ghost.io', 'beehiiv.com', 'buttondown.com', 'buttondown.email',
+]);
+const TWO_LEVEL_TLDS = new Set(['co.uk', 'org.uk', 'ac.uk', 'gov.uk', 'com.au', 'net.au', 'org.au', 'co.nz', 'co.jp', 'com.br', 'co.za', 'co.in']);
+function rootDomain(u) {
+  let h = host(u || '').toLowerCase();
+  if (!h) return '';
+  h = h.replace(/^m\./, '');
+  if (h === 'bbc.com') h = 'bbc.co.uk';
+  const parts = h.split('.').filter(Boolean);
+  if (parts.length < 2) return '';
+  const last2 = parts.slice(-2).join('.');
+  const root = parts.length >= 3 && TWO_LEVEL_TLDS.has(last2) ? parts.slice(-3).join('.') : last2;
+  if (SHARED_PLATFORMS.has(root) || SHARED_PLATFORMS.has(h)) return '';
+  return root;
+}
+const feedRootDomain = f => f ? (rootDomain(f.siteUrl || '') || rootDomain(f.url || '')) : '';
 const pairStopWords = new Set(['the', 'and', 'for', 'with', 'from', 'that', 'this', 'your', 'about', 'into', 'episode', 'podcast', 'podcasts', 'show', 'full', 'video', 'videos', 'official', 'clip', 'clips', 'channel', 'audio', 'feed']);
 function normTitleTokens(title, strip = '') {
   let s = String(title || '').toLowerCase();
@@ -161,6 +220,436 @@ function ensurePairs() {
     }
   }
 }
+function loadVytCache() {
+  if (LINKS.vytCache) return LINKS.vytCache;
+  try {
+    const raw = lsGet(VYT_KEY, {});
+    LINKS.vytCache = isObj(raw) ? raw : {};
+  } catch { LINKS.vytCache = {}; }
+  return LINKS.vytCache;
+}
+function saveVirtVideo(v) {
+  if (!v) return;
+  const vid = ytValid(v.video || String(v.id || '').replace(/^vyt:/, ''));
+  if (!vid) return;
+  const cache = loadVytCache();
+  const prev = cache[vid] || {};
+  const entry = {
+    read: !!(v.read ?? prev.read),
+    done: !!(v.done ?? prev.done),
+    pos: Math.max(0, Math.floor(Number.isFinite(v.pos) ? v.pos : (prev.pos || 0))),
+    dur: Math.max(0, Math.floor(Number.isFinite(v.dur) ? v.dur : (prev.dur || 0))),
+    title: typeof v.title === 'string' && v.title ? v.title : (prev.title || ''),
+    author: typeof v.author === 'string' ? v.author : (prev.author || ''),
+    at: Date.now(),
+    ...(prev.oembedAt ? { oembedAt: prev.oembedAt } : {}),
+  };
+  cache[vid] = entry;
+  const keys = Object.keys(cache);
+  if (keys.length > 400) {
+    keys.sort((a, b) => (cache[b]?.at || 0) - (cache[a]?.at || 0));
+    for (const k of keys.slice(400)) delete cache[k];
+  }
+  lsSet(VYT_KEY, cache);
+  const live = LINKS.vytByVid.get(vid);
+  if (live && live !== v) {
+    live.read = entry.read; live.done = entry.done; live.pos = entry.pos; live.dur = entry.dur;
+    if (entry.title) live.title = entry.title;
+    if (entry.author) live.author = entry.author;
+  }
+}
+function ensureLinks() {
+  if (!LINKS.dirty && LINKS.size === S.articles.size) return;
+  ensurePairs();
+  LINKS.dirty = false;
+  LINKS.size = S.articles.size;
+  LINKS.equiv.clear();
+  LINKS.refs.clear();
+  LINKS.vytList = [];
+  LINKS.vytById.clear();
+  LINKS.vytByVid.clear();
+
+  // Pass 1: classify items and build O(1) lookup indexes
+  const byFeed = new Map();
+  const kindMap = new Map();
+  const byCanonLink = new Map();
+  const byVidId = new Map();
+  const byPodLink = new Map();
+  const byPodAudio = new Map();
+  const pushMap = (m, k, v) => { let l = m.get(k); if (!l) m.set(k, l = []); l.push(v); };
+
+  for (const a of S.articles.values()) {
+    if (a.home) continue;
+    const f = S.feedMap.get(a.feedId);
+    const kind = itemKind(a);
+    kindMap.set(a.id, kind);
+    pushMap(byFeed, a.feedId, a);
+    if (!f) continue;
+    if (kind === 'article') {
+      const lc = linkCanon(a.link, f);
+      if (lc) pushMap(byCanonLink, lc, a);
+    } else if (kind === 'video' && a.video && !a.virtVideo) {
+      if (!byVidId.has(a.video)) byVidId.set(a.video, a);
+    } else if (kind === 'audio') {
+      const lc = linkCanon(a.link, f);
+      if (lc) pushMap(byPodLink, lc, a);
+      if (/^https?:\/\//i.test(a.audio || '')) pushMap(byPodAudio, canonUrl(a.audio), a);
+    }
+  }
+
+  // Tier 1: Equivalents ({ art, vid, pod })
+  const equivGroups = LINKS.equiv;
+  const roleOf = a => {
+    const k = kindMap.get(a.id);
+    if (k === 'video' && a.video && !a.virtVideo) return 'vid';
+    if (k === 'audio') return 'pod';
+    return 'art';
+  };
+  const linkEquiv = (a, b) => {
+    if (!a || !b || a.id === b.id) return;
+    const ra = roleOf(a), rb = roleOf(b);
+    if (ra === rb) return;
+    let ga = equivGroups.get(a.id), gb = equivGroups.get(b.id);
+    if (ga && ga === gb) return;
+    if (!ga && !gb) {
+      const g = { art: null, vid: null, pod: null };
+      g[ra] = a.id; g[rb] = b.id;
+      equivGroups.set(a.id, g); equivGroups.set(b.id, g);
+      return;
+    }
+    if (ga && !gb) {
+      if (ga[rb]) return;
+      ga[rb] = b.id; equivGroups.set(b.id, ga);
+      return;
+    }
+    if (!ga && gb) {
+      if (gb[ra]) return;
+      gb[ra] = a.id; equivGroups.set(a.id, gb);
+      return;
+    }
+    // Merge gb into ga only if no conflicting slots
+    for (const slot of ['art', 'vid', 'pod']) {
+      if (ga[slot] && gb[slot] && ga[slot] !== gb[slot]) return;
+    }
+    for (const slot of ['art', 'vid', 'pod']) {
+      if (gb[slot] && !ga[slot]) { ga[slot] = gb[slot]; equivGroups.set(gb[slot], ga); }
+      else if (gb[slot]) equivGroups.set(gb[slot], ga);
+    }
+  };
+
+  // Seed Tier 1 from ensurePairs() (vid <-> pod)
+  const seededPairs = new Set();
+  for (const [id, pid] of PAIR.byId) {
+    if (seededPairs.has(id) || seededPairs.has(pid)) continue;
+    const a = S.articles.get(id), b = S.articles.get(pid);
+    if (a && b) { linkEquiv(a, b); seededPairs.add(id); seededPairs.add(pid); }
+  }
+
+  // Match companion site feeds (explicit sitePair OR non-platform rootDomain)
+  const siteFeeds = S.feeds.filter(f => !f.home && !isShowFeed(f));
+  if (siteFeeds.length) {
+    const siteById = new Map(siteFeeds.map(f => [f.id, f]));
+    const sitesByDom = new Map();
+    for (const sf of siteFeeds) {
+      const dom = feedRootDomain(sf);
+      if (dom) pushMap(sitesByDom, dom, sf);
+    }
+    const pairKeys = new Set();
+    const pairsToMatch = [];
+    const addSiteMedia = (sf, mf) => {
+      if (!sf || !mf || sf.id === mf.id) return;
+      const key = sf.id + '|' + mf.id;
+      if (pairKeys.has(key)) return;
+      pairKeys.add(key);
+      pairsToMatch.push([sf, mf]);
+    };
+    for (const mf of S.feeds) {
+      if (mf.home || !isShowFeed(mf)) continue;
+      const pf = pairedFeed(mf);
+      const explicitId = mf.sitePair || pf?.sitePair || '';
+      if (explicitId) addSiteMedia(siteById.get(explicitId), mf);
+      const dom = feedRootDomain(mf) || feedRootDomain(pf);
+      if (dom && sitesByDom.has(dom)) {
+        for (const sf of sitesByDom.get(dom)) addSiteMedia(sf, mf);
+      }
+    }
+    for (const [sf, mf] of pairsToMatch) {
+      const siteArts = (byFeed.get(sf.id) || []).filter(a => kindMap.get(a.id) === 'article');
+      const mediaItems = (byFeed.get(mf.id) || []).filter(a => {
+        const k = kindMap.get(a.id);
+        return (k === 'video' && a.video && !a.virtVideo) || k === 'audio';
+      });
+      if (!siteArts.length || !mediaItems.length) continue;
+      siteArts.sort((a, b) => (a.date || 0) - (b.date || 0));
+      const sDates = siteArts.map(a => a.date || 0);
+      const sByLink = new Map(), sByEmbed = new Map(), sByEp = new Map();
+      const sTokCache = new Map();
+      const sTokOf = a => { let t = sTokCache.get(a.id); if (!t) sTokCache.set(a.id, t = normTitleTokens(a.title, sf.title)); return t; };
+      for (const art of siteArts) {
+        const lc = linkCanon(art.link, sf);
+        if (lc && !sByLink.has(lc)) sByLink.set(lc, art);
+        for (const vid of itemEmbedVids(art).embeds) pushMap(sByEmbed, vid, art);
+        const ep = extractEpNum(art.title);
+        if (ep) pushMap(sByEp, ep, art);
+      }
+      const lowerBound = val => {
+        let lo = 0, hi = sDates.length;
+        while (lo < hi) { const mid = (lo + hi) >> 1; if (sDates[mid] < val) lo = mid + 1; else hi = mid; }
+        return lo;
+      };
+      const cands = [];
+      const seenPair = new Set();
+      const addCand = (m, s, score) => {
+        const k = m.id + '|' + s.id;
+        if (seenPair.has(k)) return;
+        seenPair.add(k);
+        cands.push({ m, s, score });
+      };
+      for (const med of mediaItems) {
+        const mlc = linkCanon(med.link, mf);
+        if (mlc) {
+          const hit = sByLink.get(mlc);
+          if (hit) addCand(med, hit, 1.0);
+        }
+        if (med.video && sByEmbed.has(med.video)) {
+          for (const hit of sByEmbed.get(med.video)) addCand(med, hit, 0.98);
+        }
+        const mEp = extractEpNum(med.title);
+        const mDate = med.date || 0;
+        if (mEp && mDate > 0 && sByEp.has(mEp)) {
+          for (const hit of sByEp.get(mEp)) {
+            if ((hit.date || 0) <= 0) continue;
+            const days = Math.abs(hit.date - mDate) / 864e5;
+            if (days <= 10) addCand(med, hit, 0.90 - days * 0.01);
+          }
+        }
+        if (mDate > 0) {
+          let mTok = null;
+          const start = lowerBound(mDate - 7 * 864e5);
+          for (let i = start; i < siteArts.length; i++) {
+            const hit = siteArts[i], hDate = sDates[i];
+            if (hDate <= 0) continue;
+            if (hDate > mDate + 7 * 864e5) break;
+            mTok ||= normTitleTokens(med.title, mf.title);
+            const sim = tokenSim(sTokOf(hit), mTok);
+            if (sim >= 0.62) {
+              const days = Math.abs(hDate - mDate) / 864e5;
+              addCand(med, hit, sim * 0.80 - days * 0.005);
+            }
+          }
+        }
+      }
+      cands.sort((a, b) => b.score - a.score);
+      const usedM = new Set(), usedS = new Set();
+      for (const c of cands) {
+        if (usedM.has(c.m.id) || usedS.has(c.s.id)) continue;
+        usedM.add(c.m.id); usedS.add(c.s.id);
+        linkEquiv(c.m, c.s);
+      }
+    }
+  }
+
+  // Tier 2: References ({ discussedIn, mentions })
+  const refDiscussed = new Map(), refMentions = new Map();
+  const addSet = (m, k, v) => { let s = m.get(k); if (!s) m.set(k, s = new Set()); s.add(v); };
+  const isSameEquivOrDup = (a, b) => {
+    if (a.id === b.id) return true;
+    const ga = equivGroups.get(a.id);
+    if (ga && (ga.art === b.id || ga.vid === b.id || ga.pod === b.id)) return true;
+    const da = dupKey(a);
+    return !!(da && da === dupKey(b));
+  };
+
+  for (const a of S.articles.values()) {
+    if (a.home || !S.feedMap.has(a.feedId)) continue;
+    const kind = kindMap.get(a.id);
+    if (kind === 'audio' || kind === 'video') {
+      const links = itemCanonLinks(a);
+      for (let i = 0; i < links.length; i++) {
+        const hits = byCanonLink.get(links[i]);
+        if (!hits) continue;
+        for (const art of hits) {
+          if (isSameEquivOrDup(a, art)) continue;
+          addSet(refMentions, a.id, art.id);
+          addSet(refDiscussed, art.id, a.id);
+        }
+      }
+    } else {
+      const ev = itemEmbedVids(a);
+      const allVids = ev.links.length ? ev.embeds.concat(ev.links) : ev.embeds;
+      for (let i = 0; i < allVids.length; i++) {
+        const v = byVidId.get(allVids[i]);
+        if (!v || isSameEquivOrDup(a, v)) continue;
+        addSet(refDiscussed, a.id, v.id);
+        addSet(refMentions, v.id, a.id);
+      }
+      const links = itemCanonLinks(a);
+      for (let i = 0; i < links.length; i++) {
+        const cl = links[i];
+        const ph = byPodLink.get(cl);
+        if (ph) for (const p of ph) {
+          if (isSameEquivOrDup(a, p)) continue;
+          addSet(refDiscussed, a.id, p.id);
+          addSet(refMentions, p.id, a.id);
+        }
+        const pa = byPodAudio.get(cl);
+        if (pa) for (const p of pa) {
+          if (isSameEquivOrDup(a, p)) continue;
+          addSet(refDiscussed, a.id, p.id);
+          addSet(refMentions, p.id, a.id);
+        }
+      }
+    }
+  }
+  const sortIdsDesc = set => {
+    if (!set || !set.size) return [];
+    const arr = [...set];
+    if (arr.length > 1) arr.sort((x, y) => (S.articles.get(y)?.date || 0) - (S.articles.get(x)?.date || 0));
+    return arr;
+  };
+  const allRefIds = new Set([...refDiscussed.keys(), ...refMentions.keys()]);
+  for (const id of allRefIds) {
+    LINKS.refs.set(id, {
+      discussedIn: sortIdsDesc(refDiscussed.get(id)),
+      mentions: sortIdsDesc(refMentions.get(id)),
+    });
+  }
+
+  // Tier 3: Unsubscribed article YouTube videos
+  const cache = loadVytCache();
+  const subArts = [];
+  for (const a of S.articles.values()) {
+    if (a.home || !S.feedMap.has(a.feedId)) continue;
+    if (kindMap.get(a.id) === 'article') subArts.push(a);
+  }
+  subArts.sort((a, b) => (b.date || 0) - (a.date || 0));
+  for (const a of subArts) {
+    const ev = itemEmbedVids(a);
+    const cands = ev.links.length <= 3 ? (ev.links.length ? ev.embeds.concat(ev.links) : ev.embeds) : ev.embeds;
+    if (!cands.length) continue;
+    for (const vid of cands) {
+      if (!ytValid(vid) || byVidId.has(vid)) continue;
+      let existing = LINKS.vytByVid.get(vid);
+      if (existing) {
+        if (!existing.sourceIds.includes(a.id)) existing.sourceIds.push(a.id);
+        continue;
+      }
+      const saved = cache[vid] || {};
+      const v = {
+        id: 'vyt:' + vid,
+        virtVideo: true,
+        video: vid,
+        feedId: a.feedId,
+        viaFeedId: a.feedId,
+        sourceIds: [a.id],
+        title: saved.title || a.title,
+        author: saved.author || '',
+        date: a.date || 0,
+        image: 'https://i.ytimg.com/vi/' + vid + '/hqdefault.jpg',
+        link: 'https://www.youtube.com/watch?v=' + vid,
+        html: a.html || '',
+        text: a.text || '',
+        words: a.words || 0,
+        read: !!saved.read,
+        done: !!saved.done,
+        pos: saved.pos || 0,
+        dur: saved.dur || 0,
+        starred: false,
+      };
+      LINKS.vytByVid.set(vid, v);
+      LINKS.vytById.set(v.id, v);
+      LINKS.vytList.push(v);
+    }
+  }
+}
+function equivOf(a) {
+  if (!a) return { art: null, vid: null, pod: null };
+  ensureLinks();
+  const g = LINKS.equiv.get(a.id);
+  if (g) {
+    return {
+      art: g.art ? S.articles.get(g.art) || null : null,
+      vid: g.vid ? S.articles.get(g.vid) || null : null,
+      pod: g.pod ? S.articles.get(g.pod) || null : null,
+    };
+  }
+  if (a.virtVideo) return { art: null, vid: a, pod: null };
+  const k = itemKind(a);
+  return {
+    art: k === 'article' ? a : null,
+    vid: k === 'video' && a.video ? a : null,
+    pod: k === 'audio' ? a : null,
+  };
+}
+function refsOf(a) {
+  if (!a) return { discussedIn: [], mentions: [] };
+  ensureLinks();
+  const r = LINKS.refs.get(a.id);
+  if (!r) return { discussedIn: [], mentions: [] };
+  return {
+    discussedIn: r.discussedIn.map(id => S.articles.get(id)).filter(Boolean),
+    mentions: r.mentions.map(id => S.articles.get(id)).filter(Boolean),
+  };
+}
+function articleVideos() {
+  ensureLinks();
+  return LINKS.vytList;
+}
+function getVirtVideo(id) {
+  if (!id || typeof id !== 'string') return null;
+  ensureLinks();
+  if (LINKS.vytById.has(id)) return LINKS.vytById.get(id);
+  if (!id.startsWith('vyt:')) return LINKS.vytById.get('vyt:' + id) || null;
+  return null;
+}
+const getItem = id => id ? (S.articles.get(id) || (String(id).startsWith('vyt:') ? getVirtVideo(id) : null)) : null;
+
+let vytEnrichActive = 0;
+const vytEnrichQueue = [];
+function enrichVirtVideos(vids, onUpdate) {
+  if (!Array.isArray(vids) || !vids.length) return;
+  if (navigator.onLine === false || (!APP_FETCH && !WEB_PAGE)) return;
+  const cache = loadVytCache();
+  for (const item of vids) {
+    const v = typeof item === 'string' ? getVirtVideo(item) : item;
+    if (!v || !v.virtVideo) continue;
+    const vid = ytValid(v.video);
+    if (!vid || LINKS.vytFailed.has(vid)) continue;
+    if (cache[vid]?.author || (cache[vid]?.title && cache[vid].title !== v.title)) continue;
+    if (cache[vid]?.oembedAt && Date.now() - cache[vid].oembedAt < 7 * 864e5) continue;
+    if (vytEnrichQueue.some(j => j.vid === vid)) continue;
+    vytEnrichQueue.push({ vid, v, onUpdate });
+  }
+  const pump = () => {
+    while (vytEnrichActive < 3 && vytEnrichQueue.length) {
+      const job = vytEnrichQueue.shift();
+      vytEnrichActive++;
+      (async () => {
+        try {
+          const url = `https://www.youtube.com/oembed?url=${encodeURIComponent('https://www.youtube.com/watch?v=' + job.vid)}&format=json`;
+          const data = await fetchText(url, t => JSON.parse(t));
+          const title = typeof data?.title === 'string' ? data.title.trim() : '';
+          const author = typeof data?.author_name === 'string' ? data.author_name.trim() : '';
+          if (!title && !author) { LINKS.vytFailed.add(job.vid); return; }
+          const live = LINKS.vytByVid.get(job.vid) || job.v;
+          if (title) live.title = title;
+          if (author) live.author = author;
+          saveVirtVideo(live);
+          const c = loadVytCache();
+          if (c[job.vid]) { c[job.vid].oembedAt = Date.now(); lsSet(VYT_KEY, c); }
+          job.onUpdate?.(live);
+        } catch {
+          LINKS.vytFailed.add(job.vid);
+        } finally {
+          vytEnrichActive--;
+          pump();
+        }
+      })();
+    }
+  };
+  pump();
+}
+
 function pairedArticle(a) {
   if (!a) return null;
   ensurePairs();
@@ -168,11 +657,13 @@ function pairedArticle(a) {
   return pid ? S.articles.get(pid) || null : null;
 }
 function pairRole(a) {
-  if (!a) return { vid: null, pod: null };
+  if (!a) return { vid: null, pod: null, art: null };
+  if (a.virtVideo && a.video) return { vid: a, pod: null, art: null };
   const partner = pairedArticle(a);
-  if (a.video) return { vid: a, pod: partner?.audio ? partner : null };
-  if (a.audio && !a.mediaVideo) return { vid: partner?.video ? partner : null, pod: a };
-  return { vid: null, pod: null };
+  const eq = equivOf(a);
+  if (a.video && !a.virtVideo) return { vid: a, pod: partner?.audio && !partner.mediaVideo ? partner : null, art: eq.art };
+  if (a.audio && !a.mediaVideo) return { vid: partner?.video ? partner : null, pod: a, art: eq.art };
+  return { vid: null, pod: null, art: eq.art };
 }
 function epOffset(vidId, feedId) {
   if (vidId && S.settings.epOffsets && Number.isFinite(S.settings.epOffsets[vidId])) return S.settings.epOffsets[vidId];
@@ -195,23 +686,36 @@ function setEpOffset(vidId, feedId, secs) {
 function syncPairedState(a, { pos, done, read } = {}) {
   syncDupRead(a, read);
   if (!a || PAIR.syncing) return;
-  const partner = pairedArticle(a); if (!partner) return;
+  const eq = equivOf(a);
+  const partner = pairedArticle(a);
+  const targets = new Set();
+  if (read !== undefined) {
+    if (eq.art && eq.art.id !== a.id) targets.add(eq.art);
+    if (eq.vid && eq.vid.id !== a.id) targets.add(eq.vid);
+    if (eq.pod && eq.pod.id !== a.id) targets.add(eq.pod);
+  }
+  if (partner && partner.id !== a.id) targets.add(partner);
+  if (!targets.size) return;
   PAIR.syncing = true;
   try {
-    let dirty = false;
-    if (read !== undefined && !!partner.read !== !!read) { partner.read = !!read; dirty = true; }
-    if (done !== undefined && !!partner.done !== !!done) {
-      partner.done = !!done;
-      if (done) partner.pos = 0;
-      dirty = true;
+    for (const target of targets) {
+      let dirty = false;
+      if (read !== undefined && !!target.read !== !!read) { target.read = !!read; dirty = true; }
+      if (partner && target.id === partner.id) {
+        if (done !== undefined && !!target.done !== !!done) {
+          target.done = !!done;
+          if (done) target.pos = 0;
+          dirty = true;
+        }
+        if (pos !== undefined && !target.done) {
+          const { vid } = pairRole(a);
+          const off = epOffset(vid?.id, vid?.feedId);
+          const mapped = Math.max(0, Math.floor(a.video ? pos + off : pos - off));
+          if (mapped > 0 && mapped !== target.pos) { target.pos = mapped; dirty = true; }
+        }
+      }
+      if (dirty) { markDirty(target); updateItem(target); }
     }
-    if (pos !== undefined && !partner.done) {
-      const { vid } = pairRole(a);
-      const off = epOffset(vid?.id, vid?.feedId);
-      const mapped = Math.max(0, Math.floor(a.video ? pos + off : pos - off));
-      if (mapped > 0 && mapped !== partner.pos) { partner.pos = mapped; dirty = true; }
-    }
-    if (dirty) { markDirty(partner); updateItem(partner); }
   } finally { PAIR.syncing = false; }
 }
 function pairFeeds(idA, idB) {
@@ -221,6 +725,8 @@ function pairFeeds(idA, idB) {
   if (a.pair && a.pair !== b.id) { const old = S.feedMap.get(a.pair); if (old) { old.pair = ''; old.pat = old.at = now; } }
   if (b.pair && b.pair !== a.id) { const old = S.feedMap.get(b.pair); if (old) { old.pair = ''; old.pat = old.at = now; } }
   a.pair = b.id; b.pair = a.id; a.pat = b.pat = a.at = b.at = now;
+  if (a.sitePair && !b.sitePair) { b.sitePair = a.sitePair; b.ft = { ...b.ft, sitePair: now }; }
+  else if (b.sitePair && !a.sitePair) { a.sitePair = b.sitePair; a.ft = { ...a.ft, sitePair: now }; }
   invalidatePairs(); saveFeeds(); syncSoon(); render(); doctorSync(true);
   haptic('success');
   toast(`Paired ${a.title} with ${b.title}`);
@@ -232,6 +738,68 @@ function unpairFeed(id) {
   if (b && b.pair === a.id) { b.pair = ''; b.pat = b.at = now; }
   invalidatePairs(); saveFeeds(); syncSoon(); render(); doctorSync(true);
   toast(`Unpaired ${a.title}`);
+}
+function pairSiteFeed(mediaFeedId, siteFeedId) {
+  const mf = S.feedMap.get(mediaFeedId), sf = S.feedMap.get(siteFeedId);
+  if (!mf || !sf || mf.id === sf.id || mf.home || sf.home) return;
+  if (isShowFeed(sf) || !isShowFeed(mf)) return;
+  const now = Date.now();
+  mf.sitePair = sf.id;
+  mf.ft = { ...mf.ft, sitePair: now };
+  mf.at = now;
+  const partner = pairedFeed(mf);
+  if (partner && isShowFeed(partner)) {
+    partner.sitePair = sf.id;
+    partner.ft = { ...partner.ft, sitePair: now };
+    partner.at = now;
+  }
+  invalidatePairs(); saveFeeds(); syncSoon(); render(); doctorSync(true);
+  haptic('success');
+  toast(`Linked ${sf.title} with ${mf.title}`);
+}
+function unpairSiteFeed(feedId) {
+  const f = S.feedMap.get(feedId);
+  if (!f || f.home) return;
+  const now = Date.now();
+  let changed = false;
+  if (isShowFeed(f)) {
+    if (f.sitePair) { delete f.sitePair; f.ft = { ...f.ft, sitePair: now }; f.at = now; changed = true; }
+    const partner = pairedFeed(f);
+    if (partner && partner.sitePair) { delete partner.sitePair; partner.ft = { ...partner.ft, sitePair: now }; partner.at = now; changed = true; }
+  } else {
+    for (const x of S.feeds) {
+      if (x.sitePair === f.id) { delete x.sitePair; x.ft = { ...x.ft, sitePair: now }; x.at = now; changed = true; }
+    }
+  }
+  if (!changed) return;
+  invalidatePairs(); saveFeeds(); syncSoon(); render(); doctorSync(true);
+  toast(isShowFeed(f) ? `Unlinked website from ${f.title}` : `Unlinked companion website for ${f.title}`);
+}
+function creatorGroup(feedOrId) {
+  const f = typeof feedOrId === 'string' ? S.feedMap.get(feedOrId) : feedOrId;
+  if (!f || f.home) return { site: null, pod: null, yt: null };
+  if (isYtFeed(f)) {
+    const p = pairedFeed(f), pod = p && isPodFeed(p) ? p : null;
+    const sid = f.sitePair || pod?.sitePair || '';
+    const s = sid ? S.feedMap.get(sid) : null;
+    return { site: s && !isShowFeed(s) && !s.home ? s : null, pod, yt: f };
+  }
+  if (isPodFeed(f)) {
+    const p = pairedFeed(f), yt = p && isYtFeed(p) ? p : null;
+    const sid = f.sitePair || yt?.sitePair || '';
+    const s = sid ? S.feedMap.get(sid) : null;
+    return { site: s && !isShowFeed(s) && !s.home ? s : null, pod: f, yt };
+  }
+  let pod = null, yt = null;
+  for (const x of S.feeds) {
+    if (x.sitePair !== f.id) continue;
+    if (!yt && isYtFeed(x)) yt = x;
+    else if (!pod && isPodFeed(x)) pod = x;
+    if (yt && pod) break;
+  }
+  if (pod && !yt) { const p = pairedFeed(pod); if (p && isYtFeed(p)) yt = p; }
+  if (yt && !pod) { const p = pairedFeed(yt); if (p && isPodFeed(p)) pod = p; }
+  return { site: f, pod, yt };
 }
 function setManualEpPair(vidId, podId) {
   S.settings.epPairs ||= {};
@@ -938,7 +1506,7 @@ function doctorSync(force = false) {
   const now = Date.now();
   if (!force && now - YTW.lastDocSync < 900) return;
   YTW.lastDocSync = now;
-  const sel = S.articles.get(S.selectedId);
+  const sel = getItem(S.selectedId);
   const { vid, pod } = pairRole(sel);
   const el = vid ? $('#rbody .post > .player iframe[data-ytw]') : null;
   const f = el ? [...YTW.frames.values()].find(x => x.el === el) || null : null;
@@ -958,12 +1526,13 @@ function doctorSync(force = false) {
     pairedTitle: pod?.title || vid?.title || '',
     pairedShow: podFeed?.title || '',
     pairedArt: pod?.image || podFeed?.image || '',
-    rate: S.settings.speed || 1,
+    rate: typeof speedForFeed === 'function' ? speedForFeed(pod?.feedId) : (S.settings.speed || 1),
     syncOffset: vid ? epOffset(vid.id, vid.feedId) : 0,
     handoffEnabled: handoffEnabledFor(vid),
     autoResumeVideo: !!S.settings.autoResumeVideo,
     readerOnPaired,
   }).catch(() => {});
+  if (vid && pod && typeof syncNativeAudioQueue === 'function') syncNativeAudioQueue();
 }
 function ytDoctorStart() {
   if (YTW.doctorTimer) return;
@@ -1096,10 +1665,94 @@ function setPairBusy(busy) {
   }
 }
 
+function ensurePairSiteWrap() {
+  let w = $('#pair-site-wrap');
+  if (w) return w;
+  const sub = $('#pair-sub-wrap');
+  if (!sub) return null;
+  w = document.createElement('div');
+  w.id = 'pair-site-wrap';
+  w.hidden = true;
+  w.innerHTML = `<div class="pair-sec-row"><h3 class="pair-sec" id="pair-site-h">Companion website / newsletter</h3><button type="button" class="linkbtn" id="pair-site-clear" hidden>Unlink site</button></div><ul class="pair-list" id="pair-site-list" aria-labelledby="pair-site-h"></ul>`;
+  sub.after(w);
+  w.addEventListener('click', e => {
+    if (PAIR.busy || !PAIR.modal || PAIR.modal.mode !== 'feed') return;
+    if (e.target.closest('#pair-site-clear')) {
+      $('#dlg-pair').close();
+      unpairSiteFeed(PAIR.modal.feedId);
+      if ($('#dlg-manage').open) renderManage();
+      return;
+    }
+    const b = e.target.closest('[data-spick]');
+    if (!b || b.disabled) return;
+    $('#dlg-pair').close();
+    pairSiteFeed(PAIR.modal.feedId, b.dataset.spick);
+    if ($('#dlg-manage').open) renderManage();
+  });
+  return w;
+}
+
+function renderPairSiteList(f) {
+  const wrap = ensurePairSiteWrap();
+  if (!wrap) return;
+  const sites = S.feeds.filter(x => !x.home && x.id !== f.id && !isShowFeed(x));
+  if (!sites.length) { wrap.hidden = true; return; }
+  const curId = f.sitePair || pairedFeed(f)?.sitePair || '';
+  const fDom = feedRootDomain(f) || feedRootDomain(pairedFeed(f));
+  const fTok = normTitleTokens(f.title);
+  const scored = sites.map(c => ({
+    c,
+    on: curId === c.id,
+    sameDom: !!(fDom && feedRootDomain(c) === fDom),
+    sim: tokenSim(fTok, normTitleTokens(c.title)),
+  })).sort((a, b) => Number(b.on) - Number(a.on) || Number(b.sameDom) - Number(a.sameDom) || b.sim - a.sim || (a.c.title || '').localeCompare(b.c.title || ''));
+  wrap.hidden = false;
+  $('#pair-site-clear').hidden = !curId;
+  $('#pair-site-list').innerHTML = scored.map(({ c, on, sameDom, sim }) => {
+    const meta = on ? 'Currently linked' : sameDom ? 'Same domain · ' + esc(host(c.siteUrl || c.url)) : (sim >= 0.65 ? 'Likely match · ' : '') + esc(host(c.siteUrl || c.url));
+    return `<li><button type="button" class="pair-item${on ? ' on' : ''}" data-spick="${esc(c.id)}"${on ? ' disabled' : ''}>${favicon(c)}<span class="pt"><b>${esc(c.title)}</b><small>${meta}</small></span>${on ? ic('check') : ''}</button></li>`;
+  }).join('');
+}
+
 function openPairDialog(feedId) {
   const f = S.feedMap.get(feedId); if (!f || f.home) return; // (Home has no show to pair)
-  const yt = isYtFeed(f);
   PAIR.busy = false;
+  if (!isShowFeed(f)) {
+    PAIR.run++;
+    PAIR.modal = { mode: 'site', feedId: f.id };
+    const media = S.feeds.filter(x => !x.home && x.id !== f.id && isShowFeed(x));
+    const g = creatorGroup(f);
+    const anyLinked = S.feeds.some(x => x.sitePair === f.id);
+    const fDom = feedRootDomain(f);
+    const fTok = normTitleTokens(f.title);
+    const scored = media.map(c => {
+      const on = c.sitePair === f.id || pairedFeed(c)?.sitePair === f.id;
+      const sameDom = !!(fDom && feedRootDomain(c) === fDom);
+      const sim = tokenSim(fTok, normTitleTokens(c.title));
+      return { c, on, sameDom, sim };
+    }).sort((a, b) => Number(b.on) - Number(a.on) || Number(b.sameDom) - Number(a.sameDom) || b.sim - a.sim || (a.c.title || '').localeCompare(b.c.title || ''));
+    $('#pair-title').textContent = 'Pair with podcast / YouTube';
+    $('#pair-intro').textContent = `Link ${f.title} with its companion podcast or YouTube channel to connect matching articles and episodes.`;
+    $('#pair-form').hidden = true;
+    $('#pair-auto-wrap').hidden = true;
+    const sw = ensurePairSiteWrap();
+    if (sw) sw.hidden = true;
+    $('#pair-sub-wrap').hidden = false;
+    $('#pair-sub-h').hidden = false;
+    $('#pair-sub-h').textContent = 'Your subscribed podcasts & YouTube channels';
+    $('#pair-list').innerHTML = scored.length ? scored.map(({ c, on, sameDom }) => {
+      const kindLbl = isYtFeed(c) ? 'YouTube' : 'Podcast';
+      const otherSite = !on && c.sitePair ? S.feedMap.get(c.sitePair) : null;
+      const meta = on ? `Currently paired · ${kindLbl}` : otherSite ? `Linked with ${esc(otherSite.title)} · ${kindLbl}` : `${kindLbl}${sameDom ? ' · Same domain' : ' · ' + esc(host(c.url))}`;
+      return `<li><button type="button" class="pair-item${on ? ' on' : ''}" data-pick="${esc(c.id)}"${on ? ' disabled' : ''}>${favicon(c)}<span class="pt"><b>${esc(c.title)}</b><small>${meta}</small></span>${on ? ic('check') : ''}</button></li>`;
+    }).join('') : '<li class="hint" style="padding:12px 4px">Subscribe to a podcast or YouTube channel first to pair it with this site.</li>';
+    $('#pair-add').hidden = false;
+    $('#pair-clear').hidden = !(anyLinked || g.pod || g.yt);
+    $('#pair-clear').textContent = 'Unpair site';
+    $('#dlg-pair').showModal();
+    return;
+  }
+  const yt = isYtFeed(f);
   PAIR.modal = { mode: 'feed', feedId: f.id };
   $('#pair-title').textContent = yt ? `Pair podcast with ${f.title}` : `Pair YouTube with ${f.title}`;
   $('#pair-intro').textContent = yt
@@ -1113,6 +1766,7 @@ function openPairDialog(feedId) {
     : 'Search show name or paste youtube.com/@channel';
   $('#pair-auto-wrap').hidden = false;
   renderPairSubscribed(f);
+  renderPairSiteList(f);
   $('#pair-add').hidden = false;
   $('#pair-clear').hidden = !f.pair;
   $('#pair-clear').textContent = 'Unpair show';
@@ -1143,6 +1797,8 @@ function openEpLinkDialog(articleId) {
   $('#pair-intro').textContent = `Pick the matching episode from ${pf.title} for “${a.title}”.`;
   $('#pair-form').hidden = true;
   $('#pair-auto-wrap').hidden = true;
+  const sw = $('#pair-site-wrap');
+  if (sw) sw.hidden = true;
   $('#pair-sub-wrap').hidden = false;
   $('#pair-sub-h').hidden = true;
   $('#pair-list').innerHTML = cands.length ? cands.map(c => {
@@ -1182,7 +1838,7 @@ async function openDoctorDialog() {
 // a player page that never says it's there (offline, blocked) or a video YouTube won't play: the picture link instead
 function ytFallback(el) {
   if (!el?.isConnected) return;
-  const { pod } = pairRole(S.articles.get(S.selectedId));
+  const { pod } = pairRole(getItem(S.selectedId));
   if (pod && !navigator.onLine) { renderReader(); return; } // offline with paired podcast → show audio player
   const tmp = document.createElement('div'); tmp.innerHTML = ytLink(el.dataset.ytw);
   (el.closest('.player') || el).replaceWith(tmp.firstChild);
@@ -1190,6 +1846,8 @@ function ytFallback(el) {
 }
 function ytWatch(root) {
   for (const el of root.querySelectorAll('iframe[data-ytw]')) {
+    if (el.dataset.watched === '1') continue;
+    el.dataset.watched = '1';
     if (!navigator.onLine) { ytFallback(el); continue; }
     const check = () => { if (el.isConnected && !el.dataset.ready) ytFallback(el); };
     el.addEventListener('load', () => setTimeout(check, 4000)); // something loaded, but not our page (an error)
@@ -1220,7 +1878,7 @@ function ytSend(cmd, extra = {}) {
   }
 }
 function ytCurrent() {
-  const { vid, pod } = pairRole(S.articles.get(S.selectedId));
+  const { vid, pod } = pairRole(getItem(S.selectedId));
   if (!vid) return { a: null, pod: null, el: null, f: null };
   const el = $('#rbody .post > .player iframe[data-ytw]');
   const f = el ? [...YTW.frames.values()].find(x => x.el === el) || null : null;
@@ -1228,11 +1886,11 @@ function ytCurrent() {
 }
 const ytPos = (a, f) => (f && Number.isFinite(f.t) && (f.t > 0 || f.state === 1 || f.state === 2) ? f.t : (a?.pos || 0));
 const ytDur = (a, f) => (f && f.d > 0 ? f.d : (a?.dur || 0));
-function ytSavePos(a = S.articles.get(S.selectedId), force = false) {
+function ytSavePos(a = getItem(S.selectedId), force = false) {
   const { vid } = pairRole(a);
   if (!vid) return;
   const el = $('#rbody .post > .player iframe[data-ytw]');
-  const selVid = pairRole(S.articles.get(S.selectedId)).vid;
+  const selVid = pairRole(getItem(S.selectedId)).vid;
   const f = el && vid.id === selVid?.id ? [...YTW.frames.values()].find(x => x.el === el) : null;
   if (!f) return;
   const now = Date.now();
@@ -1242,18 +1900,81 @@ function ytSavePos(a = S.articles.get(S.selectedId), force = false) {
   if (f.d > 0 && Math.abs((vid.dur || 0) - f.d) > 3) { vid.dur = Math.round(f.d); dirty = true; }
   const t = Math.floor(f.t || 0);
   if (t > 0 && t !== vid.pos && !vid.done) { vid.pos = t; dirty = true; }
-  if (dirty) { markDirty(vid); syncPairedState(vid, { pos: t }); if (force) flush(); }
+  if (dirty) {
+    if (vid.virtVideo) saveVirtVideo(vid);
+    else { markDirty(vid); syncPairedState(vid, { pos: t }); if (force) flush(); }
+  }
 }
 function ytNextItem(id = S.selectedId) {
+  if (typeof HUBS !== 'undefined') {
+    const qIds = HUBS.videoQueueIds(id);
+    for (const qid of qIds) {
+      if (qid === id) continue;
+      const it = getItem(qid);
+      if (it && !it.done && (it.video || it.mediaVideo || pairRole(it).vid)) return it;
+    }
+  }
   const q = tvQueueFrom(id);
-  if (q.length > 1) return S.articles.get(q[1]);
+  if (q.length > 1) return getItem(q[1]);
   const i = S.list.indexOf(id);
   if (i >= 0) {
-    for (let j = i + 1; j < S.list.length; j++) { const x = S.articles.get(S.list[j]); if (x?.video || pairRole(x).vid) return x; }
+    for (let j = i + 1; j < S.list.length; j++) { const x = getItem(S.list[j]); if (x?.video || pairRole(x).vid) return x; }
   }
   return nextIn(1, id, true) || nextIn(1, id);
 }
+function ytClearReuse() {
+  if (YTW.reuseTimer) { clearTimeout(YTW.reuseTimer); YTW.reuseTimer = 0; }
+  YTW.reuseTarget = '';
+  YTW.reuseFrame = null;
+}
+function ytRenderCountdown() {
+  const c = YTW.countdown;
+  const body = $('#rbody'); if (!body) return;
+  const existing = $('.vnext-bar', body);
+  if (!c || c.forId !== S.selectedId) { existing?.remove(); return; }
+  const html = `<div class="vnext-bar" role="status" aria-live="polite">
+    <span class="vnext-txt">Up next in <b>${c.left}s</b>: ${esc(c.title)}</span>
+    <div class="vnext-acts">
+      <button type="button" class="btn primary" data-act="vnextnow">Play now</button>
+      <button type="button" class="btn" data-act="vnextcancel">Cancel</button>
+    </div>
+  </div>`;
+  if (existing) { existing.outerHTML = html; return; }
+  const vbar = $('.vbar', body);
+  if (vbar) vbar.insertAdjacentHTML('afterbegin', html);
+  else $('.post > .player', body)?.insertAdjacentHTML('afterend', html);
+}
+function ytCancelCountdown() {
+  if (!YTW.countdown) return;
+  if (YTW.countdown.timer) clearInterval(YTW.countdown.timer);
+  YTW.countdown = null;
+  ytRenderCountdown();
+}
+function ytStartCountdown(nx, forId = S.selectedId) {
+  if (!nx) return;
+  ytCancelCountdown();
+  const c = YTW.countdown = { targetId: nx.id, title: nx.title || 'Next video', left: 5, forId, timer: 0 };
+  ytRenderCountdown();
+  c.timer = setInterval(() => {
+    if (YTW.countdown !== c) return;
+    if (c.forId !== S.selectedId || document.hidden) { ytCancelCountdown(); return; }
+    c.left--;
+    if (c.left <= 0) {
+      const target = getItem(c.targetId);
+      ytCancelCountdown();
+      if (target) ytAdvance(true, target);
+      return;
+    }
+    ytRenderCountdown();
+  }, 1000);
+}
+function ytPlayNow() {
+  const target = YTW.countdown ? getItem(YTW.countdown.targetId) : null;
+  ytCancelCountdown();
+  ytAdvance(true, target);
+}
 function ytToggle() {
+  ytCancelCountdown();
   const { a, el, f } = ytCurrent(); if (!a || !el) return;
   haptic('selection');
   if (f && (f.state === 1 || f.state === 3)) {
@@ -1267,7 +1988,11 @@ function ytToggle() {
   }
   if (P.el && !P.el.paused) P.el.pause();
   ytYield(true);
-  if (a.done || (f && f.state === 0)) { a.done = false; a.pos = 0; markDirty(a); syncPairedState(a, { done: false, pos: 0 }); ytSeek(0, true); return; }
+  if (a.done || (f && f.state === 0)) {
+    a.done = false; a.pos = 0;
+    if (a.virtVideo) saveVirtVideo(a); else { markDirty(a); syncPairedState(a, { done: false, pos: 0 }); }
+    ytSeek(0, true); return;
+  }
   if ((!f || f.state == null || f.state === -1 || f.state === 5) && (a.pos || 0) >= 5) { ytSeek(a.pos, true); return; }
   ytPost(el, 'play');
   YTW.lastProgAt = Date.now(); YTW.lastProgT = ytPos(a, f); YTW.stallTries = 0;
@@ -1276,12 +2001,14 @@ function ytToggle() {
   updateVideoUI();
 }
 function ytSeek(t, play = false, { skipAudioPause = false } = {}) {
+  ytCancelCountdown();
   const { a, el, f } = ytCurrent(); if (!a || !el) return;
   const d = ytDur(a, f);
   t = Math.max(0, d ? Math.min(Math.max(0, d - 2), t) : t);
   if (f) { f.t = t; f.endedNotified = false; }
-  a.pos = Math.floor(t); a.done = false; markDirty(a);
-  syncPairedState(a, { pos: a.pos, done: false });
+  a.pos = Math.floor(t); a.done = false;
+  if (a.virtVideo) saveVirtVideo(a);
+  else { markDirty(a); syncPairedState(a, { pos: a.pos, done: false }); }
   if (play) {
     if (!skipAudioPause && P.el && !P.el.paused) P.el.pause();
     if (skipAudioPause) YTW.yielded = true; else ytYield(true);
@@ -1333,24 +2060,41 @@ function ytAdUndo() {
   haptic('light');
   ytSeek(r.from);
 }
-function ytAdvance(autoplay = false) {
-  const { a, f } = ytCurrent();
+function ytAdvance(autoplay = false, target = null) {
+  ytCancelCountdown();
+  const { a, el, f } = ytCurrent();
   const wasPlaying = autoplay || f?.state === 1 || f?.state === 3;
   if (a) {
     ytSavePos(a, true);
-    ytSend('pause');
-    ytDoctorStop();
-    if (!a.read) { a.read = true; markDirty(a); syncPairedState(a, { read: true }); updateItem(a); scheduleNavOnly(); }
+    if (!a.read) {
+      a.read = true;
+      if (a.virtVideo) saveVirtVideo(a);
+      else { markDirty(a); syncPairedState(a, { read: true }); }
+      updateItem(a); scheduleNavOnly();
+    }
   }
   YTW.run = null; clearTimeout(YTW.runTimer);
-  const nx = ytNextItem(S.selectedId);
-  if (!nx) { toast('No more videos in this list'); return; }
+  const nx = target || ytNextItem(S.selectedId);
+  if (!nx) { ytSend('pause'); ytDoctorStop(); toast('No more videos in this list'); return; }
   const nxVid = pairRole(nx).vid;
-  if (nxVid && wasPlaying) YTW.autoplayNext = nxVid.id;
+  const reuse = !!(nxVid?.video && YT_WRAP && el?.isConnected && el.dataset.ready === '1' && wasPlaying && navigator.onLine !== false);
+  if (reuse) {
+    ytClearReuse();
+    const start = !nxVid.done && (nxVid.pos || 0) >= 5 ? Math.floor(nxVid.pos) : 0;
+    YTW.reuseFrame = { el, targetVid: nxVid.video, start };
+    YTW.autoplayNext = '';
+    ytDoctorStop();
+  } else {
+    ytClearReuse();
+    ytSend('pause');
+    ytDoctorStop();
+    if (nxVid && wasPlaying) YTW.autoplayNext = nxVid.id;
+  }
   haptic('selection');
   selectArticle(nx.id);
 }
-function ytOpenApp(a = S.articles.get(S.selectedId), { queue = false } = {}) {
+function ytOpenApp(a = getItem(S.selectedId), { queue = false } = {}) {
+  ytCancelCountdown();
   const { vid } = pairRole(a);
   if (!vid) return;
   const { a: curVid, f } = ytCurrent();
@@ -1363,7 +2107,7 @@ function ytOpenApp(a = S.articles.get(S.selectedId), { queue = false } = {}) {
   haptic('light');
   let url;
   if (queue) {
-    const ids = tvQueueFrom(a.id).map(id => pairRole(S.articles.get(id)).vid?.video).filter(Boolean).slice(0, 50);
+    const ids = tvQueueFrom(a.id).map(id => pairRole(getItem(id)).vid?.video).filter(Boolean).slice(0, 50);
     url = ids.length > 1 ? 'https://www.youtube.com/watch_videos?video_ids=' + ids.map(encodeURIComponent).join(',') : ytWatchUrl(vid.video, t);
   } else {
     url = ytWatchUrl(vid.video, t);
@@ -1400,19 +2144,37 @@ function ytHandleState(f, state, t, d) {
     ytDoctorStop();
   }
   f.state = state;
-  const { vid: a } = pairRole(S.articles.get(S.selectedId));
+  const { vid: a } = pairRole(getItem(S.selectedId));
   if (!a || !f.el.closest('.post > .player')) return;
+  if (state === 1 && prev !== 1 && typeof HUBS !== 'undefined') HUBS.onPlayStart(a.id);
   if (state === 1) { ytSavePos(a, false); doctorSync(prev !== 1); }
   else if (state === 2) { ytSavePos(a, true); doctorSync(true); }
   else if (state === 3) { doctorSync(prev !== 3); }
   else if (state === 0) {
     a.done = true; a.pos = 0;
     if (!a.read) { a.read = true; scheduleNavOnly(); }
-    markDirty(a); syncPairedState(a, { done: true, read: true }); flush(); updateItem(a); ytYield(false); doctorSync(true);
+    if (a.virtVideo) { saveVirtVideo(a); }
+    else {
+      markDirty(a); syncPairedState(a, { done: true, read: true }); flush();
+      if (typeof HUBS !== 'undefined') HUBS.onPlayFinish(a.id);
+    }
+    updateItem(a); ytYield(false); doctorSync(true);
     if (!f.endedNotified) {
       f.endedNotified = true;
-      const nx = ytNextItem(S.selectedId);
-      if (nx) toast('Video finished', 'Play next', () => ytAdvance(true));
+      if (typeof NP !== 'undefined' && NP.sleepMins === 'end') {
+        NP.sleepMins = 0; NP.sleepAt = 0; clearInterval(NP.sleepTimer); NP.sleepTimer = 0;
+        if (NATIVE) native.call('audio.sleep', { secs: 0, endOfTrack: false }).catch(() => {});
+        npSync(); updateVideoUI();
+        if (typeof syncNativeAudioQueue === 'function') syncNativeAudioQueue();
+        if ($('#dlg-queue')?.open && typeof renderQueueDialog === 'function') renderQueueDialog();
+        toast('Sleep timer: stopped at end of video');
+      } else if (S.settings.autoplayNext !== false) {
+        const nx = ytNextItem(S.selectedId);
+        if (nx) ytStartCountdown(nx, S.selectedId);
+      } else {
+        const nx = ytNextItem(S.selectedId);
+        if (nx) toast('Video finished', 'Play next', () => ytAdvance(true, nx));
+      }
     }
   }
   updateVideoUI();
@@ -1435,6 +2197,16 @@ addEventListener('message', e => {
     let f = YTW.frames.get(e.source);
     if (!f || f.el !== el) YTW.frames.set(e.source, f = { el, state: null, t: 0, d: 0, error: 0, lastSave: 0, endedNotified: false });
     if (m.type === 'ready') { el.dataset.ready = '1'; updateVideoUI(); }
+    else if (m.type === 'loaded') {
+      if (m.v && el.dataset.ytw === m.v) {
+        el.dataset.ready = '1';
+        if (YTW.reuseTimer && (!YTW.reuseTarget || YTW.reuseTarget === m.v)) {
+          clearTimeout(YTW.reuseTimer); YTW.reuseTimer = 0; YTW.reuseTarget = '';
+        }
+        f.state = 3; f.endedNotified = false;
+        updateVideoUI();
+      }
+    }
     else if (m.type === 'error') { f.error = Number(m.code) || -1; ytFallback(el); }
     else if (m.type === 'state') ytHandleState(f, m.state, m.t, m.d);
   }

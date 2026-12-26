@@ -137,13 +137,44 @@ final class AudioEngine: NSObject {
     private var pinned: EpisodeInfo?
     private static let nativeGen = -1
 
+    struct QueuedItem: Sendable, Equatable {
+        let id: String
+        let url: URL
+        let title: String
+        let show: String
+        let art: String?
+        let at: Double
+        let rate: Float
+        let video: Bool
+        let ytArticleId: String?
+        let ytVideoId: String?
+        let syncOffset: Double
+    }
+
+    private(set) var queue: [QueuedItem] = []
+    private(set) var autoplayQueue: Bool = true
+    private(set) var sleepAtEnd: Bool = false
+    private(set) var remoteNextEnabled: Bool = false
+    private(set) var finishedKeys: [String] = []
+
     private static let savedKey = "feedme.audio.saved" // [url: position], survives the app being killed
+    private static let finishedKey = "feedme.audio.finished" // latest finished episode IDs awaiting page ack
+    private static let finishedLimit = 200
     #if DEBUG
     private(set) var widgetReloads = 0 // the Listening widget reloads publish() asked for (SelfTest)
     #endif
 
     private override init() {
         super.init()
+        var loadedFinished: [String] = []
+        for id in UserDefaults.standard.stringArray(forKey: Self.finishedKey) ?? [] where !id.isEmpty {
+            loadedFinished.removeAll { $0 == id }
+            loadedFinished.append(id)
+        }
+        if loadedFinished.count > Self.finishedLimit {
+            loadedFinished.removeFirst(loadedFinished.count - Self.finishedLimit)
+        }
+        finishedKeys = loadedFinished
         observe(player)
         setUpRemoteCommands()
         setRemoteCommandsEnabled(false) // claimed only while a native episode is loaded and not yielded to web video
@@ -699,6 +730,92 @@ final class AudioEngine: NSObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + secs, execute: w)
     }
 
+    func setQueue(_ items: [QueuedItem], autoplay: Bool, sleepAtEnd: Bool) {
+        queue = items
+        autoplayQueue = autoplay
+        setSleepAtEnd(sleepAtEnd)
+        syncRemoteCommands()
+    }
+
+    func setRemoteNextEnabled(_ enabled: Bool) {
+        remoteNextEnabled = enabled
+        syncRemoteCommands()
+    }
+
+    func setSleepAtEnd(_ on: Bool) {
+        if on {
+            sleepWork?.cancel(); sleepWork = nil
+        }
+        sleepAtEnd = on
+    }
+
+    func ackFinished(_ ids: [String]) {
+        guard !ids.isEmpty else { return }
+        let acked = Set(ids)
+        let before = finishedKeys.count
+        finishedKeys.removeAll { acked.contains($0) }
+        if finishedKeys.count != before {
+            UserDefaults.standard.set(finishedKeys, forKey: Self.finishedKey)
+            syncRemoteCommands()
+        }
+    }
+
+    private func recordFinished(_ id: String) {
+        guard !id.isEmpty else { return }
+        finishedKeys.removeAll { $0 == id }
+        finishedKeys.append(id)
+        if finishedKeys.count > Self.finishedLimit {
+            finishedKeys.removeFirst(finishedKeys.count - Self.finishedLimit)
+        }
+        UserDefaults.standard.set(finishedKeys, forKey: Self.finishedKey)
+    }
+
+    func nextQueueItem(after key: String? = nil) -> QueuedItem? {
+        let cur = key ?? currentKey
+        let finished = Set(finishedKeys)
+        let start: Int
+        if let cur, let idx = queue.firstIndex(where: { $0.id == cur }) {
+            start = idx + 1
+        } else {
+            start = 0
+        }
+        guard start < queue.count else { return nil }
+        return queue[start...].first { item in
+            item.id != cur && !finished.contains(item.id)
+        }
+    }
+
+    func advanceToQueueItem(_ next: QueuedItem, reason: String) {
+        cancelFade(restoreVolume: true)
+        let inPocket = PocketHandoff.shared.isActive
+        var keepHandoffOwned = false
+        var keptPrevious: Previous?
+        if inPocket {
+            PocketHandoff.shared.didAdvanceInPocket(to: next)
+            if PocketHandoff.shared.isActive {
+                keepHandoffOwned = true
+                keptPrevious = previous
+            }
+        }
+        if reason == "remote-next" {
+            save(force: true)
+        }
+        let savedPos = Self.saved()[next.id]
+        let startPos = Self.safeTime(savedPos ?? next.at)
+        pinned = nil
+        handoffOwned = false
+        if currentKey != next.id, url == next.url.upgradedToHTTPS { url = nil }
+        _ = load(url: next.url, key: next.id, gen: Self.nativeGen, at: startPos, rate: next.rate > 0 ? next.rate : 1, restore: true, video: next.video)
+        if keepHandoffOwned {
+            handoffOwned = true
+            previous = keptPrevious
+        }
+        setMeta(title: next.title, artist: next.show, art: next.art)
+        play()
+        publish()
+        emit("advanced", ["id": next.id, "reason": reason])
+    }
+
     /// At the end AVPlayer still reports "playing" for a moment; the page must hear paused.
     var isPaused: Bool { atEnd || player.timeControlStatus == .paused }
 
@@ -751,6 +868,7 @@ final class AudioEngine: NSObject {
 
     func unload() {
         sleepWork?.cancel(); sleepWork = nil
+        sleepAtEnd = false
         cancelFade(restoreVolume: true)
         player.pause()
         if let currentKey { var s = Self.savedEntries(); s[currentKey] = nil; UserDefaults.standard.set(s, forKey: Self.savedKey) }
@@ -793,7 +911,8 @@ final class AudioEngine: NSObject {
                                 "paused": isPaused, "rate": rate, "video": isVideo,
                                 "key": currentKey ?? "", "title": title, "artist": artist,
                                 "art": artURL ?? "", "handoffOwned": handoffOwned,
-                                "pinned": pinned?.id ?? ""]
+                                "pinned": pinned?.id ?? "",
+                                "finished": finishedKeys, "sleepAtEnd": sleepAtEnd]
         s["t"] = position
         s["local"] = (player.currentItem?.asset as? AVURLAsset)?.url.isFileURL ?? false // playing a download
         if let d = player.currentItem?.duration.seconds, d.isFinite, d > 0 { s["d"] = d }
@@ -926,14 +1045,40 @@ final class AudioEngine: NSObject {
 
     private func ended() {
         // <audio> order: pause, then ended (the page saves the position on pause, then marks the episode played)
+        let finishedId = currentKey
+        if let finishedId, !finishedId.isEmpty {
+            recordFinished(finishedId)
+            var s = Self.savedEntries(); s[finishedId] = nil; UserDefaults.standard.set(s, forKey: Self.savedKey)
+        }
+        if sleepAtEnd {
+            sleepAtEnd = false
+            atEnd = true
+            intent = .paused
+            if !lastPaused { lastPaused = true; emit("pause") }
+            StreamDoctor.shared.nativeEnded()
+            syncRemoteCommands()
+            updateNowPlaying()
+            publish()
+            emit("ended", ["sleepStopped": true, "finishedId": finishedId ?? ""])
+            return
+        }
+        if autoplayQueue, let next = nextQueueItem(after: finishedId) {
+            atEnd = true
+            intent = .paused
+            if !lastPaused { lastPaused = true; emit("pause") }
+            StreamDoctor.shared.nativeEnded()
+            emit("ended", ["finishedId": finishedId ?? "", "advancedTo": next.id])
+            advanceToQueueItem(next, reason: "ended")
+            return
+        }
         atEnd = true
         intent = .paused
         if !lastPaused { lastPaused = true; emit("pause") }
-        if let currentKey { var s = Self.savedEntries(); s[currentKey] = nil; UserDefaults.standard.set(s, forKey: Self.savedKey) }
         StreamDoctor.shared.nativeEnded()
+        syncRemoteCommands()
         updateNowPlaying()
         publish()
-        emit("ended")
+        emit("ended", ["finishedId": finishedId ?? ""])
     }
 
     /// Back from the background: the page was frozen, so tell it where things stand now.
@@ -1140,6 +1285,12 @@ final class AudioEngine: NSObject {
             StreamDoctor.shared.record("remote", "scrub \(Int(e.positionTime))s")
             self.seek(to: e.positionTime); return .success
         }
+        c.nextTrackCommand.addTarget { [weak self] _ in
+            guard let self, let next = self.nextQueueItem() else { return .noSuchContent }
+            StreamDoctor.shared.record("remote", "next-track")
+            self.advanceToQueueItem(next, reason: "remote-next")
+            return .success
+        }
         c.nextTrackCommand.isEnabled = false
         c.previousTrackCommand.isEnabled = false
     }
@@ -1156,6 +1307,8 @@ final class AudioEngine: NSObject {
         c.skipBackwardCommand.isEnabled = on
         c.skipForwardCommand.isEnabled = on
         c.changePlaybackPositionCommand.isEnabled = on
+        c.nextTrackCommand.isEnabled = on && remoteNextEnabled && nextQueueItem() != nil
+        c.previousTrackCommand.isEnabled = false
     }
 
     private func updateNowPlaying() {
@@ -1180,6 +1333,17 @@ final class AudioEngine: NSObject {
     /// What Now Playing shows (SelfTest).
     var nowPlayingTitle: String? { MPNowPlayingInfoCenter.default().nowPlayingInfo?[MPMediaItemPropertyTitle] as? String }
     var remoteCommandsEnabled: Bool { MPRemoteCommandCenter.shared().playCommand.isEnabled }
+    var nextTrackEnabled: Bool { MPRemoteCommandCenter.shared().nextTrackCommand.isEnabled }
+    func selfTestTriggerEnded() { ended() }
+    func selfTestResetQueue() {
+        queue = []
+        autoplayQueue = true
+        sleepAtEnd = false
+        remoteNextEnabled = false
+        finishedKeys = []
+        UserDefaults.standard.removeObject(forKey: Self.finishedKey)
+        syncRemoteCommands()
+    }
     #endif
 
     private func activateSession() {

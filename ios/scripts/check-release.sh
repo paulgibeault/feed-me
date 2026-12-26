@@ -84,9 +84,9 @@ done
 # the bundled page (#49): its files; every <script> of index.html one AppScheme nonces (a bare <script> or <script src=);
 # and script-src the nonce alone, with no 'self' and no 'unsafe-inline'
 WEB="$APP/web"
-for f in index.html core.js pair.js app.js app.css icon.svg; do [ -s "$WEB/$f" ] || fail "web/$f is missing from the app"; done
+for f in index.html core.js pair.js hubs.js app.js app.css icon.svg; do [ -s "$WEB/$f" ] || fail "web/$f is missing from the app"; done
 srcs=$(grep -o '<script src="[^"]*"' "$WEB/index.html" | sed 's/.*src="//; s/"$//' | tr '\n' ' ')
-[ "$srcs" = "core.js pair.js app.js " ] && echo "ok: index.html loads core.js, pair.js, app.js, in that order" || fail "index.html's script files: $srcs"
+[ "$srcs" = "core.js pair.js hubs.js app.js " ] && echo "ok: index.html loads core.js, pair.js, hubs.js, app.js, in that order" || fail "index.html's script files: $srcs"
 other=$(grep -o '<script[^>]*>' "$WEB/index.html" | grep -v -e '^<script>$' -e '^<script src="[a-z]*\.js">$' -e '^<script type="application/json"' || true)
 [ -z "$other" ] && echo "ok: every script tag in index.html is one AppScheme nonces" || fail "script tags AppScheme won't nonce: $other"
 grep -qF 'replacingOccurrences(of: "<script src=", with: "<script nonce=' ios/FeedMe/AppScheme.swift || fail "AppScheme.swift doesn't nonce <script src=…> tags"

@@ -360,6 +360,7 @@
 				"$(SRCROOT)/../icon.svg",
 				"$(SRCROOT)/../core.js",
 				"$(SRCROOT)/../pair.js",
+				"$(SRCROOT)/../hubs.js",
 				"$(SRCROOT)/../app.js",
 				"$(SRCROOT)/../app.css",
 				"$(SRCROOT)/scripts/bundle-web.sh",
@@ -372,6 +373,7 @@
 				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/web/icon.svg",
 				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/web/core.js",
 				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/web/pair.js",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/web/hubs.js",
 				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/web/app.js",
 				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/web/app.css",
 			);

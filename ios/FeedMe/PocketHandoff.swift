@@ -191,6 +191,28 @@ final class PocketHandoff {
         return ["state": "resign", "seq": s, "handoff": "prepare"]
     }
 
+    /// Called by AudioEngine when the queue advances while Pocket Handoff owns background playback.
+    func didAdvanceInPocket(to item: AudioEngine.QueuedItem) {
+        guard isActive else { return }
+        if let ytArt = item.ytArticleId, !ytArt.isEmpty, let ytVid = item.ytVideoId, !ytVid.isEmpty {
+            pair.ytArticleId = ytArt
+            pair.ytVideoId = ytVid
+            pair.audioId = item.id
+            pair.audioUrl = item.url.absoluteString
+            pair.title = item.title
+            pair.show = item.show
+            pair.art = item.art
+            pair.rate = item.rate > 0 ? item.rate : 1
+            pair.syncOffset = item.syncOffset
+            pair.ytTime = item.at
+            record("handoff", "advance-paired key=\(StreamDoctor.short(item.id))")
+        } else {
+            phase = .idle
+            audio.finishHandoff()
+            record("handoff", "advance-audio-only key=\(StreamDoctor.short(item.id))")
+        }
+    }
+
     /// `didEnterBackground`: a prepared handoff (or a paired video still playing) goes on as its episode, faded in
     /// where the video was. Otherwise any warm-up is cancelled.
     func handleAppBackground(webInFullscreenOrPiP: Bool) -> [String: Any] {
@@ -256,11 +278,15 @@ final class PocketHandoff {
             }
             debounce = work
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: work)
-            return ["state": "foreground", "seq": s, "prepPending": true]
+            var prepPayload: [String: Any] = ["state": "foreground", "seq": s, "prepPending": true]
+            if !audio.finishedKeys.isEmpty { prepPayload["finishedAudioIds"] = audio.finishedKeys }
+            return prepPayload
         }
         guard isActive else {
             phase = .idle
-            return ["state": "foreground", "seq": s]
+            var payload: [String: Any] = ["state": "foreground", "seq": s]
+            if !audio.finishedKeys.isEmpty { payload["finishedAudioIds"] = audio.finishedKeys }
+            return payload
         }
         phase = .idle
         let audioPos = audio.currentPosition
@@ -271,6 +297,7 @@ final class PocketHandoff {
             "state": "foreground", "seq": s, "resume": false,
             "ytArticleId": pair.ytArticleId ?? "", "videoId": pair.ytVideoId ?? "", "audioId": pair.audioId ?? "",
             "videoT": videoT, "audioT": audioPos,
+            "finishedAudioIds": audio.finishedKeys,
         ]
         if wasPlaying && canResumeWeb && pair.autoResumeVideo && pair.readerOnPaired {
             pair.ytResumingSince = Date()

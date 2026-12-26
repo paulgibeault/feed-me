@@ -24,7 +24,53 @@ final class AudioBridge: BridgeHandler {
             // `dl` is the episode's download key (its article id), so a saved file is found even if the URL changed
             reply(audio.load(url: u, key: args["dl"] as? String ?? s, gen: args.int("gen"), at: args.num("at"), rate: Float(args.num("rate") > 0 ? args.num("rate") : 1),
                              restore: args["restore"] as? Bool ?? false, video: args["video"] as? Bool ?? false), nil)
-        case "audio.sleep": audio.sleep(after: args.num("secs")); reply(true, nil)
+        case "audio.sleep":
+            let endOfTrack = args["endOfTrack"] as? Bool ?? false
+            if endOfTrack {
+                audio.setSleepAtEnd(true)
+            } else {
+                audio.setSleepAtEnd(false)
+                audio.sleep(after: args.num("secs"))
+            }
+            reply(true, nil)
+        case "audio.queue":
+            let rawItems = args["items"] as? [[String: Any]] ?? []
+            var items: [AudioEngine.QueuedItem] = []
+            items.reserveCapacity(rawItems.count)
+            for raw in rawItems {
+                guard let id = raw["id"] as? String, !id.isEmpty,
+                      let s = raw["url"] as? String, let u = URL(string: s), u.isWebURL else { continue }
+                let rawAt = (raw["at"] as? NSNumber)?.doubleValue ?? 0
+                let at = rawAt.isFinite && rawAt >= 0 ? rawAt : 0
+                let rawRate = (raw["rate"] as? NSNumber)?.doubleValue ?? 1
+                let rate: Float = rawRate.isFinite && rawRate > 0 ? Float(rawRate) : 1
+                let rawOff = (raw["syncOffset"] as? NSNumber)?.doubleValue ?? 0
+                let syncOffset = rawOff.isFinite ? rawOff : 0
+                let art = (raw["art"] as? String).flatMap { $0.isEmpty ? nil : URL(string: $0, relativeTo: pageURL())?.absoluteString }
+                let ytArticleId = (raw["ytArticleId"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+                let ytVideoId = (raw["ytVideoId"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+                items.append(AudioEngine.QueuedItem(
+                    id: id,
+                    url: u,
+                    title: raw["title"] as? String ?? "",
+                    show: raw["show"] as? String ?? "",
+                    art: art,
+                    at: at,
+                    rate: rate,
+                    video: raw["video"] as? Bool ?? false,
+                    ytArticleId: ytArticleId,
+                    ytVideoId: ytVideoId,
+                    syncOffset: syncOffset
+                ))
+            }
+            audio.setQueue(items, autoplay: args["autoplay"] as? Bool ?? true, sleepAtEnd: args["sleepAtEnd"] as? Bool ?? false)
+            reply(true, nil)
+        case "audio.remoteNext":
+            audio.setRemoteNextEnabled(args["enabled"] as? Bool ?? false)
+            reply(true, nil)
+        case "audio.ackFinished":
+            audio.ackFinished(args["ids"] as? [String] ?? [])
+            reply(true, nil)
         case "audio.play": audio.play(); reply(true, nil)
         case "audio.pause": audio.pause(); reply(true, nil)
         case "audio.seek": audio.seek(to: args.num("t")); reply(true, nil)

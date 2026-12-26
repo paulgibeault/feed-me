@@ -13,9 +13,10 @@
   YouTube's privacy-enhanced player, so YouTube sees a real https site.
 
   Messages: only with the Feed Me app's page as the parent (origin feedme-app://app), and only with YouTube's own
-  origins as the player. Parent → here: {feedme:'yt', cmd:'play'|'pause'|'seek', t}. Here → parent:
-  {feedme:'yt', type:'ready'} when this page has loaded, {type:'state', state, t, d} (YouTube's player states:
-  -1 unstarted, 0 ended, 1 playing, 2 paused, 3 buffering, 5 cued), {type:'error', code} (YouTube's error codes).
+  origins as the player. Parent → here: {feedme:'yt', cmd:'play'|'pause'|'seek', t} or {feedme:'yt', cmd:'load', v, t}.
+  Here → parent: {feedme:'yt', type:'ready'} when this page has loaded, {type:'loaded', v} after loadVideoById,
+  {type:'state', state, t, d} (YouTube's player states: -1 unstarted, 0 ended, 1 playing, 2 paused, 3 buffering, 5 cued),
+  {type:'error', code} (YouTube's error codes).
   Nothing else is loaded, stored or sent anywhere.
 -->
 <style>
@@ -72,6 +73,12 @@ p{position:fixed;inset:0;margin:auto;height:1.5em;text-align:center}
       if (cmd === 'play') yt('playVideo');
       else if (cmd === 'pause') yt('pauseVideo');
       else if (cmd === 'seek' && Number.isFinite(t) && t >= 0) { last.t = t; last.sent = 0; yt('seekTo', [t, true]); }
+      else if (cmd === 'load' && typeof e.data.v === 'string' && /^[\w-]{11}$/.test(e.data.v)) {
+        const start = Number.isFinite(t) && t > 0 ? Math.floor(t) : 0;
+        last = { state: null, t: start, sent: 0 };
+        yt('loadVideoById', [{ videoId: e.data.v, startSeconds: start }]);
+        up({ type: 'loaded', v: e.data.v });
+      }
       return;
     }
     if (e.source !== f.contentWindow || !YT.has(e.origin) || typeof e.data !== 'string') return;
