@@ -10,13 +10,15 @@ import WidgetKit
 // MARK: intents that open the app
 
 enum FeedList: String, AppEnum {
-    case unread, starred, podcasts, shows, today, all
+    case unread, starred, articles, podcasts, video, shows, today, all
 
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "List"
     static let caseDisplayRepresentations: [FeedList: DisplayRepresentation] = [
         .unread: DisplayRepresentation(title: "Unread", image: .init(systemName: "tray.full")),
         .starred: DisplayRepresentation(title: "Starred", image: .init(systemName: "star")),
+        .articles: DisplayRepresentation(title: "Articles", image: .init(systemName: "doc.text")),
         .podcasts: DisplayRepresentation(title: "Podcasts", image: .init(systemName: "headphones")),
+        .video: DisplayRepresentation(title: "Video", image: .init(systemName: "play.rectangle")),
         .shows: DisplayRepresentation(title: "Shows", image: .init(systemName: "square.grid.2x2")),
         .today: DisplayRepresentation(title: "Last 24 Hours", image: .init(systemName: "sun.max")),
         .all: DisplayRepresentation(title: "All Articles", image: .init(systemName: "tray")),
@@ -196,7 +198,7 @@ enum Shortcuts {
     static let caps = ["intents"]
 
     /// `feedme://` links and `.opml` files ("Open in Feed Me").
-    ///   feedme://add?url=<address>&folder=<optional>   feedme://open/<unread|starred|podcasts|shows|today|all>   feedme://article/<id>
+    ///   feedme://add?url=<address>&folder=<optional>   feedme://open/<unread|starred|articles|podcasts|video|shows|today|all>   feedme://article/<id>
     ///   feedme://feed/<id> (a feed's list, as the drawer opens it: the Listening widget's shows; feedme://feed/home is Home)
     ///   feedme://home/<event key> (an article someone sent: its notification opens it in Home)   feedme://home (Home)
     /// feedme://auth-callback belongs to the Home Assistant sign-in sheet, which takes it itself.
