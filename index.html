@@ -65,6 +65,7 @@ if (window.native?.caps?.includes('auth')) {
       <button class="iconbtn" id="btn-markall" data-ic="checks" title="Mark all as read" aria-label="Mark all as read"></button>
       <button class="iconbtn only-phone" id="btn-lmore" data-ic="more" title="More actions" aria-label="More actions"></button>
     </header>
+    <div class="mode-bar" id="mode-bar" role="group" aria-label="Content mode" hidden></div>
     <div class="subbar">
       <label class="search"><span data-ic="search"></span><input id="search" type="search" placeholder="Search" autocomplete="off" aria-label="Search articles"></label>
       <div class="seg" role="group" aria-label="Filter">
@@ -523,10 +524,12 @@ if (window.native?.caps?.includes('auth')) {
 <div id="announce" class="sr" role="status" aria-live="polite"></div>
 
 <!-- The app's code, in order, sharing globals (no build step): core.js (utilities, sanitize, parseFeed, dedup and
-     mergeItems), pair.js (YouTube/podcast pairing and handoff), app.js (the rest, and init). The app nonces each tag
-     (AppScheme.swift): script-src is that nonce alone. -->
+     mergeItems), pair.js (YouTube/podcast pairing, handoff, 3-tier interlinking), hubs.js (mode lens, timely ranking,
+     Audio/Video hubs, interlink UI), app.js (the rest, and init). The app nonces each tag (AppScheme.swift):
+     script-src is that nonce alone. -->
 <script src="core.js"></script>
 <script src="pair.js"></script>
+<script src="hubs.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

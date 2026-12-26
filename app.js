@@ -2,7 +2,7 @@
 
 const DEFAULTS = {
   theme: 'auto', readerFont: 'serif', fontSize: 19, width: 'normal',
-  filter: 'unread', sort: 'newest', groupBy: 'day', layout: 'compact', markOnOpen: true, refreshMins: 30, keepDays: 30,
+  filter: 'unread', sort: 'newest', groupBy: 'day', layout: 'compact', mode: 'articles', markOnOpen: true, refreshMins: 30, keepDays: 30,
   collapsed: {}, view: { type: 'all' },
   menuPos: 'tl', // the ☰ button: top left, or a floating button bottom right (narrow screens)
   // the iPhone app only: auto-downloads and articles saved for offline reading
@@ -295,14 +295,20 @@ const DB = {
 
 const S = {
   feeds: [], feedMap: new Map(), articles: new Map(), settings: {},
-  view: { type: 'all' }, selectedId: null, list: [], listLimit: 200, query: '', showKind: 'all',
+  view: { type: 'all' }, mode: 'articles', audioFilter: 'all', videoFilter: 'all', hubShow: '',
+  selectedId: null, list: [], listLimit: 200, query: '', showKind: 'all',
   sticky: new Set(), dirty: new Set(), collapsedGroups: new Set(), groups: new Map(), refreshing: false, lastRefresh: 0,
 };
 
 function loadSettings() {
   try { S.settings = { ...DEFAULTS, ...JSON.parse(localStorage.getItem('feedme.settings') || '{}') }; }
   catch { S.settings = { ...DEFAULTS }; }
+  S.mode = validMode(S.settings.mode);
   S.view = S.settings.view || { type: 'all' };
+  if (['audio', 'podcasts', 'video', 'articles'].includes(S.view.type)) {
+    S.mode = S.settings.mode = S.view.type === 'podcasts' ? 'audio' : S.view.type;
+    S.view = { type: 'all' };
+  }
 }
 function saveSettings() { S.settings.view = S.view; lsSet('feedme.settings', S.settings); }
 function saveFeeds() {
@@ -830,7 +836,10 @@ function playEpisode(id, { at = null, autoplay = true } = {}) {
     const f = S.feedMap.get(a.feedId);
     if (NATIVE) au.setMeta({ title: a.title, artist: f?.title || '', art: a.image || f?.image || '' });
   } else if (at != null) { if (au.readyState) au.currentTime = at; else P.pending = at; }
-  if (autoplay) au.play().catch(e => { if (e.name !== 'AbortError') toast("Couldn't play this episode"); });
+  if (autoplay) {
+    if (!P.restoring) HUBS.onPlayStart(id);
+    au.play().catch(e => { if (e.name !== 'AbortError') toast("Couldn't play this episode"); });
+  }
   updateMini(); updateEpisodeUI();
 }
 function cycleSpeed() {
@@ -905,7 +914,7 @@ function finishEpisode() {
   a.done = true; a.pos = 0;
   if (DL.get(a.id)?.state === 'done') dlRemove(a.id); // played: free the space
   if (!a.read) { a.read = true; scheduleNavOnly(); }
-  markDirty(a); syncPairedState(a, { done: true, read: true }); updateItem(a); updateMini(); updateEpisodeUI(); widgetSnapshot();
+  markDirty(a); syncPairedState(a, { done: true, read: true }); HUBS.onPlayFinish(a.id); updateItem(a); updateMini(); updateEpisodeUI(); widgetSnapshot();
   const nx = nextEpisode(a.id);
   if (nx) toast('Episode finished', 'Play next', () => playEpisode(nx.id, { autoplay: true }));
 }
@@ -943,6 +952,7 @@ function updateMini() {
   tick(); npSync();
 }
 function updateEpisodeUI() {
+  hubUpdateNarrUI();
   const epEl = $('#rbody .episode'), b = epEl && $('[data-act=play]', epEl);
   const a = S.articles.get(epEl?.dataset.aid || S.selectedId);
   if (!a?.audio || !b) return;
@@ -1199,10 +1209,10 @@ function npInit() {
 function tvQueueFrom(id) {
   const ids = [id];
   const seenVid = new Set();
-  const firstVid = pairRole(S.articles.get(id)).vid;
+  const firstVid = pairRole(getItem(id)).vid;
   if (firstVid) seenVid.add(firstVid.id);
   for (const x of S.list.slice(S.list.indexOf(id) + 1)) {
-    const a = S.articles.get(x), v = pairRole(a).vid;
+    const a = getItem(x), v = pairRole(a).vid;
     if (v && !v.read && !isShort(v) && !seenVid.has(v.id)) { seenVid.add(v.id); ids.push(x); }
     if (ids.length >= 25) break;
   }
@@ -1444,8 +1454,7 @@ function removeFeed(id) {
   for (const a of S.articles.values()) if (a.feedId === id && !a.starred) dels.push(a.id);
   dels.forEach(d => S.articles.delete(d)); if (dels.length) invalidateDups(); DB.write([], dels);
   if (S.view.type === 'feed' && S.view.id === id) setView({ type: 'all' });
-  if (S.view.type === 'shows' && !counts().hasShows) setView({ type: 'all' });
-  if (S.selectedId && !S.articles.has(S.selectedId)) S.selectedId = null;
+  if (S.selectedId && !getItem(S.selectedId)) S.selectedId = null;
   render();
 }
 function removeFeedWithUndo(id) {
@@ -1624,6 +1633,7 @@ function inView(a, v = S.view) {
 }
 const prioView = () => ['all', 'today', 'folder', 'feed', 'video', 'audio'].includes(S.view.type);
 function isPrio(a) {
+  if (!a || a.virtVideo) return false;
   const f = S.feedMap.get(a.feedId);
   if (f?.priority) return true;
   if (['all', 'today', 'folder'].includes(S.view.type)) {
@@ -1639,25 +1649,54 @@ function visibleArticles() {
   if (S.view.type === 'shows') return [];
   const q = S.query.toLowerCase().trim();
   const unreadOnly = S.settings.filter === 'unread' && S.view.type !== 'starred';
+  const scopedMode = S.view.type !== 'feed';
+  const audHub = audioHubActive();
+  const vidHub = videoHubActive();
   const arr = [];
   for (const a of S.articles.values()) {
     if (!inView(a)) continue;
+    if (scopedMode && !inMode(a, S.mode)) continue;
     if (unreadOnly && a.read && !S.sticky.has(a.id)) continue;
+    if (audHub) {
+      if (S.hubShow && a.feedId !== S.hubShow) continue;
+      if (!hubAudioDurMatch(a, S.audioFilter)) continue;
+    } else if (vidHub) {
+      if (S.hubShow && a.feedId !== S.hubShow) continue;
+      if (!hubVideoSrcMatch(a, S.videoFilter)) continue;
+    }
     if (q && !(a.title + ' ' + a.text + ' ' + a.author + ' ' + (S.feedMap.get(a.feedId)?.title || '')).toLowerCase().includes(q)) continue;
     arr.push(a);
   }
-  // In combined views (All, Today, Folder, Starred), deduplicate matched video+podcast episodes when both appear.
-  if (['all', 'today', 'folder', 'starred'].includes(S.view.type)) {
-    ensurePairs();
+  if (vidHub && ['all', 'today', 'folder'].includes(S.view.type)) {
+    for (const v of articleVideos()) {
+      if (!vytInScope(v, S.view)) continue;
+      if (unreadOnly && v.read && !S.sticky.has(v.id)) continue;
+      if (S.hubShow) continue;
+      if (!hubVideoSrcMatch(v, S.videoFilter)) continue;
+      const viaTitle = S.feedMap.get(v.viaFeedId)?.title || '';
+      if (q && !(v.title + ' ' + v.author + ' ' + viaTitle).toLowerCase().includes(q)) continue;
+      arr.push(v);
+    }
+  }
+  // In combined 'All' mode, deduplicate Tier-1 equivalent forms (vid beats pod beats art when both appear).
+  // Never hide a paired article in 'articles' mode or a paired podcast in 'audio' mode.
+  if (scopedMode && S.mode === 'all' && ['all', 'today', 'folder', 'starred'].includes(S.view.type)) {
+    ensureLinks();
     const present = new Set(arr.map(a => a.id));
     for (let i = arr.length - 1; i >= 0; i--) {
       const a = arr[i];
-      if (!a.audio || a.mediaVideo) continue;
-      const pid = PAIR.byId.get(a.id);
-      if (!pid || !present.has(pid)) continue;
-      const partner = S.articles.get(pid);
-      if (S.view.type === 'starred' && a.starred && !partner?.starred) continue;
-      arr.splice(i, 1);
+      const eq = equivOf(a);
+      const vidPresent = eq.vid && eq.vid.id !== a.id && present.has(eq.vid.id);
+      const podPresent = eq.pod && eq.pod.id !== a.id && present.has(eq.pod.id);
+      const k = itemKind(a);
+      if (k === 'audio' && vidPresent) {
+        if (S.view.type === 'starred' && a.starred && !eq.vid.starred) continue;
+        arr.splice(i, 1);
+      } else if (k === 'article' && (vidPresent || podPresent)) {
+        const starWinner = (vidPresent && eq.vid.starred) || (podPresent && eq.pod.starred);
+        if (S.view.type === 'starred' && a.starred && !starWinner) continue;
+        arr.splice(i, 1);
+      }
     }
   }
   if (S.view.type !== 'feed') dropCrossDups(arr); // the same story in two feeds: one row
@@ -1673,7 +1712,7 @@ function visibleArticles() {
   return arr;
 }
 function ytClearActive(save = true) {
-  const cur = S.articles.get(S.selectedId);
+  const cur = getItem(S.selectedId);
   if (cur && pairRole(cur).vid) {
     if (save) ytSavePos(cur, true);
     ytSend('pause');
@@ -1686,9 +1725,20 @@ function ytClearActive(save = true) {
 }
 function setView(v) {
   ytClearActive(true);
+  if (v.type === 'audio' || v.type === 'podcasts') {
+    v = { type: 'all' }; S.mode = S.settings.mode = 'audio';
+  } else if (v.type === 'video') {
+    v = { type: 'all' }; S.mode = S.settings.mode = 'video';
+  } else if (v.type === 'shows') {
+    v = { type: 'all' }; S.mode = S.settings.mode = counts().hasAudio ? 'audio' : 'video';
+  } else if (v.type === 'articles') {
+    v = { type: 'all' }; S.mode = S.settings.mode = 'articles';
+  } else if (v.type === 'folder') {
+    S.mode = S.settings.mode = autoModeForFolder(v.name);
+  }
+  S.hubShow = '';
   S.view = v; S.sticky.clear(); S.collapsedGroups.clear(); S.listLimit = 200; S.selectedId = null;
-  if (v.type === 'shows') document.body.classList.remove('searching');
-  document.body.classList.toggle('shows-view', v.type === 'shows');
+  document.body.classList.remove('shows-view');
   saveSettings(); closeDrawer();
   renderNav(); renderList({ top: true }); renderReader();
   savePlace();
@@ -1768,7 +1818,7 @@ function restoreAnchor(anchors) {
   }
   return null;
 }
-const viewKey = (v = S.view) => v.type + ':' + (v.id || v.name || '');
+const viewKey = (v = S.view) => v.type === 'feed' ? 'feed:' + (v.id || '') : v.type + ':' + (v.name || '') + ':' + S.mode;
 let placeTimer;
 function savePlace() {
   if (!S.ready) return;
@@ -1856,9 +1906,6 @@ function renderNav() {
     <button class="nav-item${act('all')}" data-view="all">${ic('inbox')}<span class="name">All</span>${num(c.total)}</button>
     <button class="nav-item${act('today')}" data-view="today">${ic('sun')}<span class="name">Last 24 hours</span>${num(c.today)}</button>
     <button class="nav-item${act('starred')}" data-view="starred">${ic('star')}<span class="name">Starred</span>${c.starred ? `<span class="count">${c.starred}${srText(' starred')}</span>` : ''}</button>
-    ${c.hasShows ? `<button class="nav-item${act('shows')}" data-view="shows">${ic('grid')}<span class="name">Shows</span>${num(c.showUnread)}</button>` : ''}
-    ${c.hasVideo ? `<button class="nav-item${act('video')}" data-view="video">${ic('play')}<span class="name">Videos</span>${num(c.video)}</button>` : ''}
-    ${c.hasAudio ? `<button class="nav-item${act('audio')}" data-view="audio">${ic('headphones')}<span class="name">Podcasts</span>${num(c.audio)}</button>` : ''}
     <div class="nav-head"><span class="nav-label">Subscriptions</span><span class="nav-acts"><button id="btn-manage" class="nav-act" title="Manage feeds" aria-label="Manage feeds">Manage</button><button id="btn-add" class="nav-act primary" title="Add a feed" aria-label="Add">${ic('plus')}Add</button></span></div>`;
   if (!S.feeds.length) h += `<p class="hint" style="padding:0 10px">No feeds yet. Tap Add above to get started.</p>`;
   const feedRow = (f, top) => {
@@ -1882,36 +1929,54 @@ function renderNav() {
   widgetSnapshot();
   $$('.seg[aria-label=Filter] button').forEach(b => { b.classList.toggle('on', b.dataset.filter === S.settings.filter); b.setAttribute('aria-pressed', b.classList.contains('on')); });
   patchHTML($('#folders'), [...new Set(S.feeds.map(f => f.folder).filter(Boolean))].map(f => `<option value="${esc(f)}"></option>`).join(''));
+  renderModeBar();
 }
 
 // v: 'row' (compact list), 'card', 'hero' (first card of a group)
 function itemHtml(a, v = 'row') {
-  const f = S.feedMap.get(a.feedId);
+  const isVirt = !!a.virtVideo;
+  const f = S.feedMap.get(isVirt ? a.viaFeedId : a.feedId);
   const { vid, pod } = pairRole(a);
-  const paired = !!(vid && pod);
+  const paired = !isVirt && !!(vid && pod);
   const showSrc = S.view.type !== 'feed';
-  const cls = `item ${v === 'hero' ? 'card hero' : v} ${a.read ? 'read' : 'unread'}${a.image ? '' : ' noimg'}${a.id === S.selectedId ? ' sel' : ''}`;
+  const audHub = audioHubActive();
+  const vidHub = videoHubActive();
+  const hasActs = audHub || vidHub;
+  const cls = `item ${v === 'hero' ? 'card hero' : v} ${a.read ? 'read' : 'unread'}${a.image ? '' : ' noimg'}${a.id === S.selectedId ? ' sel' : ''}${hasActs ? ' has-acts' : ''}`;
   const left = paired ? (epLeft(pod) || epLeft(vid)) : (a.audio || (a.video && (a.pos || a.done)) ? epLeft(a) : '');
   const metaLeft = left && (v === 'row' || !a.image) ? '&nbsp;' + left : ''; // cards show it on the artwork badge
   const kind = paired ? `<span class="kind paired" title="Video & podcast episode">${ic('play', 'fill')}${ic('headphones')}${metaLeft}</span>`
     : a.video ? `<span class="kind" title="Video">${ic('play', 'fill')}</span>`
     : a.audio ? `<span class="kind" title="Podcast episode">${ic('headphones')}${metaLeft}</span>` : '';
-  const pinned = isPinned(a);
-  const meta = `<div class="meta">${showSrc ? favicon(f) : ''}<span class="src">${esc(showSrc ? f?.title || '' : a.author || f?.title || '')}</span>${pinned ? `<span class="prio" title="Priority">${ic('pin', 'fill')}</span>` : ''}${kind}${a.starred ? `<span class="star">${ic('star', 'fill')}</span>` : ''}<time datetime="${isoDate(a.date)}">${ago(a.date)}</time></div>`;
+  const pinned = !isVirt && isPinned(a);
+  const dlDone = audHub && !isVirt && typeof DL !== 'undefined' && DL.get(a.id)?.state === 'done';
+  const cadTag = audHub && !isVirt ? (dlDone ? 'Downloaded' : isNarratedArticle(a) ? 'Narrated' : feedCadence(a.feedId) === 'daily' ? 'Daily' : '') : '';
+  const relCount = vidHub && !isVirt ? refsOf(a).mentions.length : 0;
+  const extraTag = cadTag ? `<span class="hub-tag">${cadTag}</span>` : relCount ? `<span class="hub-tag">${relCount} related</span>` : '';
+  const srcLabel = isVirt ? `Via ${f?.title || 'article'}` : (showSrc ? f?.title || '' : a.author || f?.title || '');
+  const meta = `<div class="meta">${showSrc ? favicon(f) : ''}<span class="src">${esc(srcLabel)}</span>${pinned ? `<span class="prio" title="Priority">${ic('pin', 'fill')}</span>` : ''}${kind}${extraTag}${!isVirt && a.starred ? `<span class="star">${ic('star', 'fill')}</span>` : ''}<time datetime="${isoDate(a.date)}">${ago(a.date)}</time></div>`;
   const title = `<h3>${esc(a.title)}</h3>`;
-  const snip = a.text ? `<p>${esc(a.text.slice(0, 260))}</p>` : '';
+  const snip = !isVirt && a.text ? `<p>${esc(a.text.slice(0, 260))}</p>` : '';
   const img = c => a.image ? `<img class="${c}" src="${esc(a.image)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">` : '';
   // VoiceOver: each article is one button whose name leads with its title (swipe actions have buttons in the reader)
   const spokenKind = paired
     ? ['Video and podcast episode', left.replace(/(\d+)h/, '$1 hours').replace(/(\d+)m\b/, '$1 minutes')].filter(Boolean).join(', ')
-    : a.video ? 'Video' : a.audio ? ['Podcast episode', left.replace(/(\d+)h/, '$1 hours').replace(/(\d+)m\b/, '$1 minutes')].filter(Boolean).join(', ') : '';
-  const said = [a.title, f?.title, spokenKind, agoSpoken(a.date), a.read ? '' : 'Unread', pinned ? 'Prioritized' : '', a.starred ? 'Starred' : ''].filter(Boolean).join(', ');
+    : a.video ? (isVirt ? 'Video from article' : 'Video') : a.audio ? ['Podcast episode', left.replace(/(\d+)h/, '$1 hours').replace(/(\d+)m\b/, '$1 minutes')].filter(Boolean).join(', ') : '';
+  const said = [a.title, srcLabel, spokenKind, cadTag, agoSpoken(a.date), a.read ? '' : 'Unread', pinned ? 'Prioritized' : '', !isVirt && a.starred ? 'Starred' : ''].filter(Boolean).join(', ');
   const inner = `<div class="inner" role="button" tabindex="0" aria-label="${esc(said)}">`;
-  if (v === 'row') return `<li class="${cls}" data-id="${esc(a.id)}" data-v="row">${inner}<div class="row"><div class="txt">${meta}${title}</div>${img('thumb')}</div></div></li>`;
+  let acts = '';
+  if (audHub) {
+    const qd = HUBS.isQueued(a.id);
+    acts = `<div class="item-acts"><button type="button" class="iact" data-act="playrow" data-aid="${esc(a.id)}" aria-label="${esc('Play now: ' + a.title)}">${ic('play', 'fill')}</button><button type="button" class="iact${qd ? ' on' : ''}" data-act="qnext" data-aid="${esc(a.id)}" data-kind="audio" aria-pressed="${qd}" aria-label="${esc((qd ? 'Remove from Up Next: ' : 'Play next: ') + a.title)}">${ic(qd ? 'check' : 'plus')}</button></div>`;
+  } else if (vidHub) {
+    const qd = HUBS.isQueued(a.id);
+    acts = `<div class="item-acts"><button type="button" class="iact${qd ? ' on' : ''}" data-act="qnext" data-aid="${esc(a.id)}" data-kind="video" aria-pressed="${qd}" aria-label="${esc((qd ? 'Remove from Up Next: ' : 'Play next: ') + a.title)}">${ic(qd ? 'check' : 'plus')}</button></div>`;
+  }
+  if (v === 'row') return `<li class="${cls}" data-id="${esc(a.id)}" data-v="row">${inner}<div class="row"><div class="txt">${meta}${title}</div>${img('thumb')}</div></div>${acts}</li>`;
   const badge = paired ? `<span class="badge">${ic('play', 'fill')}${ic('headphones')}${left || 'Paired'}</span>`
-    : a.video ? `<span class="badge">${ic('play', 'fill')}Video</span>`
+    : a.video ? `<span class="badge">${ic('play', 'fill')}${isVirt ? (left || 'From article') : (left || 'Video')}</span>`
     : a.audio ? `<span class="badge">${ic('headphones')}${left || 'Episode'}</span>` : '';
-  return `<li class="${cls}" data-id="${esc(a.id)}" data-v="${v}">${inner}${a.image ? `<div class="media">${img('cimg')}${badge}</div>` : ''}<div class="body">${meta}${title}${snip}</div></div></li>`;
+  return `<li class="${cls}" data-id="${esc(a.id)}" data-v="${v}">${inner}${a.image ? `<div class="media">${img('cimg')}${badge}</div>` : ''}<div class="body">${meta}${title}${snip}</div></div>${acts}</li>`;
 }
 
 function groupHead(g, collapsed) {
@@ -1976,14 +2041,20 @@ function buildList() {
   ul.classList.toggle('shows-grid', isShows);
   $('#shows-bar').hidden = !isShows;
   if (isShows) return buildShows();
+  const audHub = audioHubActive(), vidHub = videoHubActive();
   const arr = visibleArticles();
-  const lay = layoutMode();
+  const lay = vidHub ? 'cards' : layoutMode();
   $('#listpane').classList.toggle('cards', lay === 'cards');
+  $('#listpane').classList.toggle('audio-hub', audHub);
+  $('#listpane').classList.toggle('video-hub', vidHub);
   const lb = $('#btn-layout');
   if (lb.dataset.l !== lay) {
     lb.dataset.l = lay; lb.innerHTML = ic(lay === 'cards' ? 'list' : 'grid');
     lb.title = lay === 'cards' ? 'Show as list' : 'Show as cards'; lb.setAttribute('aria-label', lb.title);
   }
+  const hubPrefix = audHub ? audioHubHtml(hubAudioScopeItems(S.view), arr)
+    : vidHub ? videoHubHtml(hubVideoCandidates(S.view))
+    : '';
   if (!arr.length) {
     S.list = []; S.groups = new Map();
     const q = S.query.trim();
@@ -2003,12 +2074,12 @@ function buildList() {
     else if (S.settings.filter === 'unread') msg = `<div class="empty-ic" aria-hidden="true">${ic('checks')}</div><b>You're all caught up</b><p>Nothing unread here.</p><div class="empty-acts"><button class="btn" data-act="showall">Show read articles</button><button class="btn" data-act="refreshall">${ic('refresh')}Refresh</button></div>`;
     else msg = `<div class="big">📭</div><b>No articles</b><p>Try refreshing.</p>`;
     const pop = caughtIn; caughtIn = false;
-    patchHTML(ul, `<li class="list-empty${pop ? ' caught-in' : ''}">${msg.replace('<div class="big">', '<div class="big" aria-hidden="true">')}</li>`);
+    patchHTML(ul, `${hubPrefix}<li class="list-empty${pop ? ' caught-in' : ''}">${msg.replace('<div class="big">', '<div class="big" aria-hidden="true">')}</li>`);
     return;
   }
   const g = groupMode(), groups = groupArticles(arr, g);
   S.groups = new Map(groups.map(x => [x.key, x]));
-  const ids = []; let h = '', shown = 0, total = 0;
+  const ids = []; let h = hubPrefix, shown = 0, total = 0;
   for (const grp of groups) {
     const collapsed = S.collapsedGroups.has(grp.key);
     if (shown >= S.listLimit) { if (!collapsed) total += grp.items.length; continue; }
@@ -2017,7 +2088,7 @@ function buildList() {
     total += grp.items.length;
     const items = grp.items.slice(0, S.listLimit - shown);
     // at large text sizes no headline over a picture: the text would cover it (Dynamic Type)
-    items.forEach((a, i) => { h += itemHtml(a, lay === 'compact' ? 'row' : i === 0 && a.image && !document.documentElement.classList.contains('dt-xl') ? 'hero' : 'card'); ids.push(a.id); });
+    items.forEach((a, i) => { h += itemHtml(a, lay === 'compact' ? 'row' : !vidHub && i === 0 && a.image && !document.documentElement.classList.contains('dt-xl') ? 'hero' : 'card'); ids.push(a.id); });
     shown += items.length;
   }
   S.list = ids;
@@ -2040,14 +2111,14 @@ function updateItem(a) {
 function nextIn(dir = 1, fromId = S.selectedId, unreadOnly = false) {
   const i = S.list.indexOf(fromId);
   for (let j = i + dir; j >= 0 && j < S.list.length; j += dir) {
-    const a = S.articles.get(S.list[j]);
+    const a = getItem(S.list[j]);
     if (!unreadOnly || (a && !a.read)) return a;
   }
   return null;
 }
 
 function renderReader() {
-  const a = S.articles.get(S.selectedId);
+  const a = getItem(S.selectedId);
   const reader = $('#reader'), body = $('#rbody');
   reader.classList.toggle('empty', !a);
   $('#rprog').style.width = 0;
@@ -2080,27 +2151,29 @@ function renderReader() {
 // An article's page as HTML, with no side effects. html is the reader's; still is the same page with a picture where
 // the player goes, for the pager's neighbor panes (nothing loads or plays there until the page becomes current)
 function readerHtml(a) {
-  const f = S.feedMap.get(a.feedId);
+  const isVirt = !!a.virtVideo;
+  const f = S.feedMap.get(isVirt ? a.viaFeedId : a.feedId);
   const { vid: pVid, pod: pPod } = pairRole(a);
-  const paired = !!(pVid && pPod);
+  const paired = !isVirt && !!(pVid && pPod);
   const offlinePaired = paired && navigator.onLine === false;
-  const showFull = fullShown(a);
+  const showFull = !isVirt && fullShown(a);
   // For paired episodes, prefer whichever side carries richer show notes (often the podcast RSS has chapters & links).
   const notesArt = paired && ((pPod.words || 0) > (pVid.words || 0) * 1.15 || (/\d:\d\d/.test(pPod.text || '') && !/\d:\d\d/.test(pVid.text || ''))) ? pPod : a;
   // stored by an older sanitize() and not yet cleaned again (SANITIZE_V): cleaned before it's shown
-  if (RESAN.todo) for (const x of new Set([a, notesArt])) if (RESAN.todo.has(x.id)) resanitize(x);
-  const content = ytWrapHtml(httpsHtml(showFull ? a.full : notesArt.html));
-  const words = showFull ? a.fullWords : notesArt.words;
+  if (!isVirt && RESAN.todo) for (const x of new Set([a, notesArt])) if (RESAN.todo.has(x.id)) resanitize(x);
+  const content = isVirt ? '' : ytWrapHtml(httpsHtml(showFull ? a.full : notesArt.html));
+  const words = isVirt ? 0 : (showFull ? a.fullWords : notesArt.words);
   const mins = Math.max(1, Math.round((words || 0) / 230));
   const vidArt = offlinePaired ? null : pVid;
   const vid = vidArt?.video || '';
   const directVid = !vid && !!a.mediaVideo && !!a.audio;
-  const heroNeeded = !vid && !a.audio && !pPod && a.image && !content.includes(a.image.split('?')[0].split('/').pop());
+  const heroNeeded = !isVirt && !vid && !a.audio && !pPod && a.image && !content.includes(a.image.split('?')[0].split('/').pop());
+  const isNarr = !isVirt && isNarratedArticle(a);
   const audArt = offlinePaired ? pPod : (!vid && a.audio && (!directVid || !!NATIVE) ? a : null);
   const aud = !!audArt;
   // Home: an app's event has its own buttons and no page to read; an article someone sent reads like any other
   const hm = a.home, hmApp = !!hm && !hm.share;
-  const thin = !hmApp && !vid && !aud && !showFull && a.link && (hm ? hm.cut : (a.words || 0) < 150);
+  const thin = !isVirt && !hmApp && !vid && !aud && !showFull && a.link && (hm ? hm.cut : (a.words || 0) < 150);
   // YouTube refuses to embed in a page with no web address (the app's bundled page: error 153): there it plays in our
   // player page (YT_WRAP), or else the picture opens the video in a browser sheet
   const ytStart = vidArt && !vidArt.done && (vidArt.pos || 0) >= 5 ? Math.floor(vidArt.pos) : 0;
@@ -2111,34 +2184,43 @@ function readerHtml(a) {
     : YT_WRAP ? `<div class="player"><iframe src="${esc(ytWrapUrl(vid, ytStart, ytAuto))}" data-ytw="${esc(vid)}" title="${esc(a.title)}" allow="${YT_ALLOW}" allowfullscreen></iframe></div>`
     : ytLink(vid);
   const nx = nextIn(1, a.id, true) || nextIn(1, a.id);
-  const podPairAction = audArt && !offlinePaired && !paired && !directVid && !S.feedMap.get(audArt.feedId)?.home // (Home has no show to pair)
+  const podPairAction = audArt && !offlinePaired && !paired && !directVid && !isNarr && !S.feedMap.get(audArt.feedId)?.home // (Home has no show to pair)
     ? (pairedFeed(S.feedMap.get(audArt.feedId))
       ? `<button class="btn" data-act="linkep" data-aid="${esc(audArt.id)}">${ic('link')}Link video…</button>`
       : `<button class="btn" data-act="pairfeed" data-fid="${esc(audArt.feedId)}">${ic('link')}Pair YouTube…</button>`)
     : '';
-  const epBtns = aud ? (directVid && nativeHas('video')
+  const epBtns = aud && !isNarr ? (directVid && nativeHas('video')
     ? `<div class="ep-btns"><button class="btn primary" data-act="play" data-aid="${esc(audArt.id)}"></button><button class="btn" data-act="watch">${ic('tv')}Watch</button>${APP_DL ? `<button class="btn" data-act="dl" data-aid="${esc(audArt.id)}"></button>` : ''}</div>`
     : `<div class="ep-btns"><button class="btn primary" data-act="play" data-aid="${esc(audArt.id)}"></button>${APP_DL ? `<button class="btn" data-act="dl" data-aid="${esc(audArt.id)}"></button>` : ''}${podPairAction}</div>`) : '';
-  const artLink = safeUrl(a.link), kickerLink = safeUrl(f?.siteUrl) || artLink, follow = homeFollowable(a);
+  const artLink = safeUrl(a.link), kickerLink = !isVirt && (safeUrl(f?.siteUrl) || artLink), follow = !isVirt && homeFollowable(a);
   const durVal = (audArt?.dur || pPod?.dur || vidArt?.dur || 0);
   const pic = a.image || vidArt?.image || (vid ? `https://i.ytimg.com/vi/${encodeURIComponent(vid)}/hqdefault.jpg` : '');
   const stillPlayer = /<(iframe|video)\b/.test(player) ? `<div class="player still">${pic ? `<img src="${esc(pic)}" alt="" referrerpolicy="no-referrer">` : ''}</div>` : player;
+  const equivBar = hubEquivBarHtml(a);
+  const refsArt = hubRefsArtHtml(a);
+  const refsTop = hubRefsTopHtml(a);
+  const virtBanner = hubVirtBannerHtml(a);
+  const narrBar = isNarr ? hubNarratedBarHtml(a) : '';
   const page = player => `<article class="post">
-    ${hm || !kickerLink ? `<span class="kicker">${favicon(f)} ${esc(f?.title || '')}</span>` : `<a class="kicker" href="${esc(kickerLink)}" target="_blank" rel="noopener noreferrer">${favicon(f)} ${esc(f?.title || '')}</a>`}
+    ${isVirt ? `<span class="kicker">${favicon(f)} Via ${esc(f?.title || 'article')}</span>`
+      : hm || !kickerLink ? `<span class="kicker">${favicon(f)} ${esc(f?.title || '')}</span>`
+      : `<a class="kicker" href="${esc(kickerLink)}" target="_blank" rel="noopener noreferrer">${favicon(f)} ${esc(f?.title || '')}</a>`}
     <h1 tabindex="-1">${hmApp || !artLink ? esc(a.title) : `<a href="${esc(artLink)}" target="_blank" rel="noopener noreferrer">${esc(a.title)}</a>`}</h1>
     <div class="byline">${a.author ? `<span>${esc(a.author)}</span>` : ''}<span title="${esc(fullDate(a.date))}">${esc(shortDate(a.date))}</span>${durVal ? `<span>${fmtDur(durVal)}</span>` : words && !vid ? `<span>${mins} min read</span>` : ''}</div>
+    ${equivBar}${refsArt}
     ${offlinePaired ? `<div class="notice">${ic('headphones')}<span>Offline — playing the paired podcast audio.</span></div>` : ''}
-    ${player}${vid ? videoBar(vidArt, pPod, a.id) : ''}${aud ? `<div class="episode" data-aid="${esc(audArt.id)}">${audArt.image ? `<img class="ep-art" src="${esc(audArt.image)}" alt="" referrerpolicy="no-referrer">` : ''}<div class="ep-ctl">${epBtns}<span class="ep-time"></span><div class="ep-bar"><i></i></div></div></div>` : ''}${heroNeeded ? `<figure class="hero"><img src="${esc(a.image)}" alt="" referrerpolicy="no-referrer"></figure>` : ''}
+    ${player}${vid ? videoBar(vidArt, pPod, a.id) : ''}${virtBanner}${narrBar}${aud && !isNarr ? `<div class="episode" data-aid="${esc(audArt.id)}">${audArt.image ? `<img class="ep-art" src="${esc(audArt.image)}" alt="" referrerpolicy="no-referrer">` : ''}<div class="ep-ctl">${epBtns}<span class="ep-time"></span><div class="ep-bar"><i></i></div></div></div>` : ''}${heroNeeded ? `<figure class="hero"><img src="${esc(a.image)}" alt="" referrerpolicy="no-referrer"></figure>` : ''}
     ${thin ? `<div class="notice">${ic('doc')}<span>${hm?.share ? 'Sent as a preview.' : 'This feed only includes a preview.'}</span><button class="btn" data-act="full">Load full article</button></div>` : ''}
     ${showFull ? `<div class="notice">${ic('doc')}<span>Showing text extracted from the original page.</span><button class="btn" data-act="full">Show feed version</button></div>` : ''}
-    <div class="content">${content || `<p>${esc(notesArt.text || a.text)}</p>`}</div>
+    ${refsTop}
+    ${isVirt ? '' : `<div class="content">${content || `<p>${esc(notesArt.text || a.text)}</p>`}</div>`}
     <div class="post-foot">
       ${hmApp ? `<div class="homeacts">${(hm.actions || []).map((x, i) => `<button class="btn${i ? '' : ' primary'}" data-act="haction" data-i="${i}">${esc(x.label)}</button>`).join('')}${artLink ? `<button class="btn" data-act="hopen">${ic('external')} Open ${esc(hm.srcName || 'app')}</button>` : ''}</div>`
-        : `<div class="row2">${vid ? '' /* the video bar has the YouTube link */ : artLink ? `<a class="btn" href="${esc(artLink)}" target="_blank" rel="noopener noreferrer">${ic('external')} ${a.audio ? 'Episode page on' : 'Read on'} ${esc(host(artLink) || 'site')}</a>` : ''}${follow ? `<button type="button" class="btn" data-act="hfollow">${ic('plus')} Follow ${esc(follow.title || host(follow.url) || 'this feed')}</button>` : ''}${homeOn() ? `<button type="button" class="btn" data-act="send">${ic('share')} Send to…</button>` : ''}</div>`}
-      ${nx ? `<button class="next" data-act="next" data-id="${esc(nx.id)}"><small>Up next</small><b>${esc(nx.title)}</b><span>${esc(S.feedMap.get(nx.feedId)?.title || '')} · ${ago(nx.date)}</span></button>` : `<p class="hint">That's the end of this list. ✨</p>`}
+        : `<div class="row2">${vid ? '' /* the video bar has the YouTube link */ : artLink ? `<a class="btn" href="${esc(artLink)}" target="_blank" rel="noopener noreferrer">${ic('external')} ${a.audio ? 'Episode page on' : 'Read on'} ${esc(host(artLink) || 'site')}</a>` : ''}${follow ? `<button type="button" class="btn" data-act="hfollow">${ic('plus')} Follow ${esc(follow.title || host(follow.url) || 'this feed')}</button>` : ''}${!isVirt && homeOn() ? `<button type="button" class="btn" data-act="send">${ic('share')} Send to…</button>` : ''}</div>`}
+      ${nx ? `<button class="next" data-act="next" data-id="${esc(nx.id)}"><small>Up next</small><b>${esc(nx.title)}</b><span>${esc(S.feedMap.get(nx.virtVideo ? nx.viaFeedId : nx.feedId)?.title || '')} · ${ago(nx.date)}</span></button>` : `<p class="hint">That's the end of this list. ✨</p>`}
     </div>
   </article>`;
-  return { html: page(player), still: page(stillPlayer), player, stillPlayer, vidArt, aud, vid, directVid, durVal };
+  return { html: page(player), still: page(stillPlayer), player, stillPlayer, vidArt, aud: aud && !isNarr, vid, directVid, durVal };
 }
 
 function wireToolbar(bar) {
@@ -2210,7 +2292,7 @@ function videoBar(a, pod = null, id = S.selectedId) {
     <div class="vplat">
       <button type="button" class="vlink" data-act="ytopen"></button>
       ${hasApp && qn > 1 ? `<button type="button" class="vlink" data-act="ytqueue" aria-label="Queue ${qn} unread videos in YouTube">${ic('list')}Queue ${qn} in YouTube</button>` : ''}
-      ${!pf && !f?.home ? `<button type="button" class="vlink" data-act="pairfeed" data-fid="${esc(a.feedId)}">${ic('link')}Pair podcast…</button>` : ''}
+      ${!a.virtVideo && !pf && !f?.home ? `<button type="button" class="vlink" data-act="pairfeed" data-fid="${esc(a.feedId)}">${ic('link')}Pair podcast…</button>` : ''}
     </div>
   </div>`;
   // labels come from one place (vbarLabels), so the first paint and every update agree
@@ -2258,13 +2340,14 @@ function vbarLabels(bar, { a, pod, t, d, on, f }) {
 }
 function updateReaderBar() {
   miniDup(); // another article: the mini player may be needed again
-  const a = S.articles.get(S.selectedId); if (!a) return;
+  const a = getItem(S.selectedId); if (!a) return;
   const rb = $('#btn-read'), sb = $('#btn-star'), fb = $('#btn-full');
   rb.innerHTML = ic('dot', a.read ? '' : 'fill'); rb.title = a.read ? 'Mark unread' : 'Mark read'; rb.classList.toggle('on', !a.read);
   rb.setAttribute('aria-label', a.read ? 'Mark as unread' : 'Mark as read');
-  sb.innerHTML = ic('star', a.starred ? 'fill' : ''); sb.classList.toggle('on', a.starred); sb.title = a.starred ? 'Unstar' : 'Star';
+  sb.innerHTML = ic('star', a.starred ? 'fill' : ''); sb.classList.toggle('on', !!a.starred); sb.title = a.starred ? 'Unstar' : 'Star';
+  sb.disabled = !!a.virtVideo;
   sb.setAttribute('aria-pressed', !!a.starred);
-  fb.classList.toggle('on', fullShown(a)); fb.disabled = !a.link || !!(a.home && !a.home.share); fb.setAttribute('aria-pressed', fullShown(a));
+  fb.classList.toggle('on', !a.virtVideo && fullShown(a)); fb.disabled = !!a.virtVideo || !a.link || !!(a.home && !a.home.share); fb.setAttribute('aria-pressed', !a.virtVideo && fullShown(a));
   $('#btn-prev').disabled = !nextIn(-1); $('#btn-next').disabled = !nextIn(1);
   pgSoon(); // whatever changed here may change the neighbors too
 }
@@ -2441,8 +2524,8 @@ function bindPager() {
 
 /* ---------- actions ---------- */
 function selectArticle(id, { fromList = false } = {}) {
-  const prev = S.articles.get(S.selectedId);
-  const a = S.articles.get(id); if (!a) return;
+  const prev = getItem(S.selectedId);
+  const a = getItem(id); if (!a) return;
   const samePairVid = prev && pairRole(prev).vid?.id && pairRole(prev).vid?.id === pairRole(a).vid?.id;
   if (prev && prev.id !== id && pairRole(prev).vid) {
     if (!samePairVid) ytSavePos(prev, true);
@@ -2452,7 +2535,12 @@ function selectArticle(id, { fromList = false } = {}) {
     ytDoctorStop(); ytYield(false);
   }
   S.selectedId = id;
-  if (S.settings.markOnOpen && !a.read) { a.read = true; S.sticky.add(id); markDirty(a); syncPairedState(a, { read: true }); scheduleNavOnly(); }
+  if (S.settings.markOnOpen && !a.read) {
+    a.read = true; S.sticky.add(id);
+    if (a.virtVideo) saveVirtVideo(a);
+    else { markDirty(a); syncPairedState(a, { read: true }); }
+    scheduleNavOnly();
+  }
   $$('#list .item.sel').forEach(el => el.classList.remove('sel'));
   const li = $(`#list .item[data-id="${CSS.escape(id)}"]`);
   if (li) { li.classList.add('sel'); li.classList.replace('unread', 'read'); if (!fromList) li.scrollIntoView({ block: 'nearest' }); }
@@ -2497,7 +2585,7 @@ addEventListener('popstate', () => { if (npPopped()) return; if (document.body.c
 
 function move(dir, unreadOnly = false) {
   let a = nextIn(dir, S.selectedId, unreadOnly);
-  if (!a && !S.selectedId && S.list.length) a = S.articles.get(S.list[dir > 0 ? 0 : S.list.length - 1]);
+  if (!a && !S.selectedId && S.list.length) a = getItem(S.list[dir > 0 ? 0 : S.list.length - 1]);
   if (!a) { if (unreadOnly) toast('No more unread articles here'); return; }
   const idx = S.list.indexOf(a.id);
   if (idx >= S.listLimit) { S.listLimit = idx + 50; renderList(); }
@@ -2506,33 +2594,64 @@ function move(dir, unreadOnly = false) {
   // the keyboard's focus follows j / k when it's in the list, so Space and Enter act on the article now open
   if (inList) $(`#list .item[data-id="${CSS.escape(a.id)}"] > .inner`)?.focus({ preventScroll: true });
 }
-function toggleRead(a = S.articles.get(S.selectedId)) {
+function toggleRead(a = getItem(S.selectedId)) {
   if (!a) return;
-  a.read = !a.read; S.sticky.add(a.id); markDirty(a); syncPairedState(a, { read: a.read }); updateItem(a); updateReaderBar(); renderNav();
+  a.read = !a.read; S.sticky.add(a.id);
+  if (a.virtVideo) saveVirtVideo(a);
+  else { markDirty(a); syncPairedState(a, { read: a.read }); }
+  updateItem(a); updateReaderBar(); renderNav();
 }
-function toggleStar(a = S.articles.get(S.selectedId)) {
+function toggleStar(a = getItem(S.selectedId)) {
   if (!a) return;
+  if (a.virtVideo) { toast('Subscribe to the channel to star videos'); return; }
   a.starred = !a.starred; markDirty(a); updateItem(a); updateReaderBar(); renderNav(); starChanged(a);
   haptic(a.starred ? 'medium' : 'light');
   toast(a.starred ? 'Starred' : 'Removed from starred');
 }
 // a tap of the iPhone's haptic engine, in the app only: light / medium / success / selection
 const haptic = style => { if (nativeHas('haptics')) native.call('haptic', { style }).catch(() => {}); };
-function markRead(items, { kept = 0 } = {}) {
+function setItemsRead(items, read) {
+  for (const a of items) {
+    a.read = read;
+    if (a.virtVideo) saveVirtVideo(a);
+    else { markDirty(a); syncPairedState(a, { read }); }
+  }
+}
+function markRead(items, { kept = 0, actionLabel = '', onAction = null } = {}) {
   items = items.filter(a => !a.read);
   const note = kept ? ` · ${kept} new kept` : '';
   if (!items.length) return toast(kept ? `${kept} new article${kept === 1 ? '' : 's'} kept unread` : 'Nothing unread here');
-  items.forEach(a => { a.read = true; markDirty(a); syncPairedState(a, { read: true }); });
+  setItemsRead(items, true);
   haptic('success');
   S.sticky.clear(); renderNav(); renderList(); updateReaderBar();
-  toast(`Marked ${items.length} as read${note}`, 'Undo', () => { items.forEach(a => { a.read = false; markDirty(a); syncPairedState(a, { read: false }); }); renderNav(); renderList(); updateReaderBar(); });
+  const label = actionLabel || 'Undo';
+  const fn = onAction || (() => { setItemsRead(items, false); renderNav(); renderList(); updateReaderBar(); });
+  toast(`Marked ${items.length} as read${note}`, label, fn);
 }
 // the view's unread articles, less the ones that arrived this session and haven't been on screen yet (SEEN).
 // From the button at the end of the list (btn) the rows go with a little flourish first.
 let clearing = false, caughtIn = false;
-function markAllRead(btn) {
+async function markAllRead(btn) {
   if (clearing) return;
   const un = visibleArticles().filter(a => !a.read), items = un.filter(a => SEEN.has(a.id)), kept = un.length - items.length;
+  if (S.mode === 'all' && modeScopeActive() && items.length) {
+    const arts = items.filter(a => itemKind(a) === 'article');
+    const shows = items.filter(a => itemKind(a) !== 'article');
+    if (arts.length && shows.length) {
+      const ok = await askConfirm({
+        title: `Mark ${arts.length} article${arts.length === 1 ? '' : 's'} as read?`,
+        body: `This keeps ${shows.length} episode${shows.length === 1 ? '' : 's'} and video${shows.length === 1 ? '' : 's'} unread.`,
+        confirmLabel: `Mark ${arts.length} article${arts.length === 1 ? '' : 's'}`,
+      });
+      if (!ok) return;
+      markRead(arts, {
+        kept,
+        actionLabel: 'Mark shows too',
+        onAction: () => markRead(shows),
+      });
+      return;
+    }
+  }
   if (!btn?.isConnected || !items.length) return markRead(items, { kept });
   clearing = true;
   const gone = S.settings.filter === 'unread' && S.view.type !== 'starred';
@@ -2602,8 +2721,8 @@ function clearRows(items, btn, { kept = 0, gone = true } = {}) {
     return wait(420).finally(() => burst?.remove());
   });
 }
-function openOriginal(a = S.articles.get(S.selectedId)) { if (a?.home && !a.home.share) homeOpen(a.link); else if (pairRole(a).vid) ytOpenApp(a); else if (safeUrl(a?.link)) window.open(safeUrl(a.link), '_blank', 'noopener'); }
-async function share(a = S.articles.get(S.selectedId)) {
+function openOriginal(a = getItem(S.selectedId)) { if (a?.home && !a.home.share) homeOpen(a.link); else if (pairRole(a).vid) ytOpenApp(a); else if (safeUrl(a?.link)) window.open(safeUrl(a.link), '_blank', 'noopener'); }
+async function share(a = getItem(S.selectedId)) {
   if (!a?.link) return;
   // in the app: the system share sheet, shown by the app (the same one as everywhere else on the iPhone)
   if (nativeHas('share') && /^https?:/i.test(a.link)) return native.call('share', { url: a.link, title: a.title || '' }).catch(() => {});
@@ -2843,6 +2962,7 @@ async function subscribeFromPreview() {
   btn.disabled = true; btn.textContent = 'Subscribing…';
   try {
     const { feed, n } = subscribeFound(pv.found, $('#add-folder').value);
+    if (S.view.type !== 'feed' && S.mode !== 'all') { S.mode = S.settings.mode = autoModeForFeed(feed); saveSettings(); }
     render();
     $('#dlg-add').close();
     setView({ type: 'feed', id: feed.id });
@@ -3127,6 +3247,7 @@ async function followAddCard(key) {
     const folder = $('#add-folder').value.trim() || item.defaultFolder || '';
     const { feed, n } = await discoverAndAdd(item.feedUrl, folder);
     ADD.pending.delete(norm);
+    if (S.view.type !== 'feed' && S.mode !== 'all') { S.mode = S.settings.mode = autoModeForFeed(feed); saveSettings(); }
     render();
     renderAddFolders();
     addRefreshCardButtons();
@@ -3600,7 +3721,7 @@ function setSetting(k, v) {
   if (k === 'menuPos') renderNav(); // the title has room for more, or less
   if (k === 'refreshMins') scheduleAuto();
   if (/^dl|^offline/.test(k)) curate();
-  if (k === 'ytPlaysInline' && pairRole(S.articles.get(S.selectedId)).vid) renderReader();
+  if (k === 'ytPlaysInline' && pairRole(getItem(S.selectedId)).vid) renderReader();
   if (k === 'pocketHandoff' || k === 'autoResumeVideo') { doctorSync(true); updateVideoUI(); }
 }
 
@@ -3655,8 +3776,16 @@ function bind() {
     const b = e.target.closest('[data-view]'); if (b) setView(viewOf(b));
   });
 
+  $('#mode-bar').addEventListener('click', e => {
+    const b = e.target.closest('[data-mode]');
+    if (!b) return;
+    haptic('selection');
+    setMode(b.dataset.mode);
+  });
+
   $('#list').addEventListener('click', e => {
-    const act = e.target.closest('[data-act]')?.dataset.act;
+    const actEl = e.target.closest('[data-act]');
+    const act = actEl?.dataset.act;
     if (act === 'more') { S.listLimit += 200; renderList(); return; }
     if (act === 'add') return openAdd();
     if (act === 'welcome') return welcomeOpen(AC.welcome);
@@ -3671,6 +3800,28 @@ function bind() {
     if (act === 'refreshall') { refreshAll(S.feeds); return; }
     if (act === 'showall') { S.settings.filter = 'all'; saveSettings(); render(); return; }
     if (act === 'showallkinds') { S.showKind = 'all'; buildShows(); return; }
+    if (act === 'hubshow') {
+      const fid = actEl.dataset.fid || '';
+      S.hubShow = fid && S.hubShow === fid ? '' : fid;
+      haptic('selection'); renderList({ top: true }); return;
+    }
+    if (act === 'afilter') { S.audioFilter = actEl.dataset.af || 'all'; haptic('selection'); renderList({ top: true }); return; }
+    if (act === 'vfilter') { S.videoFilter = actEl.dataset.vf || 'all'; haptic('selection'); renderList({ top: true }); return; }
+    if (act === 'startwalk') { hubStartWalk(); return; }
+    if (act === 'watchhero') {
+      const aid = actEl.dataset.aid, a = getItem(aid);
+      if (a) { const v = pairRole(a).vid || a; YTW.autoplayNext = v.id; selectArticle(aid); }
+      return;
+    }
+    if (act === 'openitem') { if (actEl.dataset.aid) selectArticle(actEl.dataset.aid); return; }
+    if (act === 'playrow') {
+      const aid = actEl.dataset.aid; if (!aid) return;
+      const start = !(aid === P.id && playing());
+      togglePlay(aid);
+      if (start && isPhone()) npShow();
+      return;
+    }
+    if (act === 'qnext') { HUBS.addNext(actEl.dataset.aid, actEl.dataset.kind || ''); return; }
     const tile = e.target.closest('.show-tile'); if (tile) return setView({ type: 'feed', id: tile.dataset.feed });
     const grp = S.groups.get(e.target.closest('[data-g]')?.dataset.g);
     if (grp && act === 'gtoggle') { S.collapsedGroups.has(grp.key) ? S.collapsedGroups.delete(grp.key) : S.collapsedGroups.add(grp.key); renderList(); return; }
@@ -3679,7 +3830,7 @@ function bind() {
     if (grp && act === 'gopen') return setView(grp.type === 'feed' ? { type: 'feed', id: grp.id } : { type: 'folder', name: grp.name });
     const li = e.target.closest('.item'); if (li) selectArticle(li.dataset.id, { fromList: true });
   });
-  $('#list').addEventListener('dblclick', e => { const li = e.target.closest('.item'); if (li) openOriginal(S.articles.get(li.dataset.id)); });
+  $('#list').addEventListener('dblclick', e => { if (e.target.closest('[data-act]')) return; const li = e.target.closest('.item'); if (li) openOriginal(getItem(li.dataset.id)); });
 
   // broken images: favicons → letter, thumbnails/heroes → hide
   document.addEventListener('error', e => {
@@ -3702,6 +3853,9 @@ function bind() {
     else if (el.classList.contains('show-img')) {
       el.outerHTML = `<span class="show-art-l${el.dataset.k === 'video' ? ' yt' : ''}" aria-hidden="true">${esc(el.dataset.l || '?')}</span>`;
     }
+    else if (el.classList.contains('hub-av-img')) {
+      el.outerHTML = `<span class="hub-av-l" aria-hidden="true">${esc(el.dataset.l || '?')}</span>`;
+    }
     else if (el.classList.contains('cimg')) { const it = el.closest('.item'); el.closest('.media')?.remove(); it?.classList.remove('hero'); it?.classList.add('noimg'); }
     else if (el.classList.contains('thumb') || el.closest('figure.hero')) (el.closest('figure.hero') || el).remove();
   }, true);
@@ -3715,6 +3869,34 @@ function bind() {
     const b = e.target.closest('[data-act]'); if (!b) return;
     if (b.dataset.act === 'full') toggleFull();
     if (b.dataset.act === 'next') selectArticle(b.dataset.id);
+    if (b.dataset.act === 'openitem') { if (b.dataset.aid) selectArticle(b.dataset.aid); }
+    if (b.dataset.act === 'qnext') HUBS.addNext(b.dataset.aid, b.dataset.kind || '');
+    if (b.dataset.act === 'listenart') {
+      const aid = b.dataset.aid || S.selectedId;
+      const start = !(aid === P.id && playing());
+      togglePlay(aid);
+      hubUpdateNarrUI();
+      if (start && isPhone()) npShow();
+    }
+    if (b.dataset.act === 'subchan') hubSubscribeChannel(b);
+    if (b.dataset.act === 'switchequiv') {
+      const aid = b.dataset.aid, slot = b.dataset.slot;
+      if (!aid || aid === S.selectedId) return;
+      if (slot === 'pod') {
+        const cur = getItem(S.selectedId);
+        const { vid, f } = cur ? ytCurrent() : { vid: null, f: null };
+        if (vid) { ytSavePos(vid, true); ytSend('pause'); ytDoctorStop(); ytYield(false); }
+        const target = getItem(aid);
+        if (target?.audio) {
+          const at = vid && pairRole(vid).pod?.id === target.id ? Math.max(0, Math.floor(ytPos(vid, f) + epOffset(vid.id, vid.feedId))) : (target.pos || 0);
+          playEpisode(target.id, { at, autoplay: true });
+          if (isPhone()) npShow();
+          doctorSync(true);
+          return;
+        }
+      }
+      selectArticle(aid);
+    }
     if (b.dataset.act === 'dl') dlToggle(b.dataset.aid || S.selectedId);
     if (b.dataset.act === 'pairdl') dlToggle(b.dataset.aid);
     if (b.dataset.act === 'pairlisten') {
@@ -3741,13 +3923,13 @@ function bind() {
     if (b.dataset.act === 'pairfeed') openPairDialog(b.dataset.fid);
     if (b.dataset.act === 'linkep') openEpLinkDialog(b.dataset.aid);
     if (b.dataset.act === 'ytopen') { e.preventDefault(); ytOpenApp(); }
-    if (b.dataset.act === 'ytqueue') ytOpenApp(S.articles.get(S.selectedId), { queue: true });
+    if (b.dataset.act === 'ytqueue') ytOpenApp(getItem(S.selectedId), { queue: true });
     if (b.dataset.act === 'hopen') openOriginal();
     if (b.dataset.act === 'haction') homeAction(S.articles.get(S.selectedId), +b.dataset.i);
     if (b.dataset.act === 'send') openSend();
     if (b.dataset.act === 'hfollow') homeFollow(S.articles.get(S.selectedId));
     if (b.dataset.act === 'seek') {
-      const cur = S.articles.get(S.selectedId);
+      const cur = getItem(S.selectedId);
       const { vid, pod } = pairRole(cur);
       if (vid && $('#rbody .post > .player iframe[data-ytw]')) ytSeek(+b.dataset.t, true);
       else if (cur?.mediaVideo && !NATIVE) { const v = $('#rbody .player video'); if (v) { v.currentTime = +b.dataset.t; v.play().catch(() => {}); } }
@@ -3819,10 +4001,10 @@ function bind() {
   $('#btn-share').onclick = () => share();
   $('#btn-open').onclick = () => openOriginal();
   $('#btn-rmore').onclick = () => {
-    const a = S.articles.get(S.selectedId); if (!a) return;
+    const a = getItem(S.selectedId); if (!a) return;
     $('#rm-read').innerHTML = ic('dot', a.read ? '' : 'fill') + (a.read ? 'Mark as unread' : 'Mark as read');
     $('#rm-open').disabled = !a.link;
-    $('#rm-send').hidden = !homeOn() || !!(a.home && !a.home.share);
+    $('#rm-send').hidden = !!a.virtVideo || !homeOn() || !!(a.home && !a.home.share);
     $('#dlg-rmore').showModal();
   };
   $('#rm-read').onclick = () => { $('#dlg-rmore').close(); toggleRead(); };
@@ -3890,6 +4072,7 @@ function bind() {
         btn.textContent = 'Finding…';
         const { feed, n } = await discoverAndAdd(raw, $('#add-folder').value);
         if (submitGen !== ADD.gen || !$('#dlg-add').open) return;
+        if (S.view.type !== 'feed' && S.mode !== 'all') { S.mode = S.settings.mode = autoModeForFeed(feed); saveSettings(); }
         $('#dlg-add').close();
         setView({ type: 'feed', id: feed.id });
         toast(`Subscribed to ${feed.title} · ${n} item${n === 1 ? '' : 's'}`);
@@ -4200,7 +4383,7 @@ function bind() {
 
   addEventListener('online', () => {
     renderList();
-    const cur = S.articles.get(S.selectedId), { vid, pod } = pairRole(cur);
+    const cur = getItem(S.selectedId), { vid, pod } = pairRole(cur);
     if (vid && pod && !playing() && $('#rbody .episode')) renderReader();
     refreshAll(S.feeds, { quiet: true });
   });
@@ -4237,8 +4420,8 @@ function bindTouch() {
       sw = pull = null; return;
     }
     const t = e.touches[0], it = e.target.closest('.item');
-    sw = it ? { it, x: t.clientX, y: t.clientY, dx: 0, on: false } : null;
-    pull = list.scrollTop <= 0 && !S.refreshing ? { x: t.clientX, y: t.clientY, d: 0 } : null;
+    sw = it && !e.target.closest('[data-act]') ? { it, x: t.clientX, y: t.clientY, dx: 0, on: false } : null;
+    pull = list.scrollTop <= 0 && !S.refreshing && !e.target.closest('[data-hub]') ? { x: t.clientX, y: t.clientY, d: 0 } : null;
   }, { passive: true });
   list.addEventListener('touchmove', e => {
     const t = e.touches[0];
@@ -4247,7 +4430,7 @@ function bindTouch() {
       if (!sw.on) {
         if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) sw = null;
         else if (Math.abs(dx) > 12) {
-          const a = S.articles.get(sw.it.dataset.id);
+          const a = getItem(sw.it.dataset.id);
           sw.on = true; pull = null; sw.it.classList.add('swiping');
           sw.it.insertAdjacentHTML('afterbegin', `<div class="swbg" aria-hidden="true"><span class="l">${ic('check')}${a?.read ? 'Unread' : 'Read'}</span><span class="r">${a?.starred ? 'Unstar' : 'Star'}${ic('star', 'fill')}</span></div>`);
           sw.bg = sw.it.firstElementChild;
@@ -4287,8 +4470,8 @@ function bindTouch() {
     st.it.querySelector('.inner').style.transform = '';
     setTimeout(() => {
       st.bg.remove();
-      const a = S.articles.get(st.it.dataset.id);
-      if (a && Math.abs(st.dx) > SWIPE) st.dx > 0 ? toggleRead(a) : toggleStar(a);
+      const a = getItem(st.it.dataset.id);
+      if (a && Math.abs(st.dx) > SWIPE) st.dx > 0 ? toggleRead(a) : (!a.virtVideo && toggleStar(a));
     }, 200);
   };
   list.addEventListener('touchend', end); list.addEventListener('touchcancel', end);
@@ -5644,7 +5827,10 @@ function appIntent(x) {
     // The other lists keep the switch as the person left it.
     if (x.view === 'unread' || x.view === 'all') { setView({ type: 'all' }); const f = x.view === 'unread' ? 'unread' : 'all'; if (S.settings.filter !== f) setFilter(f); }
     else if (x.view === 'shows') { if (counts().hasShows) setView({ type: 'shows' }); else { setView({ type: 'all' }); toast('No podcast or video shows yet'); } }
-    else setView({ type: x.view === 'podcasts' ? 'audio' : x.view });
+    else if (x.view === 'podcasts' || x.view === 'audio') setView({ type: 'audio' });
+    else if (x.view === 'video') setView({ type: 'video' });
+    else if (x.view === 'articles') setView({ type: 'articles' });
+    else setView({ type: x.view });
   } else if (x.action === 'article') {
     const a = S.articles.get(x.id);
     if (!a) return toast("That article isn't here any more");
@@ -5810,7 +5996,11 @@ async function init() {
   migrate();
   if (S.view.type === 'feed' && !S.feedMap.has(S.view.id)) S.view = { type: 'all' };
   if (S.view.type === 'folder' && !S.feeds.some(f => f.folder === S.view.name)) S.view = { type: 'all' };
-  if (S.view.type === 'shows' && !counts().hasShows) S.view = { type: 'all' };
+  if (['shows', 'audio', 'podcasts', 'video', 'articles'].includes(S.view.type)) {
+    S.mode = S.settings.mode = S.view.type === 'shows' ? (counts().hasAudio ? 'audio' : 'video')
+      : S.view.type === 'podcasts' ? 'audio' : S.view.type;
+    S.view = { type: 'all' };
+  }
   bind(); playerInit();
   if (DB.failed) toast("Articles can't be saved on this device right now: they'll be fetched again next time");
   const place = loadPlace();
