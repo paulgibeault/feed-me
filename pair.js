@@ -1526,12 +1526,13 @@ function doctorSync(force = false) {
     pairedTitle: pod?.title || vid?.title || '',
     pairedShow: podFeed?.title || '',
     pairedArt: pod?.image || podFeed?.image || '',
-    rate: S.settings.speed || 1,
+    rate: typeof speedForFeed === 'function' ? speedForFeed(pod?.feedId) : (S.settings.speed || 1),
     syncOffset: vid ? epOffset(vid.id, vid.feedId) : 0,
     handoffEnabled: handoffEnabledFor(vid),
     autoResumeVideo: !!S.settings.autoResumeVideo,
     readerOnPaired,
   }).catch(() => {});
+  if (vid && pod && typeof syncNativeAudioQueue === 'function') syncNativeAudioQueue();
 }
 function ytDoctorStart() {
   if (YTW.doctorTimer) return;
@@ -1845,6 +1846,8 @@ function ytFallback(el) {
 }
 function ytWatch(root) {
   for (const el of root.querySelectorAll('iframe[data-ytw]')) {
+    if (el.dataset.watched === '1') continue;
+    el.dataset.watched = '1';
     if (!navigator.onLine) { ytFallback(el); continue; }
     const check = () => { if (el.isConnected && !el.dataset.ready) ytFallback(el); };
     el.addEventListener('load', () => setTimeout(check, 4000)); // something loaded, but not our page (an error)
@@ -1903,6 +1906,14 @@ function ytSavePos(a = getItem(S.selectedId), force = false) {
   }
 }
 function ytNextItem(id = S.selectedId) {
+  if (typeof HUBS !== 'undefined') {
+    const qIds = HUBS.videoQueueIds(id);
+    for (const qid of qIds) {
+      if (qid === id) continue;
+      const it = getItem(qid);
+      if (it && !it.done && (it.video || it.mediaVideo || pairRole(it).vid)) return it;
+    }
+  }
   const q = tvQueueFrom(id);
   if (q.length > 1) return getItem(q[1]);
   const i = S.list.indexOf(id);
@@ -1911,7 +1922,59 @@ function ytNextItem(id = S.selectedId) {
   }
   return nextIn(1, id, true) || nextIn(1, id);
 }
+function ytClearReuse() {
+  if (YTW.reuseTimer) { clearTimeout(YTW.reuseTimer); YTW.reuseTimer = 0; }
+  YTW.reuseTarget = '';
+  YTW.reuseFrame = null;
+}
+function ytRenderCountdown() {
+  const c = YTW.countdown;
+  const body = $('#rbody'); if (!body) return;
+  const existing = $('.vnext-bar', body);
+  if (!c || c.forId !== S.selectedId) { existing?.remove(); return; }
+  const html = `<div class="vnext-bar" role="status" aria-live="polite">
+    <span class="vnext-txt">Up next in <b>${c.left}s</b>: ${esc(c.title)}</span>
+    <div class="vnext-acts">
+      <button type="button" class="btn primary" data-act="vnextnow">Play now</button>
+      <button type="button" class="btn" data-act="vnextcancel">Cancel</button>
+    </div>
+  </div>`;
+  if (existing) { existing.outerHTML = html; return; }
+  const vbar = $('.vbar', body);
+  if (vbar) vbar.insertAdjacentHTML('afterbegin', html);
+  else $('.post > .player', body)?.insertAdjacentHTML('afterend', html);
+}
+function ytCancelCountdown() {
+  if (!YTW.countdown) return;
+  if (YTW.countdown.timer) clearInterval(YTW.countdown.timer);
+  YTW.countdown = null;
+  ytRenderCountdown();
+}
+function ytStartCountdown(nx, forId = S.selectedId) {
+  if (!nx) return;
+  ytCancelCountdown();
+  const c = YTW.countdown = { targetId: nx.id, title: nx.title || 'Next video', left: 5, forId, timer: 0 };
+  ytRenderCountdown();
+  c.timer = setInterval(() => {
+    if (YTW.countdown !== c) return;
+    if (c.forId !== S.selectedId || document.hidden) { ytCancelCountdown(); return; }
+    c.left--;
+    if (c.left <= 0) {
+      const target = getItem(c.targetId);
+      ytCancelCountdown();
+      if (target) ytAdvance(true, target);
+      return;
+    }
+    ytRenderCountdown();
+  }, 1000);
+}
+function ytPlayNow() {
+  const target = YTW.countdown ? getItem(YTW.countdown.targetId) : null;
+  ytCancelCountdown();
+  ytAdvance(true, target);
+}
 function ytToggle() {
+  ytCancelCountdown();
   const { a, el, f } = ytCurrent(); if (!a || !el) return;
   haptic('selection');
   if (f && (f.state === 1 || f.state === 3)) {
@@ -1938,6 +2001,7 @@ function ytToggle() {
   updateVideoUI();
 }
 function ytSeek(t, play = false, { skipAudioPause = false } = {}) {
+  ytCancelCountdown();
   const { a, el, f } = ytCurrent(); if (!a || !el) return;
   const d = ytDur(a, f);
   t = Math.max(0, d ? Math.min(Math.max(0, d - 2), t) : t);
@@ -1996,13 +2060,12 @@ function ytAdUndo() {
   haptic('light');
   ytSeek(r.from);
 }
-function ytAdvance(autoplay = false) {
-  const { a, f } = ytCurrent();
+function ytAdvance(autoplay = false, target = null) {
+  ytCancelCountdown();
+  const { a, el, f } = ytCurrent();
   const wasPlaying = autoplay || f?.state === 1 || f?.state === 3;
   if (a) {
     ytSavePos(a, true);
-    ytSend('pause');
-    ytDoctorStop();
     if (!a.read) {
       a.read = true;
       if (a.virtVideo) saveVirtVideo(a);
@@ -2011,14 +2074,27 @@ function ytAdvance(autoplay = false) {
     }
   }
   YTW.run = null; clearTimeout(YTW.runTimer);
-  const nx = ytNextItem(S.selectedId);
-  if (!nx) { toast('No more videos in this list'); return; }
+  const nx = target || ytNextItem(S.selectedId);
+  if (!nx) { ytSend('pause'); ytDoctorStop(); toast('No more videos in this list'); return; }
   const nxVid = pairRole(nx).vid;
-  if (nxVid && wasPlaying) YTW.autoplayNext = nxVid.id;
+  const reuse = !!(nxVid?.video && YT_WRAP && el?.isConnected && el.dataset.ready === '1' && wasPlaying && navigator.onLine !== false);
+  if (reuse) {
+    ytClearReuse();
+    const start = !nxVid.done && (nxVid.pos || 0) >= 5 ? Math.floor(nxVid.pos) : 0;
+    YTW.reuseFrame = { el, targetVid: nxVid.video, start };
+    YTW.autoplayNext = '';
+    ytDoctorStop();
+  } else {
+    ytClearReuse();
+    ytSend('pause');
+    ytDoctorStop();
+    if (nxVid && wasPlaying) YTW.autoplayNext = nxVid.id;
+  }
   haptic('selection');
   selectArticle(nx.id);
 }
 function ytOpenApp(a = getItem(S.selectedId), { queue = false } = {}) {
+  ytCancelCountdown();
   const { vid } = pairRole(a);
   if (!vid) return;
   const { a: curVid, f } = ytCurrent();
@@ -2085,8 +2161,20 @@ function ytHandleState(f, state, t, d) {
     updateItem(a); ytYield(false); doctorSync(true);
     if (!f.endedNotified) {
       f.endedNotified = true;
-      const nx = ytNextItem(S.selectedId);
-      if (nx) toast('Video finished', 'Play next', () => ytAdvance(true));
+      if (typeof NP !== 'undefined' && NP.sleepMins === 'end') {
+        NP.sleepMins = 0; NP.sleepAt = 0; clearInterval(NP.sleepTimer); NP.sleepTimer = 0;
+        if (NATIVE) native.call('audio.sleep', { secs: 0, endOfTrack: false }).catch(() => {});
+        npSync(); updateVideoUI();
+        if (typeof syncNativeAudioQueue === 'function') syncNativeAudioQueue();
+        if ($('#dlg-queue')?.open && typeof renderQueueDialog === 'function') renderQueueDialog();
+        toast('Sleep timer: stopped at end of video');
+      } else if (S.settings.autoplayNext !== false) {
+        const nx = ytNextItem(S.selectedId);
+        if (nx) ytStartCountdown(nx, S.selectedId);
+      } else {
+        const nx = ytNextItem(S.selectedId);
+        if (nx) toast('Video finished', 'Play next', () => ytAdvance(true, nx));
+      }
     }
   }
   updateVideoUI();
@@ -2109,6 +2197,16 @@ addEventListener('message', e => {
     let f = YTW.frames.get(e.source);
     if (!f || f.el !== el) YTW.frames.set(e.source, f = { el, state: null, t: 0, d: 0, error: 0, lastSave: 0, endedNotified: false });
     if (m.type === 'ready') { el.dataset.ready = '1'; updateVideoUI(); }
+    else if (m.type === 'loaded') {
+      if (m.v && el.dataset.ytw === m.v) {
+        el.dataset.ready = '1';
+        if (YTW.reuseTimer && (!YTW.reuseTarget || YTW.reuseTarget === m.v)) {
+          clearTimeout(YTW.reuseTimer); YTW.reuseTimer = 0; YTW.reuseTarget = '';
+        }
+        f.state = 3; f.endedNotified = false;
+        updateVideoUI();
+      }
+    }
     else if (m.type === 'error') { f.error = Number(m.code) || -1; ytFallback(el); }
     else if (m.type === 'state') ytHandleState(f, m.state, m.t, m.d);
   }

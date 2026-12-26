@@ -9,6 +9,7 @@ const DEFAULTS = {
   dlAuto: 2, dlWifi: true, dlKeepDays: 14, dlMaxGB: 5, offlineDays: 3,
   // YouTube playback & Pocket Handoff for paired video/podcast shows
   ytPlaysInline: 1, pocketHandoff: true, autoResumeVideo: true,
+  autoplayNext: true, airpodsNext: false, showSpeeds: {},
   shareAlert: true, // an article sent to someone at home also alerts their phone (Home Assistant notification)
   syncWarnH: 24, // a quiet line under the feeds once the last sync that reached Home Assistant is older than this (0: never)
   epPairs: {}, epOffsets: {}, feedOffsets: {}, pairDismissed: [],
@@ -303,6 +304,7 @@ const S = {
 function loadSettings() {
   try { S.settings = { ...DEFAULTS, ...JSON.parse(localStorage.getItem('feedme.settings') || '{}') }; }
   catch { S.settings = { ...DEFAULTS }; }
+  if (!isObj(S.settings.showSpeeds)) S.settings.showSpeeds = {};
   S.mode = validMode(S.settings.mode);
   S.view = S.settings.view || { type: 'all' };
   if (['audio', 'podcasts', 'video', 'articles'].includes(S.view.type)) {
@@ -399,8 +401,8 @@ function dlInit() {
   const keys = [...S.articles.values()].filter(a => a.audio).map(a => a.id);
   native.call('download.list', { keys }).then(list => {
     for (const x of list) DL.set(x.key, x);
-    dlReady = true; updateEpisodeUI(); setTimeout(curate, 3000);
-  }).catch(() => { dlReady = true; });
+    dlReady = true; updateEpisodeUI(); syncNativeAudioQueue(); setTimeout(curate, 3000);
+  }).catch(() => { dlReady = true; syncNativeAudioQueue(); });
   $('#s-offline').hidden = false;
 }
 // episodes the listener removed by hand, or that clean-up removed: auto-download leaves them alone
@@ -447,22 +449,45 @@ async function curate() {
       if (d.key === cur) continue;
       dlRemove(d.key); dlSkipAdd(d.key); used -= d.bytes;
     }
-    // 2. new episodes, newest first, while they fit (a running download counts at the average size)
+    // 2. new episodes, prioritizing manual Up Next + Timely Walk Picks (including queued narrated essays)
     if (s.dlAuto > 0) {
       const avg = kept.length ? Math.max(30 * 2 ** 20, kept.reduce((n, d) => n + d.bytes, 0) / kept.length) : 80 * 2 ** 20;
       used += running.length * avg;
-      const shows = new Map();
-      for (const a of S.articles.values()) {
-        if (!a.audio || a.video || a.mediaVideo || a.done || !S.feedMap.has(a.feedId)) continue;
-        if (!shows.has(a.feedId)) shows.set(a.feedId, []);
-        shows.get(a.feedId).push(a);
+      const manualIds = typeof HUBS !== 'undefined' ? HUBS.loadQueue().audioManual : [];
+      const manualSet = new Set(manualIds);
+      const walkItems = typeof walkQueueEpisodes === 'function' ? walkQueueEpisodes({ type: 'all' }, { ignoreFilters: true }) : [];
+      const priority = [];
+      for (const id of manualIds) {
+        const a = S.articles.get(id);
+        if (a && a.audio && !a.video && !a.mediaVideo && !a.done && S.feedMap.has(a.feedId)) priority.push(a);
       }
-      const want = [];
-      for (const eps of shows.values()) want.push(...eps.sort((x, y) => y.date - x.date).slice(0, s.dlAuto));
-      for (const a of want.sort((x, y) => y.date - x.date)) {
-        if (DL.has(a.id) || dlSkip.has(a.id) || now - (a.date || 0) > s.dlKeepDays * 864e5) continue;
-        if (used + avg > limit) break;
+      for (const a of walkItems) {
+        if (a && a.audio && !a.video && !a.mediaVideo && !a.done && S.feedMap.has(a.feedId) && !manualSet.has(a.id)) priority.push(a);
+      }
+      const seenWant = new Set();
+      const tryStart = a => {
+        if (!a || seenWant.has(a.id)) return true;
+        seenWant.add(a.id);
+        if (DL.has(a.id) || dlSkip.has(a.id)) return true;
+        if (!manualSet.has(a.id) && now - (a.date || 0) > s.dlKeepDays * 864e5) return true;
+        if (used + avg > limit) return false;
         dlStart(a, !!s.dlWifi); used += avg;
+        return true;
+      };
+      let room = true;
+      for (const a of priority) { if (!tryStart(a)) { room = false; break; } }
+      if (room) {
+        const shows = new Map();
+        for (const a of S.articles.values()) {
+          if (!a.audio || a.video || a.mediaVideo || a.done || !S.feedMap.has(a.feedId)) continue;
+          if (!shows.has(a.feedId)) shows.set(a.feedId, []);
+          shows.get(a.feedId).push(a);
+        }
+        const want = [];
+        for (const eps of shows.values()) want.push(...eps.sort((x, y) => y.date - x.date).slice(0, s.dlAuto));
+        for (const a of want.sort((x, y) => y.date - x.date)) {
+          if (!tryStart(a)) break;
+        }
       }
     }
     const n = kept.filter(d => DL.has(d.key)).length;
@@ -567,6 +592,7 @@ const YTW = {
   frames: new Map(), run: null, runTimer: 0, autoplayNext: '', yielded: false,
   lastDocSync: 0, doctorTimer: 0, lastProgT: -1, lastProgAt: 0, stallTries: 0,
   sessionHandoffOff: new Set(), showSyncBar: false, handoffReturn: null, handoffRetryTimer: 0, handoffVerifyTimer: 0, lastAppSeq: 0, bgHandoff: false,
+  countdown: null, reuseFrame: null, reuseTimer: 0, reuseTarget: '',
 }; // player frame window → { el, state, t, d, error, lastSave, endedNotified }
 
 // Stored articles were cleaned by the sanitize() of the build that fetched them. SANITIZE_V goes up with any change to
@@ -619,19 +645,21 @@ const NATIVE = window.native?.caps?.includes('audio') ? window.native : null;
 class NativeAudio extends EventTarget {
   constructor() {
     super();
-    this._src = ''; this._t = 0; this._rate = 1; this._gen = 0; this._swallow = false;
+    this._src = ''; this._t = 0; this._rate = 1; this._gen = 0; this._nextGen = 0; this._swallow = false; this._nativeAdvanced = false;
     this.duration = NaN; this.paused = true; this.readyState = 0;
     NATIVE.on('audio', s => this._state(s));
   }
   get src() { return this._src; }
   set src(u) {
-    this._src = u; this._t = P.pending || 0; this.duration = NaN; this.paused = true; this.readyState = 0;
+    this._src = u; this._t = P.pending || 0; this.duration = NaN; this.paused = true; this.readyState = 0; this._nativeAdvanced = false;
     // Each load gets a number, and the app's events carry it: comparing URLs would break on ones Swift re-encodes.
     // `restore` (reopening the episode at launch) lets the app's own position win: it kept counting while the page
     // was frozen in the background.
     const url = epUrl(u);
     const video = !!S.articles.get(P.id)?.mediaVideo;
-    native.call('audio.load', { url, dl: P.id || '', gen: ++this._gen, at: P.pending || 0, rate: this._rate, restore: !!P.restoring, video }).catch(() => {});
+    const gen = ++this._nextGen;
+    this._gen = gen;
+    native.call('audio.load', { url, dl: P.id || '', gen, at: P.pending || 0, rate: this._rate, restore: !!P.restoring, video }).catch(() => {});
   }
   get currentTime() { return this._t; }
   set currentTime(t) { if (this._swallow || !this._src) return; this._t = t; native.call('audio.seek', { t }).catch(() => {}); }
@@ -653,6 +681,30 @@ class NativeAudio extends EventTarget {
   }
   setMeta(m) { native.call('audio.meta', m).catch(() => {}); }
   _state(s) {
+    if (Array.isArray(s.finished) && s.finished.length) {
+      reconcileFinishedAudio(s.finished);
+    }
+    if (s.type === 'advanced' && s.id) {
+      const ep = S.articles.get(s.id);
+      if (ep?.audio) {
+        if (P.id && P.id !== s.id) savePos();
+        P.id = s.id; P.pending = 0; ep.done = false;
+        S.settings.playing = s.id; saveSettings();
+        this._src = ep.audio;
+        this._gen = Number.isFinite(s.gen) ? s.gen : -1;
+        if (isFinite(s.t)) this._t = s.t;
+        this.duration = s.d > 0 ? s.d : NaN;
+        this.paused = !!s.paused;
+        this.readyState = 0;
+        this._rate = (Number.isFinite(s.rate) && s.rate > 0) ? s.rate : speedForFeed(ep.feedId);
+        this._nativeAdvanced = false;
+        HUBS.onPlayStart(s.id);
+        updateMini(); updateEpisodeUI();
+        if ($('#dlg-queue')?.open) renderQueueDialog();
+        syncNativeAudioQueue();
+      }
+      return;
+    }
     if (!this._src || s.gen !== this._gen) return; // left over from the episode before
     if (isFinite(s.t)) this._t = s.t;
     if (s.d > 0) this.duration = s.d;
@@ -663,6 +715,22 @@ class NativeAudio extends EventTarget {
       // seek-on-load to the page's older position
       this._swallow = !!s.own;
       try { this.dispatchEvent(new Event('loadedmetadata')); } finally { this._swallow = false; }
+      return;
+    }
+    if (s.type === 'ended') {
+      if (s.sleepStopped) {
+        NP.sleepMins = 0; NP.sleepAt = 0; clearInterval(NP.sleepTimer); NP.sleepTimer = 0;
+        npSync(); updateVideoUI(); syncNativeAudioQueue();
+        if ($('#dlg-queue')?.open) renderQueueDialog();
+        toast('Sleep timer: stopped at end of episode');
+      }
+      this._nativeAdvanced = !!s.advancedTo;
+      this.why = s.error || '';
+      try {
+        this.dispatchEvent(new CustomEvent('ended', {
+          detail: { skipAdvance: !!s.advancedTo, sleepStopped: !!s.sleepStopped, finishedId: s.finishedId || '' },
+        }));
+      } finally { this._nativeAdvanced = false; }
       return;
     }
     this.why = s.error || ''; // e.g. "This site only works over http…"
@@ -705,8 +773,10 @@ function playerInit() {
       P.id = pod.id; P.pending = 0; pod.done = false;
       S.settings.playing = pod.id; saveSettings();
       if (P.el instanceof NativeAudio) {
+        const gen = ++P.el._nextGen;
+        P.el._gen = gen;
         P.el._src = pod.audio; P.el._t = audioT || pod.pos || 0; P.el.paused = !isPlaying; P.el.readyState = 1;
-        native.call('audio.load', { url: epUrl(pod.audio), dl: pod.id, gen: ++P.el._gen, at: P.el._t, rate: P.el._rate, restore: true, video: false }).catch(() => {});
+        native.call('audio.load', { url: epUrl(pod.audio), dl: pod.id, gen, at: P.el._t, rate: P.el._rate, restore: true, video: false }).catch(() => {});
       }
       updateMini(); updateEpisodeUI();
     };
@@ -749,6 +819,9 @@ function playerInit() {
       // Side-Button lock blink: native is holding media suspended for 350 ms to see if didEnterBackground follows.
       if (s.prepPending) return;
       YTW.bgHandoff = false;
+      if (Array.isArray(s.finishedAudioIds) && s.finishedAudioIds.length) {
+        reconcileFinishedAudio(s.finishedAudioIds);
+      }
       const pod = s.audioId ? S.articles.get(s.audioId) : null;
       const vid = s.ytArticleId ? S.articles.get(s.ytArticleId) : pairRole(S.articles.get(S.selectedId)).vid;
       if (pod && Number.isFinite(s.audioT) && s.audioT > 0) {
@@ -810,7 +883,7 @@ function playerInit() {
   $('#mini-back').onclick = () => skip(-15);
   $('#mini-fwd').onclick = () => skip(30);
   $('#mini-speed').onclick = cycleSpeed;
-  $('#mini-close').onclick = () => { au.pause(); savePos(); P.id = null; au.removeAttribute('src'); au.load(); S.settings.playing = null; saveSettings(); updateMini(); updateEpisodeUI(); };
+  $('#mini-close').onclick = () => { au.pause(); savePos(); P.id = null; au.removeAttribute('src'); au.load(); S.settings.playing = null; saveSettings(); updateMini(); updateEpisodeUI(); syncNativeAudioQueue(); };
   $('#mini-open').onclick = npShow;
   npInit();
   const seek = $('#mini-seek');
@@ -820,19 +893,40 @@ function playerInit() {
   if (S.settings.playing && S.articles.get(S.settings.playing)?.audio) {
     P.restoring = true; try { playEpisode(S.settings.playing, { autoplay: false }); } finally { P.restoring = false; }
   }
+  syncRemoteNext();
+  syncNativeAudioQueue();
+  if (NATIVE) {
+    native.call('audio.state').then(st => {
+      if (!st) return;
+      if (Array.isArray(st.finished) && st.finished.length) reconcileFinishedAudio(st.finished);
+      if (st.gen === -1 && st.key && st.key !== P.id && !st.handoffOwned && S.articles.get(st.key)?.audio && P.el instanceof NativeAudio) {
+        const ep = S.articles.get(st.key);
+        P.id = ep.id; P.pending = 0; ep.done = false;
+        S.settings.playing = ep.id; saveSettings();
+        P.el._src = ep.audio; P.el._gen = -1;
+        if (isFinite(st.t)) P.el._t = st.t;
+        if (st.d > 0) P.el.duration = st.d;
+        P.el.paused = !!st.paused;
+        P.el._rate = (Number.isFinite(st.rate) && st.rate > 0) ? st.rate : speedForFeed(ep.feedId);
+        updateMini(); updateEpisodeUI(); syncNativeAudioQueue();
+      }
+    }).catch(() => {});
+  }
   dlInit();
 }
 
 function playEpisode(id, { at = null, autoplay = true } = {}) {
   const a = S.articles.get(id); if (!a?.audio) return;
   const au = P.el;
-  if (P.id !== id) {
+  const switched = P.id !== id;
+  if (switched) {
     savePos();
     P.id = id; S.settings.playing = id; saveSettings();
     if (a.done && at == null) { a.done = false; a.pos = 0; }
     P.pending = at ?? (a.pos || 0);
     au.src = a.audio;
-    au.playbackRate = au.defaultPlaybackRate = S.settings.speed || 1;
+    const sp = speedForFeed(a.feedId);
+    au.playbackRate = au.defaultPlaybackRate = sp;
     const f = S.feedMap.get(a.feedId);
     if (NATIVE) au.setMeta({ title: a.title, artist: f?.title || '', art: a.image || f?.image || '' });
   } else if (at != null) { if (au.readyState) au.currentTime = at; else P.pending = at; }
@@ -840,11 +934,24 @@ function playEpisode(id, { at = null, autoplay = true } = {}) {
     if (!P.restoring) HUBS.onPlayStart(id);
     au.play().catch(e => { if (e.name !== 'AbortError') toast("Couldn't play this episode"); });
   }
+  if (switched) syncNativeAudioQueue();
   updateMini(); updateEpisodeUI();
 }
 function cycleSpeed() {
-  const sp = SPEEDS[(SPEEDS.indexOf(S.settings.speed || 1) + 1) % SPEEDS.length];
-  S.settings.speed = sp; saveSettings(); P.el.playbackRate = P.el.defaultPlaybackRate = sp; updateMini();
+  const a = P.id ? S.articles.get(P.id) : null;
+  const cur = speedForFeed(a?.feedId);
+  const idx = SPEEDS.indexOf(cur);
+  const sp = SPEEDS[(idx >= 0 ? idx + 1 : 0) % SPEEDS.length];
+  if (a?.feedId) {
+    S.settings.showSpeeds = isObj(S.settings.showSpeeds) ? { ...S.settings.showSpeeds } : {};
+    S.settings.showSpeeds[a.feedId] = sp;
+  } else {
+    S.settings.speed = sp;
+  }
+  saveSettings();
+  if (P.el) P.el.playbackRate = P.el.defaultPlaybackRate = sp;
+  updateMini();
+  syncNativeAudioQueue();
 }
 // the episode in the reader
 function showEpisode() {
@@ -889,6 +996,12 @@ function watchVideo(id) {
   if (nativeHas('video')) native.call('audio.video', { play: true }).catch(() => {});
 }
 function nextEpisode(id = P.id) {
+  if (typeof HUBS !== 'undefined') {
+    for (const qid of HUBS.orderedQueue('audio', id).all) {
+      const a = S.articles.get(qid);
+      if (a?.audio && !a.done && a.id !== id) return a;
+    }
+  }
   const i = S.list.indexOf(id);
   if (i >= 0) {
     for (let j = i + 1; j < S.list.length; j++) { const a = S.articles.get(S.list[j]); if (a?.audio && !a.done && a.id !== id) return a; }
@@ -909,14 +1022,60 @@ function playNextEpisode() {
   playEpisode(nx.id, { autoplay: true });
   toast(`Up next: ${nx.title}`, prevId ? 'Undo' : null, prevId ? () => playEpisode(prevId, { at: prevAt, autoplay: true }) : null);
 }
-function finishEpisode() {
+function reconcileFinishedAudio(ids) {
+  const list = (Array.isArray(ids) ? ids : []).filter(id => typeof id === 'string' && id);
+  if (!list.length) return;
+  let changed = false;
+  for (const id of list) {
+    const a = S.articles.get(id);
+    if (a && !a.done) {
+      a.done = true; a.pos = 0;
+      if (DL.get(id)?.state === 'done') dlRemove(id);
+      if (!a.read) { a.read = true; scheduleNavOnly(); }
+      markDirty(a); syncPairedState(a, { done: true, read: true });
+      HUBS.onPlayFinish(id);
+      updateItem(a);
+      changed = true;
+    } else {
+      HUBS.removeFromQueue(id);
+    }
+  }
+  if (changed) {
+    flush(); updateMini(); updateEpisodeUI(); widgetSnapshot();
+    if ($('#dlg-queue')?.open) renderQueueDialog();
+  }
+  syncNativeAudioQueue();
+  if (nativeHas('queue')) native.call('audio.ackFinished', { ids: list }).catch(() => {});
+}
+function finishEpisode(ev) {
   const a = S.articles.get(P.id); if (!a) return;
+  const wasDone = !!a.done;
+  const nativeAdvanced = !!(ev?.detail?.skipAdvance || P.el?._nativeAdvanced);
+  const nativeSleepStopped = !!ev?.detail?.sleepStopped;
   a.done = true; a.pos = 0;
   if (DL.get(a.id)?.state === 'done') dlRemove(a.id); // played: free the space
   if (!a.read) { a.read = true; scheduleNavOnly(); }
-  markDirty(a); syncPairedState(a, { done: true, read: true }); HUBS.onPlayFinish(a.id); updateItem(a); updateMini(); updateEpisodeUI(); widgetSnapshot();
+  if (!wasDone) {
+    markDirty(a); syncPairedState(a, { done: true, read: true }); HUBS.onPlayFinish(a.id);
+  }
+  updateItem(a); updateMini(); updateEpisodeUI(); widgetSnapshot();
+  if ($('#dlg-queue')?.open) renderQueueDialog();
+  if (nativeSleepStopped) return;
+  if (NP.sleepMins === 'end') {
+    NP.sleepMins = 0; NP.sleepAt = 0; clearInterval(NP.sleepTimer); NP.sleepTimer = 0;
+    if (NATIVE) native.call('audio.sleep', { secs: 0, endOfTrack: false }).catch(() => {});
+    npSync(); updateVideoUI(); syncNativeAudioQueue();
+    toast('Sleep timer: stopped at end of episode');
+    return;
+  }
+  if (nativeAdvanced) return;
   const nx = nextEpisode(a.id);
-  if (nx) toast('Episode finished', 'Play next', () => playEpisode(nx.id, { autoplay: true }));
+  if (S.settings.autoplayNext !== false && nx) {
+    playEpisode(nx.id, { autoplay: true });
+    toast(`Up next: ${nx.title}`, 'Undo', () => playEpisode(a.id, { at: 0, autoplay: true }));
+  } else if (nx) {
+    toast('Episode finished', 'Play next', () => playEpisode(nx.id, { autoplay: true }));
+  }
 }
 // progress readouts: mini player, reader episode header, lock screen
 function tick() {
@@ -946,8 +1105,11 @@ function updateMini() {
   const on = playing();
   $('#mini-play').innerHTML = ic(on ? 'pause' : 'play', 'fill');
   $('#mini-play').setAttribute('aria-label', on ? 'Pause' : 'Play'); $('#mini-play').title = on ? 'Pause' : 'Play';
-  $('#mini-speed').textContent = (S.settings.speed || 1) + '×';
-  $('#mini-speed').setAttribute('aria-label', `Playback speed, ${S.settings.speed || 1} times`);
+  const sp = speedForFeed(a.feedId);
+  const showName = S.feedMap.get(a.feedId)?.title || '';
+  $('#mini-speed').textContent = sp + '×';
+  $('#mini-speed').title = showName ? `Playback speed for ${showName}` : 'Playback speed';
+  $('#mini-speed').setAttribute('aria-label', showName ? `Playback speed for ${showName}, ${sp} times` : `Playback speed, ${sp} times`);
   $('#mini-open').setAttribute('aria-label', `${a.title}. Open the player`);
   tick(); npSync();
 }
@@ -997,7 +1159,7 @@ function linkTimestamps(root, dur) {
    as you slide away from it, the show notes' timestamps as chapter marks, large ±skips, double-tap the artwork,
    and ad skipping: each tap jumps a minute, Undo goes back to where the run of skips began. */
 const NP = { open: false, id: null, chapters: [], ticksFor: '', cur: -1, drag: null, run: null, runTimer: 0, taps: null, sleepAt: 0, sleepMins: 0, popping: false, after: null };
-const AD_STEP = 60, SLEEPS = [0, 15, 30, 45, 60];
+const AD_STEP = 60, SLEEPS = [0, 15, 30, 45, 60, 'end'];
 
 // "12:34 Topic" lines in the show notes → [{ t, label }]
 function episodeChapters(a, dur) {
@@ -1068,12 +1230,25 @@ function npSync() {
   }
   const on = playing();
   $('#np-play').innerHTML = ic(on ? 'pause' : 'play', on ? 'pause' : 'play'); $('#np-play').setAttribute('aria-label', on ? 'Pause' : 'Play');
-  $('#np-speed').textContent = (S.settings.speed || 1) + '×'; $('#np-speed').setAttribute('aria-label', `Playback speed, ${S.settings.speed || 1} times`);
-  const left = NP.sleepAt ? Math.max(1, Math.ceil((NP.sleepAt - Date.now()) / 60e3)) : 0;
-  $('#np-sleep').innerHTML = ic('moon') + (left ? left + ' min' : 'Sleep'); $('#np-sleep').classList.toggle('on', !!left);
-  $('#np-sleep').setAttribute('aria-label', left ? `Sleep timer, ${left} minute${left === 1 ? '' : 's'} left` : 'Sleep timer, off');
+  const sp = speedForFeed(a.feedId);
+  const showName = S.feedMap.get(a.feedId)?.title || '';
+  $('#np-speed').textContent = sp + '×';
+  $('#np-speed').title = showName ? `Playback speed for ${showName}` : 'Playback speed';
+  $('#np-speed').setAttribute('aria-label', showName ? `Playback speed for ${showName}, ${sp} times` : `Playback speed, ${sp} times`);
+  const endSleep = NP.sleepMins === 'end';
+  const left = !endSleep && NP.sleepAt ? Math.max(1, Math.ceil((NP.sleepAt - Date.now()) / 60e3)) : 0;
+  $('#np-sleep').innerHTML = ic('moon') + (endSleep ? 'End of show' : left ? left + ' min' : 'Sleep');
+  $('#np-sleep').classList.toggle('on', endSleep || !!left);
+  $('#np-sleep').setAttribute('aria-label', endSleep ? 'Sleep timer, end of current show' : left ? `Sleep timer, ${left} minute${left === 1 ? '' : 's'} left` : 'Sleep timer, off');
   const cb = $('#np-chapbtn'), list = $('#np-stage').classList.contains('chaps');
   cb.hidden = !NP.chapters.length; cb.innerHTML = ic('list') + 'Chapters'; cb.classList.toggle('on', list); cb.setAttribute('aria-pressed', list);
+  const qb = $('#np-queue');
+  if (qb) {
+    const qn = HUBS.orderedQueue('audio', a.id).all.length;
+    qb.innerHTML = ic('list') + (qn ? `Queue (${qn})` : 'Queue');
+    qb.classList.toggle('on', qn > 0);
+    qb.setAttribute('aria-label', qn ? `Up Next queue, ${qn} item${qn === 1 ? '' : 's'}` : 'Up Next queue');
+  }
   const vb = $('#np-video');
   const hasPairedVid = !!pairRole(a).vid;
   if (vb) { vb.hidden = !((a.mediaVideo && nativeHas('video')) || hasPairedVid); vb.innerHTML = ic('tv') + 'Video'; vb.setAttribute('aria-label', 'Watch video'); }
@@ -1121,15 +1296,33 @@ function adUndo() {
   NP.run = null; clearTimeout(NP.runTimer); seekTo(r.from); npSync();
 }
 function cycleSleep() {
-  const m = SLEEPS[(SLEEPS.indexOf(NP.sleepMins) + 1) % SLEEPS.length];
-  NP.sleepMins = m; NP.sleepAt = m ? Date.now() + m * 60e3 : 0;
-  clearInterval(NP.sleepTimer); if (m) NP.sleepTimer = setInterval(() => { if (Date.now() >= NP.sleepAt) sleepNow(); else npSync(); }, 15e3);
-  // in the app the page is frozen while locked, so the app keeps the timer too
-  if (NATIVE) native.call('audio.sleep', { secs: m * 60 }).catch(() => {});
-  npSync();
+  const idx = SLEEPS.indexOf(NP.sleepMins);
+  const m = SLEEPS[(idx >= 0 ? idx + 1 : 0) % SLEEPS.length];
+  NP.sleepMins = m;
+  clearInterval(NP.sleepTimer); NP.sleepTimer = 0;
+  if (m === 'end') {
+    NP.sleepAt = 0;
+    if (NATIVE) native.call('audio.sleep', { secs: 0, endOfTrack: true }).catch(() => {});
+    toast('Sleep timer: end of current show');
+  } else {
+    NP.sleepAt = m ? Date.now() + m * 60e3 : 0;
+    if (m) NP.sleepTimer = setInterval(() => { if (Date.now() >= NP.sleepAt) sleepNow(); else npSync(); }, 15e3);
+    // in the app the page is frozen while locked, so the app keeps the timer too
+    if (NATIVE) native.call('audio.sleep', { secs: m * 60, endOfTrack: false }).catch(() => {});
+    toast(m ? `Sleep timer: ${m} min` : 'Sleep timer off');
+  }
+  npSync(); updateVideoUI();
+  if ($('#dlg-queue')?.open) renderQueueDialog();
+  syncNativeAudioQueue();
 }
 // in the app the app's timer has already paused (and the listener may have resumed since): only clear the page's
-function sleepNow() { NP.sleepAt = 0; NP.sleepMins = 0; clearInterval(NP.sleepTimer); if (!NATIVE) P.el.pause(); npSync(); }
+function sleepNow() {
+  NP.sleepAt = 0; NP.sleepMins = 0; clearInterval(NP.sleepTimer); NP.sleepTimer = 0;
+  if (!NATIVE) P.el.pause();
+  npSync(); updateVideoUI();
+  if ($('#dlg-queue')?.open) renderQueueDialog();
+  syncNativeAudioQueue();
+}
 function npFlash(right, text) {
   const f = $(right ? '#np-flash-r' : '#np-flash-l'); f.textContent = text;
   f.classList.add('on'); clearTimeout(f._t); f._t = setTimeout(() => f.classList.remove('on'), 450);
@@ -1149,6 +1342,7 @@ function npInit() {
   $('#np-speed').onclick = cycleSpeed;
   $('#np-sleep').onclick = cycleSleep;
   $('#np-chapbtn').onclick = () => { $('#np-stage').classList.toggle('chaps'); npSync(); $('#np-chaps .cur')?.scrollIntoView({ block: 'center' }); };
+  if ($('#np-queue')) $('#np-queue').onclick = () => openQueueDialog('audio');
   $('#np-video').onclick = () => watchVideo(P.id);
   $('#np-next').onclick = playNextEpisode;
   $('#np-chaps').addEventListener('click', e => { const b = e.target.closest('[data-t]'); if (b) playEpisode(P.id, { at: +b.dataset.t }); });
@@ -1712,6 +1906,8 @@ function visibleArticles() {
   return arr;
 }
 function ytClearActive(save = true) {
+  ytCancelCountdown();
+  ytClearReuse();
   const cur = getItem(S.selectedId);
   if (cur && pairRole(cur).vid) {
     if (save) ytSavePos(cur, true);
@@ -1967,10 +2163,10 @@ function itemHtml(a, v = 'row') {
   let acts = '';
   if (audHub) {
     const qd = HUBS.isQueued(a.id);
-    acts = `<div class="item-acts"><button type="button" class="iact" data-act="playrow" data-aid="${esc(a.id)}" aria-label="${esc('Play now: ' + a.title)}">${ic('play', 'fill')}</button><button type="button" class="iact${qd ? ' on' : ''}" data-act="qnext" data-aid="${esc(a.id)}" data-kind="audio" aria-pressed="${qd}" aria-label="${esc((qd ? 'Remove from Up Next: ' : 'Play next: ') + a.title)}">${ic(qd ? 'check' : 'plus')}</button></div>`;
+    acts = `<div class="item-acts"><button type="button" class="iact" data-act="playrow" data-aid="${esc(a.id)}" aria-label="${esc('Play now: ' + a.title)}">${ic('play', 'fill')}</button><button type="button" class="iact${qd ? ' on' : ''}" data-act="qnext" data-aid="${esc(a.id)}" data-kind="audio" aria-pressed="${qd}" aria-label="${esc((qd ? 'In Up Next: ' : 'Play next: ') + a.title)}">${ic(qd ? 'check' : 'plus')}</button></div>`;
   } else if (vidHub) {
     const qd = HUBS.isQueued(a.id);
-    acts = `<div class="item-acts"><button type="button" class="iact${qd ? ' on' : ''}" data-act="qnext" data-aid="${esc(a.id)}" data-kind="video" aria-pressed="${qd}" aria-label="${esc((qd ? 'Remove from Up Next: ' : 'Play next: ') + a.title)}">${ic(qd ? 'check' : 'plus')}</button></div>`;
+    acts = `<div class="item-acts"><button type="button" class="iact${qd ? ' on' : ''}" data-act="qnext" data-aid="${esc(a.id)}" data-kind="video" aria-pressed="${qd}" aria-label="${esc((qd ? 'In Up Next: ' : 'Play next: ') + a.title)}">${ic(qd ? 'check' : 'plus')}</button></div>`;
   }
   if (v === 'row') return `<li class="${cls}" data-id="${esc(a.id)}" data-v="row">${inner}<div class="row"><div class="txt">${meta}${title}</div>${img('thumb')}</div></div>${acts}</li>`;
   const badge = paired ? `<span class="badge">${ic('play', 'fill')}${ic('headphones')}${left || 'Paired'}</span>`
@@ -2132,18 +2328,104 @@ function renderReader() {
   }
   const r = readerHtml(a);
   if (r.vidArt && YTW.autoplayNext === r.vidArt.id) YTW.autoplayNext = ''; // asked to start playing: this is it
-  // the pager already built this page in a neighbor pane (pictures decoded): move it in rather than build it again,
-  // then put the real player back where its still picture is
-  const pre = pgTake(a.id, r.still);
-  if (pre) {
-    body.replaceChildren(pre);
-    const st = r.player !== r.stillPlayer && $(':scope > .player.still', pre);
-    if (st) { st.insertAdjacentHTML('beforebegin', r.player); st.remove(); }
-  } else body.innerHTML = r.html;
+  const rf = YTW.reuseFrame && r.vid && YTW.reuseFrame.targetVid === r.vid ? YTW.reuseFrame : null;
+  if (rf) YTW.reuseFrame = null;
+  else if (YTW.reuseFrame) ytClearReuse();
+  let reused = false;
+  if (rf) {
+    const curPost = $(':scope > .post', body);
+    const curPlayer = curPost && $(':scope > .player', curPost);
+    if (curPlayer && curPlayer.contains(rf.el)) {
+      const tpl = document.createElement('template');
+      tpl.innerHTML = r.html;
+      const newPost = tpl.content.firstElementChild;
+      const newPlayer = newPost && $(':scope > .player', newPost);
+      if (newPlayer) {
+        const before = [], after = [];
+        let seen = false;
+        for (const n of [...newPost.childNodes]) {
+          if (n === newPlayer) { seen = true; continue; }
+          if (seen) after.push(n); else before.push(n);
+        }
+        while (curPlayer.previousSibling) curPlayer.previousSibling.remove();
+        while (curPlayer.nextSibling) curPlayer.nextSibling.remove();
+        if (before.length) curPlayer.before(...before);
+        if (after.length) curPlayer.after(...after);
+        reused = true;
+      }
+    }
+  }
+  if (!reused) {
+    // the pager already built this page in a neighbor pane (pictures decoded): move it in rather than build it again,
+    // then put the real player back where its still picture is
+    const pre = pgTake(a.id, r.still);
+    if (pre) {
+      body.replaceChildren(pre);
+      if (rf) {
+        const st = $(':scope > .player.still', pre);
+        const wrap = document.createElement('div'); wrap.className = 'player'; wrap.append(rf.el);
+        if (st) st.replaceWith(wrap);
+        else $(':scope > .player', pre)?.replaceWith(wrap);
+        reused = true;
+      } else {
+        const st = r.player !== r.stillPlayer && $(':scope > .player.still', pre);
+        if (st) { st.insertAdjacentHTML('beforebegin', r.player); st.remove(); }
+      }
+    } else {
+      body.innerHTML = r.html;
+      if (rf) {
+        const slot = $(':scope .post > .player iframe[data-ytw]', body);
+        if (slot) slot.replaceWith(rf.el);
+        else $(':scope .post > .player', body)?.replaceChildren(rf.el);
+        reused = true;
+      }
+    }
+  }
+  if (reused && rf) {
+    const el = rf.el, targetVid = r.vid, start = rf.start;
+    el.title = a.title || '';
+    el.dataset.ytw = targetVid;
+    el.dataset.ready = '';
+    const curFrame = [...YTW.frames.values()].find(x => x.el === el);
+    if (curFrame) { curFrame.state = -1; curFrame.t = start; curFrame.d = 0; curFrame.endedNotified = false; curFrame.lastSave = 0; }
+    ytPost(el, 'load', { v: targetVid, t: start });
+    if (YTW.reuseTimer) clearTimeout(YTW.reuseTimer);
+    YTW.reuseTarget = targetVid;
+    YTW.reuseTimer = setTimeout(() => {
+      YTW.reuseTimer = 0;
+      if (el.isConnected && el.dataset.ytw === targetVid && el.dataset.ready !== '1') {
+        el.src = ytWrapUrl(targetVid, start, true);
+      }
+    }, 1500);
+  }
   const { aud, vid, directVid, durVal } = r;
   if (aud || vid || directVid) linkTimestamps($('.content', body), durVal);
   if (aud) updateEpisodeUI();
+  if (directVid && !NATIVE) {
+    const vel = $('.player video', body);
+    if (vel) {
+      vel.addEventListener('play', () => { ytCancelCountdown(); HUBS.onPlayStart(a.id); });
+      vel.addEventListener('ended', () => {
+        a.done = true; a.pos = 0;
+        if (!a.read) { a.read = true; scheduleNavOnly(); }
+        markDirty(a); syncPairedState(a, { done: true, read: true }); flush();
+        HUBS.onPlayFinish(a.id); updateItem(a);
+        if (NP.sleepMins === 'end') {
+          NP.sleepMins = 0; NP.sleepAt = 0; clearInterval(NP.sleepTimer); NP.sleepTimer = 0;
+          npSync(); syncNativeAudioQueue();
+          toast('Sleep timer: stopped at end of video');
+        } else if (S.settings.autoplayNext !== false) {
+          const nx = ytNextItem(a.id);
+          if (nx) ytStartCountdown(nx, a.id);
+        } else {
+          const nx = ytNextItem(a.id);
+          if (nx) toast('Video finished', 'Play next', () => ytAdvance(true, nx));
+        }
+      });
+    }
+  }
   if (vid) { ytWatch(body); updateVideoUI(); wireToolbar($('.vctl', body)); }
+  ytRenderCountdown();
   doctorSync(true);
   updateReaderBar();
 }
@@ -2287,10 +2569,12 @@ function videoBar(a, pod = null, id = S.selectedId) {
       <button type="button" class="btn vad" data-act="ytad" title="Skip ahead 1 minute"></button>
       <button type="button" class="btn vundo" data-act="ytundo" title="Go back to where you started skipping" aria-label="Undo skipping" hidden>Undo</button>
       ${nx ? `<button type="button" class="iconbtn vbtn" data-act="ytnext" title="Next: ${esc(nx.title)}" aria-label="Next video: ${esc(nx.title)}">${ic('next')}</button>` : ''}
+      <button type="button" class="iconbtn vbtn" data-act="vqueue" title="Up Next queue" aria-label="Up Next queue">${ic('list')}</button>
     </div>
     ${pairCard}
     <div class="vplat">
       <button type="button" class="vlink" data-act="ytopen"></button>
+      <button type="button" class="vlink" data-act="vsleep" title="Sleep timer" aria-label="Sleep timer, off">${ic('moon')}Sleep</button>
       ${hasApp && qn > 1 ? `<button type="button" class="vlink" data-act="ytqueue" aria-label="Queue ${qn} unread videos in YouTube">${ic('list')}Queue ${qn} in YouTube</button>` : ''}
       ${!a.virtVideo && !pf && !f?.home ? `<button type="button" class="vlink" data-act="pairfeed" data-fid="${esc(a.feedId)}">${ic('link')}Pair podcast…</button>` : ''}
     </div>
@@ -2337,6 +2621,15 @@ function vbarLabels(bar, { a, pod, t, d, on, f }) {
     op.innerHTML = ic('external') + (cont ? `Continue in YouTube at ${fmtTime(t)}` : 'Open in YouTube');
     op.setAttribute('aria-label', cont ? `Continue in YouTube at ${fmtTime(t)}` : 'Open in YouTube');
   }
+  const vs = $('[data-act=vsleep]', bar);
+  if (vs) {
+    const endSleep = NP.sleepMins === 'end';
+    const left = !endSleep && NP.sleepAt ? Math.max(1, Math.ceil((NP.sleepAt - Date.now()) / 60e3)) : 0;
+    vs.innerHTML = ic('moon') + (endSleep ? 'End of show' : left ? `${left}m left` : 'Sleep');
+    vs.classList.toggle('on', endSleep || !!left);
+    vs.setAttribute('aria-label', endSleep ? 'Sleep timer, end of current show' : left ? `Sleep timer, ${left} minute${left === 1 ? '' : 's'} left` : 'Sleep timer, off');
+  }
+  ytRenderCountdown();
 }
 function updateReaderBar() {
   miniDup(); // another article: the mini player may be needed again
@@ -2526,6 +2819,8 @@ function bindPager() {
 function selectArticle(id, { fromList = false } = {}) {
   const prev = getItem(S.selectedId);
   const a = getItem(id); if (!a) return;
+  ytCancelCountdown();
+  if (!YTW.reuseFrame || YTW.reuseFrame.targetVid !== pairRole(a).vid?.video) ytClearReuse();
   const samePairVid = prev && pairRole(prev).vid?.id && pairRole(prev).vid?.id === pairRole(a).vid?.id;
   if (prev && prev.id !== id && pairRole(prev).vid) {
     if (!samePairVid) ytSavePos(prev, true);
@@ -3695,8 +3990,10 @@ function syncSettingsUI() {
   const s = S.settings;
   $$('dialog [data-set]').forEach(el => {
     const k = el.dataset.set;
-    if (el.classList.contains('seg')) $$('button', el).forEach(b => { b.classList.toggle('on', b.dataset.v === String(s[k])); b.setAttribute('aria-pressed', b.dataset.v === String(s[k])); });
-    else if (el.type === 'checkbox') el.checked = !!s[k];
+    if (el.classList.contains('seg')) {
+      const sv = typeof s[k] === 'boolean' ? (s[k] ? '1' : '0') : String(s[k]);
+      $$('button', el).forEach(b => { b.classList.toggle('on', b.dataset.v === sv); b.setAttribute('aria-pressed', b.dataset.v === sv); });
+    } else if (el.type === 'checkbox') el.checked = !!s[k];
     else el.value = s[k];
   });
   $('#fs-val').textContent = s.fontSize + 'px' + (IN_APP && +document.documentElement.dataset.dt ? ` ${+document.documentElement.dataset.dt > 0 ? '+' : '−'} ${Math.abs(+document.documentElement.dataset.dt)} (iPhone text size)` : '');
@@ -3714,6 +4011,8 @@ function syncSettingsUI() {
   if ($('#s-doctor-row')) $('#s-doctor-row').hidden = !nativeHas('doctor');
 }
 function setSetting(k, v) {
+  if (k === 'airpodsNext') v = v === true || v === 1 || v === '1';
+  if (k === 'autoplayNext') v = !!v;
   S.settings[k] = v; saveSettings(); applyTheme(); syncSettingsUI();
   if (k === 'filter') S.sticky.clear();
   if (['sort', 'groupBy', 'layout', 'filter'].includes(k)) { if (k !== 'sort') S.collapsedGroups.clear(); renderNav(); renderList(); }
@@ -3723,6 +4022,8 @@ function setSetting(k, v) {
   if (/^dl|^offline/.test(k)) curate();
   if (k === 'ytPlaysInline' && pairRole(getItem(S.selectedId)).vid) renderReader();
   if (k === 'pocketHandoff' || k === 'autoResumeVideo') { doctorSync(true); updateVideoUI(); }
+  if (k === 'autoplayNext') syncNativeAudioQueue();
+  if (k === 'airpodsNext') syncRemoteNext();
 }
 
 /* ---------- auto refresh ---------- */
@@ -3810,7 +4111,12 @@ function bind() {
     if (act === 'startwalk') { hubStartWalk(); return; }
     if (act === 'watchhero') {
       const aid = actEl.dataset.aid, a = getItem(aid);
-      if (a) { const v = pairRole(a).vid || a; YTW.autoplayNext = v.id; selectArticle(aid); }
+      if (a) {
+        const cands = hubVideoCandidates(S.view);
+        const sessionItems = [a, ...cands.picks.filter(x => x.id !== aid)];
+        HUBS.startSession('video', sessionItems);
+        const v = pairRole(a).vid || a; YTW.autoplayNext = v.id; selectArticle(aid);
+      }
       return;
     }
     if (act === 'openitem') { if (actEl.dataset.aid) selectArticle(actEl.dataset.aid); return; }
@@ -3916,6 +4222,10 @@ function bind() {
     if (b.dataset.act === 'ytad') ytAdSkip();
     if (b.dataset.act === 'ytundo') ytAdUndo();
     if (b.dataset.act === 'ytnext') ytAdvance();
+    if (b.dataset.act === 'vqueue') openQueueDialog('video');
+    if (b.dataset.act === 'vsleep') cycleSleep();
+    if (b.dataset.act === 'vnextnow') ytPlayNow();
+    if (b.dataset.act === 'vnextcancel') ytCancelCountdown();
     if (b.dataset.act === 'ythandoff') { const { a } = ytCurrent(); toggleSessionHandoff(a); }
     if (b.dataset.act === 'ytsync') { YTW.showSyncBar = !YTW.showSyncBar; updateVideoUI(); }
     if (b.dataset.act === 'ytsyncadj') { const { a } = ytCurrent(); if (a) { haptic('light'); setEpOffset(a.id, a.feedId, epOffset(a.id, a.feedId) + (+b.dataset.dt || 0)); } }
@@ -4267,6 +4577,30 @@ function bind() {
     }
   };
   $('#pair-add').onclick = () => { $('#dlg-pair').close(); openAdd(); };
+  $('#dlg-queue')?.addEventListener('click', e => {
+    const b = e.target.closest('[data-qact]'); if (!b) return;
+    const act = b.dataset.qact, id = b.dataset.aid || '', kind = HUBS.queueKind;
+    if (act === 'sleep') { cycleSleep(); return; }
+    if (act === 'reset') { HUBS.resetQueueToTimely(kind); return; }
+    if (act === 'clear') { HUBS.clearQueue(kind); return; }
+    if (!id) return;
+    if (act === 'up') HUBS.moveInQueue(id, -1, kind);
+    else if (act === 'down') HUBS.moveInQueue(id, 1, kind);
+    else if (act === 'remove') { HUBS.removeFromQueue(id, kind); toast('Removed from Up Next'); }
+    else if (act === 'play') {
+      const it = getItem(id); if (!it) return;
+      $('#dlg-queue').close();
+      if (kind === 'video') {
+        const v = pairRole(it).vid || it;
+        YTW.autoplayNext = v.id;
+        selectArticle(it.id);
+      } else {
+        playEpisode(it.id, { autoplay: true });
+        if (isPhone()) npShow();
+      }
+    }
+  });
+  $('#q-autoplay')?.addEventListener('change', e => setSetting('autoplayNext', e.target.checked));
   $('#s-doctor').onclick = () => openDoctorDialog();
   $('#doc-refresh').onclick = () => refreshDoctorDialog();
   $('#doc-clear').onclick = async () => {
@@ -4361,7 +4695,7 @@ function bind() {
     })) return;
     if (NATIVE) await native.call('audio.unload').catch(() => {});
     if (nativeHas('doctor')) await native.call('doctor.reset').catch(() => {});
-    ['feedme.feeds', 'feedme.settings', 'feedme.gone', 'feedme.stars', 'feedme.acct', 'feedme.local', 'feedme.icons', 'feedme.picked', 'feedme.schema'].forEach(k => localStorage.removeItem(k)); DB.clear(); location.reload();
+    ['feedme.feeds', 'feedme.settings', 'feedme.gone', 'feedme.stars', 'feedme.acct', 'feedme.local', 'feedme.icons', 'feedme.picked', 'feedme.schema', 'feedme.queue', 'feedme.upnext'].forEach(k => localStorage.removeItem(k)); DB.clear(); location.reload();
   };
 
   $$('dialog [data-close]').forEach(b => b.onclick = () => b.closest('dialog').close());
@@ -5867,10 +6201,20 @@ function sendSnapshot() {
   const c = counts(), arts = [...S.articles.values()].filter(a => S.feedMap.has(a.feedId)).sort((a, b) => (b.date || 0) - (a.date || 0));
   const episode = ep => { if (!ep) return null; const f = S.feedMap.get(ep.feedId), art = ep.image || f?.image;
     return { id: ep.id, title: ep.title || '', show: f?.title || '', url: epUrl(ep.audio), art: art ? epUrl(art) : null, position: ep.pos || 0, duration: ep.dur || 0 }; };
-  const [ep1, ep2] = arts.filter(a => a.audio && !a.done).slice(0, 2); // `next`: for when the newest ends while this page is frozen
+  const manualIds = typeof HUBS !== 'undefined' ? HUBS.loadQueue().audioManual : [];
+  const manualEps = manualIds.map(id => S.articles.get(id)).filter(a => a && a.audio && !a.done && S.feedMap.has(a.feedId));
+  const walkEps = typeof walkQueueEpisodes === 'function' ? walkQueueEpisodes({ type: 'all' }, { ignoreFilters: true }).filter(a => a && a.audio && !a.done && S.feedMap.has(a.feedId)) : [];
+  const fallbackEps = arts.filter(a => a.audio && !a.done);
+  const pickedEps = [], seenEp = new Set();
+  for (const a of [...manualEps, ...walkEps, ...fallbackEps]) {
+    if (seenEp.has(a.id)) continue;
+    seenEp.add(a.id); pickedEps.push(a);
+    if (pickedEps.length >= 2) break;
+  }
+  const [ep1, ep2] = pickedEps;
   const folders = [...new Set(S.feeds.map(f => (f.folder || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
   const feedUrls = [...new Set(S.feeds.map(f => f.url).filter(Boolean))];
-  const snap = { unread: c.total, starred: c.starred, rate: S.settings.speed || 1,
+  const snap = { unread: c.total, starred: c.starred, rate: speedForFeed(ep1?.feedId),
     headlines: arts.filter(a => !a.read).slice(0, 6).map(a => ({ id: a.id, title: a.title || '', source: S.feedMap.get(a.feedId)?.title || '', date: a.date || 0 })),
     latest: episode(ep1), next: episode(ep2), shows: widgetShows(c.byFeed), folders, feedUrls };
   const j = JSON.stringify(snap);
@@ -5913,8 +6257,25 @@ function showList(byFeed = counts().byFeed, { limit = 0, kind = 'all' } = {}) {
   out.sort((a, b) => b.priority - a.priority || b.unread - a.unread || b.last - a.last);
   return (limit ? out.slice(0, limit) : out).map(({ last, ...s }) => s);
 }
-// The Listening widget's grid (after two hours without playback): up to 12 shows, priority first, then most unread.
-const widgetShows = byFeed => showList(byFeed, { limit: 12 });
+// The Listening widget's grid (after two hours without playback): up to 12 shows, priority first, then freshest timely unread episode, then unread count.
+function timelyShowScore(f, unread, bestByFeed) {
+  const best = bestByFeed?.get(f.id) || 0;
+  return (f.priority ? 1e6 : 0) + best * 1000 + Math.min(999, unread || 0);
+}
+const widgetShows = byFeed => {
+  const bestByFeed = new Map();
+  if (typeof timelyScore === 'function') {
+    const now = Date.now();
+    for (const a of S.articles.values()) {
+      if (a.read || a.done || (!a.audio && !a.video)) continue;
+      const sc = timelyScore(a, now);
+      if (sc > (bestByFeed.get(a.feedId) || 0)) bestByFeed.set(a.feedId, sc);
+    }
+  }
+  const list = showList(byFeed);
+  list.sort((a, b) => timelyShowScore(b, b.unread, bestByFeed) - timelyShowScore(a, a.unread, bestByFeed));
+  return list.slice(0, 12);
+};
 function intentsInit() {
   if (!APP_INTENTS) return;
   window.native.on('intent', appIntent);
@@ -6008,6 +6369,8 @@ async function init() {
   if (place) { if (!restoreAnchor(place.anchors || [])) $('#list').scrollTop = place.top || 0; }
   if (firstPick) welcomeOpen(TOPICS(), { topics: true });
   S.ready = true;
+  syncRemoteNext();
+  syncNativeAudioQueue();
   S.lastRefresh = Math.max(0, ...S.feeds.map(f => f.lastFetched || 0));
   scheduleAuto();
   // refresh on every launch unless we just did; failed or never-fetched feeds always get another try
