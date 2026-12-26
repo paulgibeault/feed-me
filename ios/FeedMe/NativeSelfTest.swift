@@ -48,7 +48,9 @@ enum NativeSelfTest {
             case "picker": await picker(web)
             case "intents": await intents(web)
             case "cold", "cold-resume", "cold-unknown": await cold(web)
-            case "hardening": await hardening(web)
+            case "hardening":
+                await hardening(web)
+                await queueTests(web)
             default: break
             }
             NSLog("SELFTEST native-done")
@@ -363,6 +365,130 @@ enum NativeSelfTest {
         out["bridge"] = bridge ?? NSNull()
         d.removeObject(forKey: key)
         log("hardening", out)
+    }
+
+    private static func queueTests(_ web: WKWebView) async {
+        let base = (UserDefaults.standard.string(forKey: "FeedMeNativeFeed") ?? "").replacingOccurrences(of: "feed.xml", with: "")
+        let u1 = URL(string: base + "episode.m4a")!, u2 = URL(string: base + "episode2.m4a")!
+        let a = AudioEngine.shared
+        let origOnEvent = a.onEvent
+        defer {
+            a.onEvent = origOnEvent
+            PocketHandoff.shared.reset()
+            a.selfTestResetQueue()
+            a.unload()
+            UserDefaults.standard.removeObject(forKey: "feedme.audio.saved")
+        }
+
+        var bad: [String] = []
+        func check(_ ok: Bool, _ msg: String) { if !ok { bad.append(msg) } }
+
+        a.unload()
+        a.selfTestResetQueue()
+        PocketHandoff.shared.reset()
+        UserDefaults.standard.removeObject(forKey: "feedme.audio.saved")
+
+        let q1 = AudioEngine.QueuedItem(id: "q1", url: u1, title: "Q1", show: "S", art: nil, at: 0, rate: 1, video: false, ytArticleId: nil, ytVideoId: nil, syncOffset: 0)
+        let q2 = AudioEngine.QueuedItem(id: "q2", url: u2, title: "Q2", show: "S", art: nil, at: 5, rate: 1, video: false, ytArticleId: "art-2", ytVideoId: "vid12345678", syncOffset: 3)
+        let q3 = AudioEngine.QueuedItem(id: "q3", url: u1, title: "Q3", show: "S", art: nil, at: 0, rate: 1, video: false, ytArticleId: nil, ytVideoId: nil, syncOffset: 0)
+
+        var events: [(String, [String: Any])] = []
+        a.onEvent = { type, st in
+            events.append((type, st))
+            origOnEvent?(type, st)
+        }
+
+        // Default remote next state + toggling with empty/populated queue
+        check(!a.remoteNextEnabled && !a.nextTrackEnabled, "remoteNext defaults to false")
+        _ = a.load(url: u1, key: "q1", gen: -1, at: 0, rate: 1, restore: false)
+        a.setQueue([q1, q2, q3], autoplay: true, sleepAtEnd: false)
+        check(!a.nextTrackEnabled, "nextTrack stays false when remoteNextEnabled is false")
+        a.setRemoteNextEnabled(true)
+        check(a.nextTrackEnabled, "nextTrack true when enabled and next item exists")
+        a.setQueue([], autoplay: true, sleepAtEnd: false)
+        check(!a.nextTrackEnabled, "nextTrack false when queue empty")
+
+        // nextQueueItem duplicate IDs & wrap-free progression
+        a.setQueue([q1, q2, q2, q3], autoplay: true, sleepAtEnd: false)
+        check(a.nextQueueItem(after: "q2")?.id == "q3", "nextQueueItem skips duplicate cur ID")
+        check(a.nextQueueItem(after: "q3") == nil, "nextQueueItem does not wrap past end")
+        check(a.nextQueueItem(after: "missing")?.id == "q1", "nextQueueItem falls back to first when cur missing")
+
+        // Auto-advance on ended() + finishedKeys persistence
+        a.setQueue([q1, q2, q3], autoplay: true, sleepAtEnd: false)
+        events.removeAll()
+        a.selfTestTriggerEnded()
+        let persisted1 = UserDefaults.standard.stringArray(forKey: "feedme.audio.finished") ?? []
+        let ended1 = events.first { $0.0 == "ended" }?.1
+        let adv1 = events.first { $0.0 == "advanced" }?.1
+        check(a.currentKey == "q2", "auto-advance moved to q2 (got \(a.currentKey ?? "nil"))")
+        check(a.finishedKeys == ["q1"] && persisted1 == ["q1"], "q1 persisted in finishedKeys")
+        check(ended1?["finishedId"] as? String == "q1" && ended1?["advancedTo"] as? String == "q2", "ended event reports finishedId and advancedTo")
+        check(adv1?["id"] as? String == "q2" && adv1?["reason"] as? String == "ended", "advanced event reports q2/ended")
+
+        // sleepAtEnd stops auto-advance and clears itself
+        a.sleep(after: 60)
+        a.setSleepAtEnd(true)
+        check(a.sleepAtEnd && (a.state()["sleepAtEnd"] as? Bool) == true, "sleepAtEnd exposed in state()")
+        events.removeAll()
+        a.selfTestTriggerEnded()
+        let ended2 = events.first { $0.0 == "ended" }?.1
+        check(a.currentKey == "q2" && a.isAtEnd && !a.sleepAtEnd, "sleepAtEnd stopped advance and cleared flag")
+        check(ended2?["sleepStopped"] as? Bool == true && ended2?["finishedId"] as? String == "q2", "sleepAtEnd ended event payload")
+        check(a.finishedKeys == ["q1", "q2"], "q2 added to finishedKeys")
+
+        // state() keys + ackFinished
+        let st = a.state()
+        check(st["key"] as? String == "q2" && (st["finished"] as? [String]) == ["q1", "q2"], "state() includes key and finished")
+        a.ackFinished(["q1"])
+        check(a.finishedKeys == ["q2"] && UserDefaults.standard.stringArray(forKey: "feedme.audio.finished") == ["q2"], "ackFinished clears q1")
+
+        // PocketHandoff.didAdvanceInPocket: paired keeps active & updates pair; audio-only goes idle; foreground carries finishedAudioIds
+        PocketHandoff.shared.selfTestPair(audioId: "q1", audioUrl: u1.absoluteString, ytTime: 10, playing: true)
+        _ = PocketHandoff.shared.handleAppBackground(webInFullscreenOrPiP: false)
+        check(PocketHandoff.shared.isActive, "handoff entered active")
+        PocketHandoff.shared.didAdvanceInPocket(to: q2)
+        check(PocketHandoff.shared.isActive && PocketHandoff.shared.pair.ytArticleId == "art-2"
+              && PocketHandoff.shared.pair.ytVideoId == "vid12345678" && PocketHandoff.shared.pair.audioId == "q2"
+              && PocketHandoff.shared.pair.syncOffset == 3 && PocketHandoff.shared.pair.ytTime == 5,
+              "didAdvanceInPocket updated paired episode")
+        PocketHandoff.shared.didAdvanceInPocket(to: q3)
+        check(PocketHandoff.shared.phase == .idle && !PocketHandoff.shared.isActive, "didAdvanceInPocket went idle on audio-only item")
+        let fg = PocketHandoff.shared.handleAppForeground(canResumeWeb: true)
+        check((fg["finishedAudioIds"] as? [String]) == ["q2"], "non-active foreground carries finishedAudioIds")
+
+        a.ackFinished(["q2"])
+        check(a.finishedKeys.isEmpty && (UserDefaults.standard.stringArray(forKey: "feedme.audio.finished") ?? []).isEmpty, "ackFinished clears q2")
+
+        // FeedList enum cases
+        check(FeedList(rawValue: "articles") == .articles && FeedList(rawValue: "video") == .video, "FeedList includes articles and video")
+
+        // Bridge contract checks (caps, audio.queue skipping invalid URLs, audio.remoteNext, audio.sleep, audio.ackFinished)
+        let br = await js(web, """
+            const hasCap = !!(window.native?.caps?.includes('queue'));
+            await native.call('audio.queue', {
+              items: [
+                { id: 'bad1', url: 'javascript:alert(1)' },
+                { id: '', url: base + 'episode.m4a' },
+                { id: 'bq1', url: base + 'episode.m4a', title: 'BQ1', show: 'BS', at: -5, rate: -1 },
+                { id: 'bq2', url: base + 'episode2.m4a', title: 'BQ2', show: 'BS', at: 2, rate: 1.5, ytArticleId: 'a2', ytVideoId: 'vid12345678', syncOffset: 4 }
+              ],
+              autoplay: true,
+              sleepAtEnd: false
+            });
+            await native.call('audio.remoteNext', { enabled: true });
+            await native.call('audio.sleep', { endOfTrack: true, secs: 60 });
+            const st1 = await native.call('audio.state', {});
+            await native.call('audio.sleep', { secs: 0, endOfTrack: false });
+            const st2 = await native.call('audio.state', {});
+            await native.call('audio.ackFinished', { ids: ['bq1'] });
+            return { hasCap, sleep1: st1.sleepAtEnd, sleep2: st2.sleepAtEnd };
+            """, ["base": base]) as? [String: Any] ?? [:]
+        check(br["hasCap"] as? Bool == true, "Bridge caps includes queue")
+        check(a.queue.map(\.id) == ["bq1", "bq2"] && a.queue.first?.at == 0 && a.queue.first?.rate == 1, "audio.queue skips invalid items and sanitizes values")
+        check(a.remoteNextEnabled && br["sleep1"] as? Bool == true && br["sleep2"] as? Bool == false, "audio.remoteNext and audio.sleep endOfTrack")
+
+        log("queue", ["status": bad.isEmpty ? "ok" : "FAILED: " + bad.joined(separator: "; "), "checks": bad.isEmpty ? "all passed" : bad, "queueIds": a.queue.map(\.id)])
     }
 
     // MARK: helpers
