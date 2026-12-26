@@ -658,6 +658,7 @@ function pairedArticle(a) {
 }
 function pairRole(a) {
   if (!a) return { vid: null, pod: null, art: null };
+  if (a.virtVideo && a.video) return { vid: a, pod: null, art: null };
   const partner = pairedArticle(a);
   const eq = equivOf(a);
   if (a.video && !a.virtVideo) return { vid: a, pod: partner?.audio && !partner.mediaVideo ? partner : null, art: eq.art };
@@ -1505,7 +1506,7 @@ function doctorSync(force = false) {
   const now = Date.now();
   if (!force && now - YTW.lastDocSync < 900) return;
   YTW.lastDocSync = now;
-  const sel = S.articles.get(S.selectedId);
+  const sel = getItem(S.selectedId);
   const { vid, pod } = pairRole(sel);
   const el = vid ? $('#rbody .post > .player iframe[data-ytw]') : null;
   const f = el ? [...YTW.frames.values()].find(x => x.el === el) || null : null;
@@ -1836,7 +1837,7 @@ async function openDoctorDialog() {
 // a player page that never says it's there (offline, blocked) or a video YouTube won't play: the picture link instead
 function ytFallback(el) {
   if (!el?.isConnected) return;
-  const { pod } = pairRole(S.articles.get(S.selectedId));
+  const { pod } = pairRole(getItem(S.selectedId));
   if (pod && !navigator.onLine) { renderReader(); return; } // offline with paired podcast → show audio player
   const tmp = document.createElement('div'); tmp.innerHTML = ytLink(el.dataset.ytw);
   (el.closest('.player') || el).replaceWith(tmp.firstChild);
@@ -1874,7 +1875,7 @@ function ytSend(cmd, extra = {}) {
   }
 }
 function ytCurrent() {
-  const { vid, pod } = pairRole(S.articles.get(S.selectedId));
+  const { vid, pod } = pairRole(getItem(S.selectedId));
   if (!vid) return { a: null, pod: null, el: null, f: null };
   const el = $('#rbody .post > .player iframe[data-ytw]');
   const f = el ? [...YTW.frames.values()].find(x => x.el === el) || null : null;
@@ -1882,11 +1883,11 @@ function ytCurrent() {
 }
 const ytPos = (a, f) => (f && Number.isFinite(f.t) && (f.t > 0 || f.state === 1 || f.state === 2) ? f.t : (a?.pos || 0));
 const ytDur = (a, f) => (f && f.d > 0 ? f.d : (a?.dur || 0));
-function ytSavePos(a = S.articles.get(S.selectedId), force = false) {
+function ytSavePos(a = getItem(S.selectedId), force = false) {
   const { vid } = pairRole(a);
   if (!vid) return;
   const el = $('#rbody .post > .player iframe[data-ytw]');
-  const selVid = pairRole(S.articles.get(S.selectedId)).vid;
+  const selVid = pairRole(getItem(S.selectedId)).vid;
   const f = el && vid.id === selVid?.id ? [...YTW.frames.values()].find(x => x.el === el) : null;
   if (!f) return;
   const now = Date.now();
@@ -1896,14 +1897,17 @@ function ytSavePos(a = S.articles.get(S.selectedId), force = false) {
   if (f.d > 0 && Math.abs((vid.dur || 0) - f.d) > 3) { vid.dur = Math.round(f.d); dirty = true; }
   const t = Math.floor(f.t || 0);
   if (t > 0 && t !== vid.pos && !vid.done) { vid.pos = t; dirty = true; }
-  if (dirty) { markDirty(vid); syncPairedState(vid, { pos: t }); if (force) flush(); }
+  if (dirty) {
+    if (vid.virtVideo) saveVirtVideo(vid);
+    else { markDirty(vid); syncPairedState(vid, { pos: t }); if (force) flush(); }
+  }
 }
 function ytNextItem(id = S.selectedId) {
   const q = tvQueueFrom(id);
-  if (q.length > 1) return S.articles.get(q[1]);
+  if (q.length > 1) return getItem(q[1]);
   const i = S.list.indexOf(id);
   if (i >= 0) {
-    for (let j = i + 1; j < S.list.length; j++) { const x = S.articles.get(S.list[j]); if (x?.video || pairRole(x).vid) return x; }
+    for (let j = i + 1; j < S.list.length; j++) { const x = getItem(S.list[j]); if (x?.video || pairRole(x).vid) return x; }
   }
   return nextIn(1, id, true) || nextIn(1, id);
 }
@@ -1921,7 +1925,11 @@ function ytToggle() {
   }
   if (P.el && !P.el.paused) P.el.pause();
   ytYield(true);
-  if (a.done || (f && f.state === 0)) { a.done = false; a.pos = 0; markDirty(a); syncPairedState(a, { done: false, pos: 0 }); ytSeek(0, true); return; }
+  if (a.done || (f && f.state === 0)) {
+    a.done = false; a.pos = 0;
+    if (a.virtVideo) saveVirtVideo(a); else { markDirty(a); syncPairedState(a, { done: false, pos: 0 }); }
+    ytSeek(0, true); return;
+  }
   if ((!f || f.state == null || f.state === -1 || f.state === 5) && (a.pos || 0) >= 5) { ytSeek(a.pos, true); return; }
   ytPost(el, 'play');
   YTW.lastProgAt = Date.now(); YTW.lastProgT = ytPos(a, f); YTW.stallTries = 0;
@@ -1934,8 +1942,9 @@ function ytSeek(t, play = false, { skipAudioPause = false } = {}) {
   const d = ytDur(a, f);
   t = Math.max(0, d ? Math.min(Math.max(0, d - 2), t) : t);
   if (f) { f.t = t; f.endedNotified = false; }
-  a.pos = Math.floor(t); a.done = false; markDirty(a);
-  syncPairedState(a, { pos: a.pos, done: false });
+  a.pos = Math.floor(t); a.done = false;
+  if (a.virtVideo) saveVirtVideo(a);
+  else { markDirty(a); syncPairedState(a, { pos: a.pos, done: false }); }
   if (play) {
     if (!skipAudioPause && P.el && !P.el.paused) P.el.pause();
     if (skipAudioPause) YTW.yielded = true; else ytYield(true);
@@ -1994,7 +2003,12 @@ function ytAdvance(autoplay = false) {
     ytSavePos(a, true);
     ytSend('pause');
     ytDoctorStop();
-    if (!a.read) { a.read = true; markDirty(a); syncPairedState(a, { read: true }); updateItem(a); scheduleNavOnly(); }
+    if (!a.read) {
+      a.read = true;
+      if (a.virtVideo) saveVirtVideo(a);
+      else { markDirty(a); syncPairedState(a, { read: true }); }
+      updateItem(a); scheduleNavOnly();
+    }
   }
   YTW.run = null; clearTimeout(YTW.runTimer);
   const nx = ytNextItem(S.selectedId);
@@ -2004,7 +2018,7 @@ function ytAdvance(autoplay = false) {
   haptic('selection');
   selectArticle(nx.id);
 }
-function ytOpenApp(a = S.articles.get(S.selectedId), { queue = false } = {}) {
+function ytOpenApp(a = getItem(S.selectedId), { queue = false } = {}) {
   const { vid } = pairRole(a);
   if (!vid) return;
   const { a: curVid, f } = ytCurrent();
@@ -2017,7 +2031,7 @@ function ytOpenApp(a = S.articles.get(S.selectedId), { queue = false } = {}) {
   haptic('light');
   let url;
   if (queue) {
-    const ids = tvQueueFrom(a.id).map(id => pairRole(S.articles.get(id)).vid?.video).filter(Boolean).slice(0, 50);
+    const ids = tvQueueFrom(a.id).map(id => pairRole(getItem(id)).vid?.video).filter(Boolean).slice(0, 50);
     url = ids.length > 1 ? 'https://www.youtube.com/watch_videos?video_ids=' + ids.map(encodeURIComponent).join(',') : ytWatchUrl(vid.video, t);
   } else {
     url = ytWatchUrl(vid.video, t);
@@ -2054,15 +2068,21 @@ function ytHandleState(f, state, t, d) {
     ytDoctorStop();
   }
   f.state = state;
-  const { vid: a } = pairRole(S.articles.get(S.selectedId));
+  const { vid: a } = pairRole(getItem(S.selectedId));
   if (!a || !f.el.closest('.post > .player')) return;
+  if (state === 1 && prev !== 1 && typeof HUBS !== 'undefined') HUBS.onPlayStart(a.id);
   if (state === 1) { ytSavePos(a, false); doctorSync(prev !== 1); }
   else if (state === 2) { ytSavePos(a, true); doctorSync(true); }
   else if (state === 3) { doctorSync(prev !== 3); }
   else if (state === 0) {
     a.done = true; a.pos = 0;
     if (!a.read) { a.read = true; scheduleNavOnly(); }
-    markDirty(a); syncPairedState(a, { done: true, read: true }); flush(); updateItem(a); ytYield(false); doctorSync(true);
+    if (a.virtVideo) { saveVirtVideo(a); }
+    else {
+      markDirty(a); syncPairedState(a, { done: true, read: true }); flush();
+      if (typeof HUBS !== 'undefined') HUBS.onPlayFinish(a.id);
+    }
+    updateItem(a); ytYield(false); doctorSync(true);
     if (!f.endedNotified) {
       f.endedNotified = true;
       const nx = ytNextItem(S.selectedId);
