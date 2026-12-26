@@ -323,7 +323,7 @@ function flushLater() { clearTimeout(flushTimer); flushTimer = setTimeout(flush,
 // Caches over the articles, dropped whenever one is written (markDirty), the dup index is dropped (articles came or
 // went), or pairing is (feeds changed): FF, each feed's media facts (feedMedia); CM, counts() within one render (inFrame).
 const FF = { map: null, size: -1 }, CM = { depth: 0, c: null };
-const invalidateFacts = () => { FF.map = null; CM.c = null; };
+const invalidateFacts = () => { FF.map = null; CM.c = null; LINKS.dirty = true; };
 function markDirty(a) { S.dirty.add(a.id); invalidateFacts(); flushLater(); }
 function flush() {
   clearTimeout(flushTimer);
@@ -1434,7 +1434,10 @@ async function discoverAndAdd(input, folder, opts) {
 function removeFeed(id) {
   const f = S.feedMap.get(id); if (!f || f.home) return;
   const now = Date.now();
-  for (const x of S.feeds) if (x.pair === id) { x.pair = ''; x.pat = x.at = now; }
+  for (const x of S.feeds) {
+    if (x.pair === id) { x.pair = ''; x.pat = x.at = now; }
+    if (x.sitePair === id) { delete x.sitePair; x.ft = { ...x.ft, sitePair: now }; x.at = now; }
+  }
   PAIR.cache.delete(id);
   S.feeds = S.feeds.filter(x => x.id !== id); saveFeeds();
   const dels = [];
@@ -1450,15 +1453,22 @@ function removeFeedWithUndo(id) {
   const idx = S.feeds.findIndex(x => x.id === id);
   const snapFeed = { ...f };
   const partnerId = f.pair || '';
+  const sitePairIds = S.feeds.filter(x => x.sitePair === id).map(x => x.id);
   const snapArts = [...S.articles.values()].filter(a => a.feedId === id && !a.starred).map(a => ({ ...a }));
   const prevView = { ...S.view };
   removeFeed(id);
   toast(`Unsubscribed from ${snapFeed.title}`, 'Undo', () => {
     if (S.feedMap.has(snapFeed.id)) return;
+    const now = Date.now();
     const restored = { ...snapFeed };
     const partner = partnerId && S.feedMap.get(partnerId);
-    if (partner && !partner.pair) { partner.pair = restored.id; partner.pat = partner.at = Date.now(); }
+    if (partner && !partner.pair) { partner.pair = restored.id; partner.pat = partner.at = now; }
     else restored.pair = '';
+    if (restored.sitePair && !S.feedMap.has(restored.sitePair)) delete restored.sitePair;
+    for (const mid of sitePairIds) {
+      const mf = S.feedMap.get(mid);
+      if (mf && !mf.sitePair) { mf.sitePair = restored.id; mf.ft = { ...mf.ft, sitePair: now }; mf.at = now; }
+    }
     S.feeds.splice(Math.min(Math.max(idx, 0), S.feeds.length), 0, restored);
     for (const a of snapArts) if (!S.articles.has(a.id)) S.articles.set(a.id, a);
     if (snapArts.length) invalidateDups();
@@ -3193,10 +3203,11 @@ function feedIcon(f, kind, x) {
   return `<span class="mf-ic${kind === 'youtube' ? ' yt' : ''}" aria-hidden="true">${art ? `<img class="add-art" data-k="podcast" src="${esc(art)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : favicon(f)}</span>`;
 }
 function manageRow(f, x) {
-  const kind = factKind(f, x), pair = pairedFeed(f), n = x?.unread || 0;
+  const kind = factKind(f, x), pair = pairedFeed(f), g = creatorGroup(f), n = x?.unread || 0;
+  const linked = !!(pair || g.site || (kind === 'site' && (g.pod || g.yt)));
   const state = f.error ? `<span class="bad">${ic('alert')}Couldn't update</span>` : f.lastFetched ? `<span>Updated ${ago(f.lastFetched)}</span>` : '<span>Not checked yet</span>';
   const label = `${f.title}, ${kindName(kind)}, ${n ? n + ' unread' : 'nothing unread'}${pair ? ', paired with ' + pair.title : ''}${f.error ? ", couldn't update" : ''}`;
-  return `<button type="button" class="mf-row" data-mfeed="${esc(f.id)}" aria-label="${esc(label)}">${feedIcon(f, kind, x)}<span class="mf-t"><b>${esc(f.title)}</b><small>${kindPill(kind)}${pair ? ic('link') : ''}${state}</small></span><span class="mf-n">${n > 999 ? '999+' : n || ''}</span>${ic('chev')}</button>`;
+  return `<button type="button" class="mf-row" data-mfeed="${esc(f.id)}" aria-label="${esc(label)}">${feedIcon(f, kind, x)}<span class="mf-t"><b>${esc(f.title)}</b><small>${kindPill(kind)}${linked ? ic('link') : ''}${state}</small></span><span class="mf-n">${n > 999 ? '999+' : n || ''}</span>${ic('chev')}</button>`;
 }
 const M = { id: '', q: '', top: 0 };
 function renderManage() {
@@ -3230,18 +3241,23 @@ function renderFeedDetail() {
   if (!f) { closeFeedDetail(); return; }
   if (d.contains(document.activeElement) && document.activeElement.id === 'md-name') return; // mid-edit: leave it
   const x = feedFacts().get(f.id), kind = factKind(f, x), pair = pairedFeed(f);
-  const canPair = isYtFeed(f) || isPodFeed(f) || !!f.pair;
+  const canShow = isShowFeed(f), g = creatorGroup(f);
+  const canPair = !f.home;
   const other = isYtFeed(f) ? 'podcast' : 'YouTube channel', site = safeUrl(f.siteUrl || '');
+  const pairLabel = canShow ? `Paired ${other}` : 'Paired shows';
+  const pairVal = canShow
+    ? [pair?.title, g.site?.title].filter(Boolean).join(' · ') || 'None'
+    : [g.pod?.title, g.yt?.title].filter(Boolean).join(' · ') || 'None';
   $('#m-title').textContent = f.title;
   d.innerHTML = `<div class="md-head">${feedIcon(f, kind, x)}<h3 tabindex="-1">${esc(f.title)}</h3><span class="add-meta">${kindPill(kind)}<span>${x?.unread || 0} unread · ${x?.n || 0} saved</span></span></div>`
     + `<div class="sgroup">`
     + `<label class="setrow md-name"><span>Name</span><input class="input" id="md-name" value="${esc(f.title)}" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="done" aria-label="Name"></label>`
     + `<button type="button" class="setrow srow-btn" data-md="folder" aria-label="${esc(`Folder, ${f.folder || 'none'}. Change`)}"><span>Folder</span><span class="md-val">${esc(f.folder || 'None')}${ic('chev')}</span></button>`
-    + (canPair ? `<button type="button" class="setrow srow-btn" data-md="pair" aria-label="${esc(`Paired ${other}, ${pair ? pair.title : 'none'}. Change`)}"><span>Paired ${other}</span><span class="md-val">${esc(pair ? pair.title : 'None')}${ic('chev')}</span></button>` : '')
+    + (canPair ? `<button type="button" class="setrow srow-btn" data-md="pair" aria-label="${esc(`${pairLabel}, ${pairVal}. Change`)}"><span>${pairLabel}</span><span class="md-val">${esc(pairVal)}${ic('chev')}</span></button>` : '')
     // Priority: podcast and YouTube feeds only (or one already prioritized, so it can always be turned off)
     + (isShowFeed(f) || f.priority ? `<div class="setrow"><label for="md-prio">Prioritize</label><input type="checkbox" id="md-prio"${f.priority ? ' checked' : ''}></div>` : '')
     + `</div>`
-    + (canPair ? `<p class="scaption">Pair a YouTube channel with the same show's podcast, and a video carries on as audio when you lock your phone.</p>` : '')
+    + (canPair ? `<p class="scaption">${canShow ? "Pair a YouTube channel with the same show's podcast, and a video carries on as audio when you lock your phone." : 'Link this site with a podcast or YouTube channel to connect matching articles and episodes.'}</p>` : '')
     + (isShowFeed(f) || f.priority ? `<p class="scaption">Unread episodes of a prioritized show lead the list until you've watched or heard them.</p>` : '')
     + `<div class="sect">Updates</div><div class="sgroup">`
     + `<div class="setrow"><span>Last checked</span><span class="md-val">${f.lastFetched ? esc(agoSpoken(f.lastFetched)) : 'Not yet'}</span></div>`
@@ -3397,10 +3413,13 @@ function feedMenu(feedId, from, pt) {
   prb.hidden = !canShow && !f.priority;
   if (!prb.hidden) prb.innerHTML = ic('pin', f.priority ? 'fill' : '') + (f.priority ? 'Stop prioritizing' : 'Prioritize');
   const pb = $('#fm-pair');
-  pb.hidden = !canShow;
+  pb.hidden = false;
   if (canShow) {
     const target = isYtFeed(f) ? 'podcast' : 'YouTube';
     pb.innerHTML = ic('link') + (f.pair ? `Manage paired ${target}…` : `Pair with ${target}…`);
+  } else {
+    const g = creatorGroup(f);
+    pb.innerHTML = ic('link') + (g.pod || g.yt ? 'Manage paired shows…' : 'Pair with podcast / YouTube…');
   }
   positionMenu(d, pt);
   $('#fm-refresh').focus();
@@ -4045,6 +4064,7 @@ function bind() {
     const m = PAIR.modal;
     $('#dlg-pair').close();
     if (m.mode === 'feed') { pairFeeds(m.feedId, b.dataset.pick); if ($('#dlg-manage').open) renderManage(); }
+    else if (m.mode === 'site') { pairSiteFeed(b.dataset.pick, m.feedId); if ($('#dlg-manage').open) renderManage(); }
     else if (m.mode === 'ep') {
       if (m.isVid) setManualEpPair(m.articleId, b.dataset.pick);
       else setManualEpPair(b.dataset.pick, m.articleId);
@@ -4055,6 +4075,7 @@ function bind() {
     const m = PAIR.modal; if (!m) return;
     $('#dlg-pair').close();
     if (m.mode === 'feed') { unpairFeed(m.feedId); if ($('#dlg-manage').open) renderManage(); }
+    else if (m.mode === 'site') { unpairSiteFeed(m.feedId); if ($('#dlg-manage').open) renderManage(); }
     else if (m.mode === 'ep') {
       const a = S.articles.get(m.articleId), partner = pairedArticle(a);
       const vidId = m.isVid ? m.articleId : partner?.id;
@@ -4975,19 +4996,20 @@ const syncStr = x => typeof x === 'string' ? x : '';
 // title, url and siteUrl have theirs in ft. A field a later build adds gets its time in ft under its own name, so this
 // build merges it by time without knowing it. A feed without ft (from before it, or written back by an older build,
 // which drops ft) dates those fields from its at.
-const FEED_FIELDS = ['url', 'title', 'folder', 'siteUrl', 'pair', 'priority'];
+const FEED_FIELDS = ['url', 'title', 'folder', 'siteUrl', 'pair', 'priority', 'sitePair'];
 const FEED_META = new Set(['id', 'at', 'fat', 'pat', 'prat', 'ft']);
-const FT_OWN = { folder: f => folderAt(f), pair: f => pairAt(f), priority: f => priorityAt(f) };
+const FT_OWN = { folder: f => folderAt(f), pair: f => pairAt(f), priority: f => priorityAt(f), sitePair: f => sitePairAt(f) };
 const FT_KEY = { folder: 'fat', pair: 'pat', priority: 'prat' };
 const fieldAt = (f, k) => FT_OWN[k] ? FT_OWN[k](f) : f.ft?.[k] ?? f.at ?? 0;
-const ftOf = f => ({ title: fieldAt(f, 'title'), url: fieldAt(f, 'url'), siteUrl: fieldAt(f, 'siteUrl') });
-const syncSig = f => JSON.stringify([f.url, f.title, f.folder || '', f.siteUrl || '', f.pair || '', f.priority ? 1 : 0]);
-const pubFeed = f => ({ id: f.id, url: f.url, title: f.title, folder: f.folder || '', siteUrl: f.siteUrl || '', ...(f.pair ? { pair: f.pair } : {}), ...(f.priority ? { priority: true } : {}), at: f.at || 0, fat: folderAt(f), pat: pairAt(f), prat: priorityAt(f), ft: ftOf(f) });
-// when a feed's folder, pair or priority last changed (older feeds without pat/prat never set them)
+const ftOf = f => ({ title: fieldAt(f, 'title'), url: fieldAt(f, 'url'), siteUrl: fieldAt(f, 'siteUrl'), ...((f.sitePair || f.ft?.sitePair) ? { sitePair: fieldAt(f, 'sitePair') } : {}) });
+const syncSig = f => JSON.stringify([f.url, f.title, f.folder || '', f.siteUrl || '', f.pair || '', f.priority ? 1 : 0, f.sitePair || '']);
+const pubFeed = f => ({ id: f.id, url: f.url, title: f.title, folder: f.folder || '', siteUrl: f.siteUrl || '', ...(f.pair ? { pair: f.pair } : {}), ...(f.sitePair ? { sitePair: f.sitePair } : {}), ...(f.priority ? { priority: true } : {}), at: f.at || 0, fat: folderAt(f), pat: pairAt(f), prat: priorityAt(f), ft: ftOf(f) });
+// when a feed's folder, pair, priority or sitePair last changed (older feeds without pat/prat/ft.sitePair never set them)
 const folderAt = f => f.fat ?? f.at ?? 0;
 const pairAt = f => f.pat ?? 0;
 const priorityAt = f => f.prat ?? 0;
-// Called by saveFeeds: dates whatever changed in a feed's name, folder, pair, priority or address, and removals.
+const sitePairAt = f => f.ft?.sitePair ?? 0;
+// Called by saveFeeds: dates whatever changed in a feed's name, folder, pair, sitePair, priority or address, and removals.
 function trackFeeds() {
   const prev = AC.sig; AC.sig = new Map(S.feeds.map(f => [f.id, syncSig(f)]));
   if (!prev || AC.applying) return;
@@ -5005,6 +5027,7 @@ function trackFeeds() {
     if (!prevArr || prevArr[2] !== (f.folder || '')) f.fat = now; else f.fat ??= old || 0;
     if (!prevArr || (prevArr[4] || '') !== (f.pair || '')) f.pat = now; else f.pat ??= old || 0;
     if (!prevArr ? !!f.priority : !!prevArr[5] !== !!f.priority) f.prat = now; else f.prat ??= 0;
+    if (!prevArr ? !!f.sitePair : (prevArr[6] || '') !== (f.sitePair || '')) f.ft.sitePair = now;
   }
   for (const id of prev.keys()) if (!AC.sig.has(id)) { gone[id] = now; changed = true; syncOut('f:' + id); }
   if (changed) { lsSet('feedme.gone', gone); syncSoon(); }
@@ -5034,6 +5057,7 @@ function inFeed(f) {
   const o = { ...f, title: syncStr(f.title), folder: syncStr(f.folder), siteUrl: syncStr(f.siteUrl), at: syncTime(f.at) };
   for (const k of ['fat', 'pat', 'prat']) if (k in f) o[k] = syncTime(f[k]);
   if ('pair' in f) o.pair = syncStr(f.pair);
+  if ('sitePair' in f) o.sitePair = syncStr(f.sitePair);
   if (f.priority !== true) delete o.priority;
   if (isObj(f.ft)) o.ft = Object.fromEntries(Object.entries(f.ft).map(([k, t]) => [k, syncTime(t)])); else delete o.ft;
   return o;
@@ -5065,10 +5089,13 @@ function mergeFeed(l, r) {
     const known = FEED_FIELDS.includes(k), tl = fieldAt(l, k), tr = fieldAt(r, k);
     const src = !known && !(k in l) ? r : tl > tr ? l : tr > tl ? r : base;
     if (k in src) f[k] = src[k];
-    if (FT_KEY[k]) f[FT_KEY[k]] = fieldAt(src, k); else if (known || src.ft && k in src.ft) ft[k] = fieldAt(src, k);
+    if (FT_KEY[k]) f[FT_KEY[k]] = fieldAt(src, k);
+    else if (k === 'sitePair') { const t = fieldAt(src, k); if (t || src.sitePair) ft[k] = t; }
+    else if (known || src.ft && k in src.ft) ft[k] = fieldAt(src, k);
   }
   for (const [k, t] of Object.entries(r.ft || {})) if (!(k in ft)) ft[k] = t; // a time a newer build keeps for a field it removed
   if (!f.pair) delete f.pair;
+  if (!f.sitePair) delete f.sitePair;
   f.at = Math.max(l.at || 0, r.at || 0); f.ft = ft;
   return f;
 }
@@ -5090,6 +5117,15 @@ function mergeSync(r) {
     const o = byMerged.get(f.pair);
     if (!o || o.pair !== f.id) delete f.pair;
   }
+  // Validate sitePair: target must exist, not self, not a media feed; site feeds do not hold sitePair.
+  for (const f of feeds) {
+    if (!f.sitePair) continue;
+    const t = byMerged.get(f.sitePair);
+    const lf2 = S.feedMap.get(f.id), lt = S.feedMap.get(f.sitePair);
+    const fIsSite = !!lf2 && !ytUrl(f) && !isShowFeed(lf2) && feedMedia().has(lf2.id) && !f.pair;
+    const tIsMedia = !!t && (ytUrl(t) || (!!lt && isShowFeed(lt)));
+    if (!t || t.id === f.id || tIsMedia || fIsSite) delete f.sitePair;
+  }
   // the keys a newer build added, as they came; and its v, so it isn't overwritten wholesale. Stars: syncStars fills
   // in chunks and empties the inbox, stars.
   const rest = Object.fromEntries(Object.entries(r).filter(([k]) => !SYNC_KEYS.has(k)));
@@ -5109,13 +5145,16 @@ function applySync(v) {
       const f = S.feedMap.get(w.id);
       const partner = w.pair ? want.get(w.pair) : null;
       const pair = partner && partner.pair === w.id ? w.pair : '';
+      const st = w.sitePair ? want.get(w.sitePair) : null;
+      const sitePair = st && st.id !== w.id && !ytUrl(st) ? w.sitePair : '';
       const prio = w.priority === true;
       const times = { at: w.at, fat: folderAt(w), pat: pairAt(w), prat: priorityAt(w), ft: ftOf(w) };
       if (f) {
         Object.assign(f, { url: furl, title: w.title, folder: w.folder, siteUrl: fsite, pair, ...times });
+        if (sitePair) f.sitePair = sitePair; else delete f.sitePair;
         if (prio) f.priority = true; else delete f.priority;
       } else {
-        const nf = { id: w.id, url: furl, title: w.title, folder: w.folder, siteUrl: fsite, pair, ...(prio ? { priority: true } : {}), ...times, error: '' };
+        const nf = { id: w.id, url: furl, title: w.title, folder: w.folder, siteUrl: fsite, pair, ...(sitePair ? { sitePair } : {}), ...(prio ? { priority: true } : {}), ...times, error: '' };
         S.feeds.push(nf); added.push(nf);
       }
     }
